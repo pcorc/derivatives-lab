@@ -1,0 +1,56 @@
+# DESIGN.md — proposed `src/dlab/` architecture (Phase 1)
+
+> **Status: APPROVED — 2026-07-14.** Sign-off decisions: (1) package name **`dlab`**; (2) Python floor **3.11+**; (3) Phase-1 scope: **all seven model families in one pass**; (4) Greeks **opt-in via `greeks: bool = False` flag** on every pricer — `PricingResult.greeks` is `None` unless requested, so hot paths pay nothing for sensitivities they don't need.
+> Scope notes recorded at sign-off: the `calibration/` module stays in Phase 2 per ROADMAP (the layout below shows the eventual home); `statarb/hedge_ratios.py` was pulled forward from Phase 3.5 by explicit request; Bjerksund-Stensland ships as the 1993 flat-boundary variant validated numerically against 1000-step CRR, with the 2002 two-step upgrade queued for a line-by-line primary-source check.
+
+## Design principles
+
+1. **One pricing contract.** Every model exposes the same signature and returns the same result object, so the exposure engine (Phase 3) can swap models per instrument without special-casing:
+   ```
+   price(option: Option, mkt: Market, **model_params) -> PricingResult
+   # PricingResult: price, greeks (raw calculus), stderr (None if deterministic), diagnostics
+   ```
+2. **Vectorized by default.** Every pricer accepts numpy arrays for strike/spot/vol/T (broadcasting), because books and scenario grids are the real workload — never scalar-only like the reference code.
+3. **Generalized carry everywhere.** `q` (or cost-of-carry `b`) is a first-class input: stocks, indices, futures (Black-76), FX all flow through the same formulas.
+4. **Determinism.** All stochastic code takes a `numpy.random.Generator` or seed; identical seeds ⇒ identical results.
+5. **Cross-validation as tests, not rituals.** The test suite encodes: put-call parity for every European pricer; CRR → BS convergence; FDM → BS convergence; MC within 3·SE of BS; Merton series ↔ Merton MC; Heston MC ↔ Heston CF; BAW ≈ 1000-step CRR on a moneyness×maturity lattice. (Each of these would have caught a bug we found in the reference code.)
+6. **Fix the 15 catalogued bugs by construction** — e.g., relative bumps for numerical Greeks, full-truncation Euler for CIR variance, named jump parameterizations with explicit converters, vol-aware FDM domain sizing, trading-convention theta signs documented at the API boundary.
+
+## Proposed layout
+
+```
+src/dlab/
+├── core/
+│   ├── instruments.py      # Option dataclass (style, right, K, T, multiplier), Position
+│   ├── market.py           # Market dataclass (S, r, q or b, sigma); scenario grid helpers
+│   └── result.py           # PricingResult, GreekVector
+├── models/
+│   ├── black_scholes.py    # generalized BSM price + full analytic Greeks; T→0 edge handling
+│   ├── binomial.py         # CRR (+ Leisen-Reimer), European & American, tree-read Greeks
+│   ├── monte_carlo.py      # path engine (exact GBM / Euler), antithetic, control variates,
+│   │                       #   European + arithmetic/geometric Asian; SE always reported
+│   ├── finite_difference.py# log-space θ-scheme (explicit/implicit/CN), American projection,
+│   │                       #   grid-read Greeks, Rannacher option, banded solver
+│   ├── approximations.py   # Barone-Adesi-Whaley (corrected Newton slope), Bjerksund-Stensland 2002
+│   ├── merton.py           # closed-form series (recursive Poisson weights, adaptive truncation)
+│   │                       #   + jump path simulator sharing the MC engine
+│   └── heston.py           # CF pricer (Lewis single integral, Gauss-Legendre, trap-free CF)
+│   │                       #   + full-truncation Euler MC; Feller check as warning
+├── vol/
+│   └── implied.py          # robust implied vol (Brent, bracketed); smile utilities
+├── calibration/
+│   └── least_squares.py    # bounded LS harness (SLSQP/L-BFGS-B), IV-space objective, vega weights
+└── tests/
+    ├── test_black_scholes.py   test_parity.py        test_convergence.py
+    ├── test_monte_carlo.py     test_american.py      test_merton.py
+    └── test_heston.py          test_approximations.py
+```
+
+Dependencies: `numpy`, `scipy` only (pytest for tests). No pandas inside `models/` — dataframes stay at the application layer.
+
+## Open questions for sign-off
+
+1. Package name: `dlab` as proposed, or something else?
+2. Python floor: 3.11+ acceptable? (enables nicer typing; matches modern numpy/scipy)
+3. Phase 1 scope: implement all seven model families in one pass, or start with BS + binomial + MC (the trio that unlocks the test-triangle) and layer the rest in subsequent passes?
+4. Result Greeks: return the full GreekVector on every call (cheap for analytic models, bump-cost for others) or make Greeks opt-in via a flag?

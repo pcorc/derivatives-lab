@@ -1,0 +1,47 @@
+# ROADMAP — the grand derivatives repository
+
+Phased plan. Each phase produces something usable on its own; later phases layer on top rather than rewrite.
+
+## Phase 0 — Knowledge base (✅ this commit)
+- Master study document for the 7 core option pricing models, with code-level reviews of all reference implementations and a bug catalog.
+- Repo scaffolding, resource ledger, proposed library design.
+
+## Phase 1 — Core pricing library (`src/dlab/`) — ✅ 2026-07-14
+- Generalized Black-Scholes(-Merton) with analytic Greeks (vectorized).
+- CRR binomial with American exercise + tree-read Greeks; Leisen-Reimer variant.
+- Monte Carlo engine: exact GBM, antithetic + control variates, Asians, seeded/reproducible.
+- FDM θ-scheme solver (explicit/implicit/Crank-Nicolson) in log-space, American projection.
+- BAW + Bjerksund-Stensland (shipped as the 1993 flat-boundary variant, numerically validated vs 1000-step CRR; 2002 two-step queued pending primary-source check).
+- Merton jump-diffusion: closed-form series + path simulator.
+- Heston: characteristic-function pricer + full-truncation Euler MC (QE later).
+- Implied vol solver.
+- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s.)*
+- **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only, no-look-ahead init), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
+- **New standalone docs:** `docs/core-concepts.md` (P vs Q et al. extracted from under model docs), `docs/model-selection-guide.md` (per-model assumptions/ELI5/competitor guide).
+
+## Phase 2 — Volatility & calibration
+- Smile/surface construction from chains; IV-space calibration objectives with vega weighting.
+- Merton and Heston calibration harnesses; parameter identifiability diagnostics.
+- Bates (Heston + jumps) capstone; Kou double-exponential jumps.
+
+## Phase 3 — Exposure engine (the fund-workflow layer)
+- Unified `Position → GreekVector` abstraction across shares and options.
+- Dollar delta/gamma/vega/theta aggregation; spot×vol scenario matrices (batch revaluation).
+- Persistence schema (raw Greeks per position/model/timestamp) + Flask API endpoints over the SQL store.
+
+## Phase 3.5 — Statistical arbitrage estimators (`src/dlab/statarb/`)
+*(Placement per `docs/statistical-arbitrage.md` §6: after the exposure engine's skeleton, before event/expiry analytics — the estimators consume the same Position/exposure abstractions.)*
+- PCA eigenportfolio factors (correlation-matrix PCA, factor-count selection incl. Marchenko-Pastur option).
+- Cointegration workflow (Engle-Granger with residual-based critical values; Johansen for multi-leg) reusing the shared ADF/KPSS diagnostics module.
+- ~~Hedge-ratio ladder~~ ✅ shipped early (Phase 1, `dlab.statarb.hedge_ratios`). Remaining here: multi-leg extensions + dashboard wiring.
+- OU residual model: s-scores, mean-reversion κ, half-life; entry/exit thresholds.
+- Spread-leg exposures flowing into the same Phase-3 aggregation tables as option Greeks.
+
+## Phase 4 — Event & expiry analytics
+- 0DTE stress module: Greek surfaces vs. hours-to-expiry; intraday event-jump overlay.
+- Triple-witching backtest harness; pinning diagnostics around high-OI strikes.
+- LSM American Monte Carlo; PSOR for implicit FDM.
+
+## Phase 5 — Research layer
+- `docs/papers/`: ✅ consolidated 2026-07-13 — seven foundational papers reviewed, one file each, registry + cross-paper concept index in `docs/papers/INDEX.md`. Continuing queue: Merton (1974), Cox-Ross-Rubinstein (1979), rough Bergomi / rough Heston, Avellaneda-Lee (2010).
+- ML-driven extensions (regime detection feeding model selection) — exploratory.
