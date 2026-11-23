@@ -34,7 +34,9 @@ src/dlab/
 │   ├── approximations.py   # Barone-Adesi-Whaley (corrected Newton slope), Bjerksund-Stensland 2002
 │   ├── merton.py           # closed-form series (recursive Poisson weights, adaptive truncation)
 │   │                       #   + jump path simulator sharing the MC engine
-│   └── heston.py           # CF pricer (Lewis single integral, Gauss-Legendre, trap-free CF)
+│   └── heston.py           # CF pricer (trap-free CF, Gauss-Legendre) — AS BUILT: Gil-Pelaez P1/P2
+│   │                       #   two-integral form, not Lewis; Lewis single integral added as an
+│   │                       #   independent test oracle in Phase 1 (Amendment 1, ERRATA HP-01)
 │   │                       #   + full-truncation Euler MC; Feller check as warning
 ├── vol/
 │   └── implied.py          # robust implied vol (Brent, bracketed); smile utilities
@@ -54,3 +56,42 @@ Dependencies: `numpy`, `scipy` only (pytest for tests). No pandas inside `models
 2. Python floor: 3.11+ acceptable? (enables nicer typing; matches modern numpy/scipy)
 3. Phase 1 scope: implement all seven model families in one pass, or start with BS + binomial + MC (the trio that unlocks the test-triangle) and layer the rest in subsequent passes?
 4. Result Greeks: return the full GreekVector on every call (cheap for analytic models, bump-cost for others) or make Greeks opt-in via a flag?
+
+---
+
+## Amendment 1 — 2026-11-23: spec integration (approved with IMPLEMENTATION_PLAN.md, 2026-11-22)
+
+> Adds to, and does not replace, the approved design above. Rationale and sequencing: `IMPLEMENTATION_PLAN.md`;
+> conventions: `docs/conventions.md`.
+
+### Additional principles
+
+7. **Measure labels.** Every result states the measure its numbers live under (`Q`, `Q-model:<id>`, `Q-model-free`,
+   `P`, `P-forecast:<model>`, `traded`); `PricingResult` gains `measure` (default `"Q"`) in Phase 2.
+8. **Sensitivity kind/unit.** Every sensitivity declares what it differentiates (e.g. `vega_kind` = `sigma`,
+   `sqrt_v0`, `normal_sigma`); aggregation refuses to sum mismatched kinds.
+9. **numpy + scipy core, optional extras at the edge.** Optional packages load lazily via
+   `dlab._util.compat.require_extra`: matplotlib only in `dlab/viz/` and `notebooks/`, pandas only in
+   `dlab/data/io.py`, statsmodels/arch only as test oracles, cvxpy only as an optional solver backend.
+   (Refines the original "numpy + scipy only; no pandas inside `models/`" without loosening it for compute code.)
+10. **Replication before innovation.** Paper-faithful code and project extensions live in separately named
+    functions or flags and are tagged in `docs/TRACEABILITY.md`.
+11. **Specs are requirements, not truth.** Divergences from a spec are recorded in `specs/ERRATA.md` and cited in
+    code; the spec files stay unchanged.
+12. **Point-in-time by default** for simulation, forecasting and backtesting (no look-ahead; explicit drift,
+    financing and cost inputs).
+
+### Layout additions (phase in brackets; see IMPLEMENTATION_PLAN.md §2.2)
+
+`_util/` [P0–P2] · `core/daycount.py`, `core/curves.py`, `data/` [P2] · `greeks/` [P2, P6] · `exposure/`,
+`attribution/` [P3] · `structures/` [P4] · `diagnostics/` becomes a package re-exporting `rational_bounds_report`,
+`varswaps/`, `structural/`, `models/perpetuals.py`, `models/barriers.py`, `models/exercise.py` [P5] ·
+`econometrics/`, `distributions/`, `volforecast/`, `roughvol/` [P6] · `vol/surface.py`, `vol/sabr.py`,
+`calibration/`, `rates/` [P7] · `meanvar/`, `bachelier/`, `models/bachelier.py`, `statarb/factors.py`,
+`statarb/cointegration.py` [P8] · `viz/` [P3+]. Tests stay under `src/dlab/tests/` (new areas in subfolders).
+
+### Corrections to the original text
+
+- `heston.py` is a Gil-Pelaez P1/P2 pricer, not a Lewis single integral (annotated in the layout above).
+- The "36-test battery" became 43 tests with `measures.py` (commit 70101d3) and 53 after Phase 0.
+- `rational_bounds_report` covers the Merton (1973) Part I subset; the full B1–B21 battery is Phase 5.

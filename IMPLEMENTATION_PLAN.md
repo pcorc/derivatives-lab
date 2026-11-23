@@ -1,0 +1,360 @@
+# IMPLEMENTATION_PLAN.md — derivatives-lab spec integration
+
+> **Status:** APPROVED 2026-11-22 (owner decisions D1–D8 below). Living document: update the phase tracker,
+> and amend sections in place when a decision changes (record the change in CHANGELOG.md).
+> **Companion registers:** `specs/ERRATA.md` (265 verified corrections to the specs) ·
+> `specs/COMPONENT_CATALOG.md` (229 spec components with purpose / inputs / outputs / equations / dependencies /
+> acceptance) · `docs/TRACEABILITY.md` (spec → equation → function → test → output) · `AGENTS.md` (working rules).
+
+## Phase tracker
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Governance & hygiene | **complete — awaiting review** (2026-11-23) |
+| 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | not started |
+| 2 | Greeks & data substrate | not started |
+| 3 | Exposure & attribution engine | not started |
+| 4 | Defined-outcome structures engine | not started |
+| 5 | Model-free variance, Merton-73, BS-73 corporate | not started |
+| 6 | P-measure volatility | not started |
+| 7 | Q calibration & rates | not started |
+| 8 | Reference replications & research labs | not started |
+
+## Context
+
+`derivatives-lab` (package `dlab`, v0.1.0) already ships its original ROADMAP Phase 1: 7 pricing families, implied vol, a
+Merton-1973 bounds checker, P-vs-Q measures and the hedge-ratio ladder. An untracked `specs/` folder
+now holds 12 ChatGPT-derived specifications (~600 KB). Goal: **expand the existing library from the
+specs, not rebuild it**, starting with desk tooling. This document is the Stage-2
+deliverable (architecture + plan); implementation proceeds one phase at a time, **stopping for owner review
+at every phase boundary**.
+
+**How the review was done (25 agents, read-only).** Every spec was read in full and gap-checked
+against the code with file:line evidence. Each spec's math claims were then **adversarially verified**
+by derivation plus numeric checks (MC, quadrature, mpmath, independent implementations). The existing
+code was audited, followed by a cross-spec synthesis and a completeness critique. The verified findings are recorded in `specs/ERRATA.md` and the
+per-component requirements in `specs/COMPONENT_CATALOG.md`. There are no PDFs, datasets, notebooks or `sandbox/`
+locally; `docs/papers/*.md` are reviews, not primary sources.
+
+## Owner decisions (2026-11-22)
+| # | Decision |
+|---|---|
+| D1 | **Priority:** desk tooling first (Greeks → exposure/attribution → defined-outcome engine), after foundations and bug fixes |
+| D2 | **Deps:** numpy+scipy core; lazy optional extras `[plot]` matplotlib, `[data]` pandas, `[stats]` statsmodels/arch (test oracles), `[opt]` cvxpy; pandas never in compute modules |
+| D3 | **numpy:** keep the `>=1.26` floor plus a compat `trapezoid`; project `.venv` with `pip install -e .[test]` |
+| D4 | **Layout:** commit `specs/` as-is; tests stay under `src/dlab/tests/`; add `notebooks/`, `data/fixtures/` and `papers/` only when a phase needs them |
+| D5 | **Time-Greek display** defaults to calendar day ÷365 (raw library stays per-year calculus); ÷252 sessions via `ConventionSet` |
+| D6 | **Cap basis:** `solve_plug` takes both `reference` and `strike_setting_level`; strikes come off the strike level; cap reported vs both, strike level primary |
+| D7 | **Cash sleeve** accrues `(1−m)·S0·exp(r_sleeve·t)` (default r_sleeve = pricing rate) with optional expense drag |
+| D8 | **Specs immutable** plus `specs/ERRATA.md`; `_v2.md` → `SPEC_black_scholes_1973_v2.md`; the two BS specs form one merged requirement set |
+
+---
+
+## 1. Findings
+
+### 1.1 Repository baseline
+- **Tests:** 43 collected, **39 pass / 4 fail**. `measures.py` uses `np.trapezoid`, which needs numpy ≥ 2, but the floor is 1.26.
+- **Drift:** docs say "36 tests"; specs claim "v0.2.0, 43 passing"; DESIGN says the Heston pricer is "Lewis", but it is Gil-Pelaez P1/P2.
+- **Hygiene gaps:** `dlab.measures` is not exported, `src/main.py` is a stub, there is no conftest/CI/AGENTS file, pytest lacks `pythonpath`, and `_maybe_scalar` is copy-pasted in 5 modules.
+- **Conventions confirmed consistent** across non-Heston models: raw-calculus Greeks, θ = ∂V/∂t per calendar year, vega per 1.00 σ, carry via q, seeded `Generator`. Verified OK: parity for every European pricer, CRR O(1/n), LR O(1/n²), CN O(h²), Merton series = Fourier to 5e-10.
+- **Vectorization:** only BS broadcasts all inputs. Every other pricer is scalar in S, T, r, σ, q (vector K only), which violates DESIGN principle 2 for spot×vol scenario work.
+
+### 1.2 Existing-code defects (numeric evidence) — Phase 1, each with a failing regression test first
+| Sev | Location | Defect |
+|---|---|---|
+| H | `measures.py:92,93,158` | `np.trapezoid` → 4 failing tests |
+| H | `approximations.py:46-51` | BAW call at r=0, q>0: 0/0 → silently intrinsic (CRR 6.742 vs BAW 0.0) |
+| H | `heston.py:40-72` | Fixed GL (u_max 200, 160 nodes) is −32% ATM at 1 hour and gives negative OTM prices at 1 day. The **deep 1%-strike call is off by −8.03/share** (spec's Heston cap of 23.62% should be 13.81%). Misses the P₁ peak when κ−ρξ<0 |
+| H | `statarb/hedge_ratios.py:173-181` | Kalman init uses a full-sample regression → look-ahead. Separately, filtered β_{t\|t} has same-bar leakage for signals |
+| M | `black_scholes.py:81-99` | At σ=0, T>0: Δ uses spot instead of forward moneyness, and θ, ρ are forced to 0 (breaks the PDE identity) |
+| M | `approximations.py` | `b ≥ r` shortcut is wrong for r<0 (42.07 vs CRR 50.00); no Newton bracket fallback (127/1728 stress cells raise); BjS-1993 NaN at σ=0.03 corners |
+| M | `finite_difference.py:116` | Dirichlet BC uses calendar time instead of τ; explicit scheme returns −8e232 silently |
+| M | `api.py`, `market.py` | `Market.sigma=None` gives a silent NaN (BS) or TypeError; Heston silently uses default params |
+| M | `diagnostics.py` | NaN S/T defaults give false violations; `np.diff(C,2)` convexity is wrong on non-uniform strikes |
+| M | `heston.py:126-130` | `vega` = ∂V/∂√v0 while every other model uses ∂V/∂σ → unsafe to aggregate |
+| M | `monte_carlo.py`, `heston.price_mc` | CRN gamma bump of 1e-4·S has 13% sd, and no Greek reports an SE; Euler is biased when Feller is violated |
+| M | `vol/implied.py` | Scalar S/T/r/q only; ~4.5 ms/option; returns IV=0 within 1e-12 of the bound |
+| L | various | Merton (λ'T > 700 underflow, cap uses λT, λ<0 → silent BS), binomial (array inputs, steps<3), clipped bumps divided by 2h, `feller_Q` mislabelled, dense quantile LP, Option/Market validation |
+
+### 1.3 Spec status (gap analysis; verifier verdicts ✔ correct / ⚠ with caveat / ✘ incorrect)
+| Spec | Already in code | Missing (main) | ✔/⚠/✘ |
+|---|---|---|---|
+| DERIVATIVES_LAB (master) | 7 pricers, LR, Asians, IV, hedge ladder, measures | Black-76 helper, SABR, calibration, econometrics/GARCH, eigenportfolios, OU s-score, exposure engine, LSM, QE, Bates, BjS-2002, ΔCV | 2/7/6 |
+| black_scholes_1973 (+v2) | pricer, Greeks, IV, bounds | audit, structural (equity/debt), warrants, exposure translation (Ω, β), parity quality, Fig 1, hedging sim | 9/6/0 |
+| MERTON_1973 | ~30% of the bounds battery | B1–B21 + BoundsReport, P(τ)/T_eff BSM, perpetual put/call, down-and-out, callable warrant, exercise router | 4/8/4 |
+| GREEK_PNL_ATTRIBUTION | 1st-order BS Greeks | 2nd-order Greeks, conventions, aggregation, Taylor A/B, full/step-wise/Shapley, γ-θ, infographic | 4/8/4 |
+| GREEKS_DISTRIBUTIONS_VOLFORECAST | — | Tracks G/A/D/V (≤3rd-order Greeks, FD engine, units, surfaces, identification, law pricer, GARCH family) | 3/8/5 |
+| DEFINED_OUTCOME_STRUCTURES | all wrapped engines | all of `structures/` | 2/8/4 |
+| heston_pq_box_rates | CF+MC, Eq.27, MFIV, VRP | adaptive quadrature, independent path, surface, calibration, recalibration decomposition, box rates, figures | 1/10/2 |
+| variance_swaps | MFIV (exact CBOE discretization, decimal units) | `varswaps/` | 3/10/1 |
+| bachelier_1900 | — | normal pricer, normal IV, first passage, primes, take-profit, replication | 5/8/3 |
+| markowitz_1952 | — | `meanvar/` (**no transaction costs/backtest in its scope**) | 4/9/2 |
+| ROUGH_VOLATILITY | — | `roughvol/` (**RV data source unresolved**; Oxford-Man discontinued) | 4/7/3 |
+
+### 1.4 Spec errata
+`specs/ERRATA.md` is authoritative: 34 claims verified **incorrect**, 89 correct only with a **caveat**,
+12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 125 **additional** errors found by the
+adversarial reviewers. Its *Headline errata* table lists the 28 corrections with the largest effect on what gets
+built (e.g. DO-01 Heston cap 23.62% → 13.81%; GP-04 avg-mode double counting; RV-02 E10 exponent; BS-02 warrant
+factor; MS-03 Merton truncation). The same file records, per spec, stale claims about the repository and
+lower-confidence reader-flagged inconsistencies. Recurring theme: many stated test tolerances are infeasible
+(exact float equality, 1e-6 at T=1e-6, 3·SE over 100-cell lattices) — replaced by the policy in §5.
+
+### 1.5 Cross-spec conflicts → resolutions
+| Topic | Resolution |
+|---|---|
+| Higher-order Greeks (3 proposals) | One `greeks/bsm.py`. `black_scholes.price` API unchanged; opt-in `higher_order=True` delegates to it |
+| Taylor engine | Single implementation, `attribution/taylor.py` |
+| Units / dollar Greeks | `greeks/units.py` `ConventionSet` (÷365 default, D5). Dollar gamma default `gamma_pnl_1pct = n·M·½Γ(0.01S)²`; `cash_gamma_1pct = n·M·ΓS²/100` labelled; no bare "gamma_usd" |
+| Rho / Black-76 | `GreekVector.rho` stays q-fixed; add `epsilon` (∂V/∂q) and `extras['rho_b']=−τV`; add `black76_price` |
+| Vega semantics | `GreekVector.vega_kind` ∈ {sigma, sqrt_v0, normal_sigma}; exposure/attribution refuse to mix kinds |
+| Measure labels | `PricingResult.measure` (default "Q"); vocabulary {Q, Q-model:<id>, Q-model-free, P, P-forecast:<model>, traded} |
+| Names | `exposure/` (not exposures/); `structural/` (BS-73 corporate); `diagnostics/` becomes a package re-exporting `rational_bounds_report`; `econometrics/` owns OLS/HAC + ADF/KPSS/LB/ARCH-LM + covariance; `roughvol/longmemory.py` |
+| MFIV ownership | One implementation in `measures.py`; varswaps and VRP wrap it |
+| Curves | `core/curves.py`; `rates/box_spreads.py` consumes it |
+| Forecast interface | `volforecast/base.py` owns `ForecastResult`, `PForecastProvider` and the rolling-origin evaluator; roughvol plugs in |
+| VRP implied leg | Model-free MFIV − E^P[RV] on matched total variance; BS ATM IV² kept as a labelled diagnostic |
+| Input policy | Lognormal pricers raise ValueError for S<0, K≤0, σ<0, T<0. S=0 → limits; T=0 → payoff; σ=0 → forward-moneyness limits. The normal model has its own domain |
+| Signatures | Functional order frozen `(S,K,T,r,sigma,q,right,[style],<kwargs>,greeks=False)`; RNG kwarg is `seed=` (int\|Generator) everywhere |
+| IV failure | Keep NaN; add `return_info=True` reason codes; vega-aware near-bound rule |
+| Bounds vs American / normal model | `check_chain(style=, model_family=)` with a dividend-adjusted American bracket and a normal-model mode |
+| Tests / plots / pandas | `src/dlab/tests/<area>/`; matplotlib only in `dlab/viz` + `notebooks/`; pandas only in `dlab/data/io.py`. Ratified by a DESIGN.md amendment in Phase 0 |
+
+---
+
+## 2. Architecture
+
+### 2.1 Principles: DESIGN.md 1–6 kept; amendment adds
+(7) every result carries a **measure label**;
+(8) every sensitivity declares its **kind/unit**;
+(9) numpy+scipy core, optional extras imported lazily via `_util.compat.require_extra`;
+(10) **replication before innovation** — paper-faithful functions are separate from project extensions, and each is tagged;
+(11) specs are requirements, not truth — divergences go to ERRATA/TRACEABILITY;
+(12) any backtest or forecast evaluation is point-in-time by default (§5.3).
+
+### 2.2 Module layout (`[X]` extend/fix existing, `[N]` new; phase in brackets)
+```
+src/dlab/
+  _util/ compat.py (trapezoid, require_extra) arrays.py (maybe_scalar) validate.py optim.py  [N P0-2]
+  core/ instruments.py [X P3] validation, array expiry, Position ids, Equity, Instrument protocol
+        market.py      [X P1] validation, forward; result.py [X P2] higher-order fields, vega_kind, measure, model_id
+        daycount.py    [N P2] ACT/365F, busdays (explicit holiday list), sessions, total_variance_match
+        curves.py      [N P2] DiscountCurve (flat/pillars, log-DF), VarianceSpec (σ², optional bond-vol V²), DividendSchedule
+  data/ schemas.py (OptionChainSnapshot, PriceSeries, RVSeries, BookRow), synthetic.py, io.py ([data])   [N P2]
+  models/ black_scholes.py [X P1/P2/P5] σ=0 fix, validation, black76_price, price_generalized(DF, T_eff)
+          approximations.py [X P1] finite_difference.py [X P1] merton.py [X P1]
+          heston.py [X P1/P7] adaptive φ_max + graded panels, Lewis oracle, σ→0 branch, HestonParams, paths with ∫v
+          monte_carlo.py [X P1/P5] Greek SE, gamma bump; path engine (GBM/ABM, explicit P-drift μ, jumps, bridge)
+          perpetuals.py, barriers.py, exercise.py [N P5] (Merton-73)   bachelier.py [N P8]
+  greeks/ bsm.py [N P2] numerical.py [N P2] units.py [N P2] surfaces.py, shadow.py [N P6]
+  vol/ implied.py [X P1 vectorized; P8 normal IV]  surface.py, sabr.py [N P7]
+  exposure/ aggregation.py, scenarios.py, translate.py, quality.py               [N P3]
+  attribution/ taylor.py, revaluation.py, variance.py, report.py                 [N P3]
+               recalibration.py [N P7]; panel.py, identification.py, synthetic.py [N P8]
+  structures/ definitions, marks, pricing, roll, mark, sensitivity, scenarios     [N P4]
+  diagnostics/ __init__ (re-export), rational_bounds.py                           [X P1 fixes; P5 battery]
+  measures.py [X P0/P5]   varswaps/ [N P5]   structural/ [N P5]
+  econometrics/ regression.py, timeseries_tests.py, covariance.py, garch_spec.py  [N P6]
+  distributions/ [N P6]  volforecast/ [N P6]  roughvol/ [N P6]
+  calibration/ least_squares.py, heston.py, merton.py [N P7]   rates/box_spreads.py [N P7]
+  meanvar/ [N P8]  bachelier/ [N P8]  statarb/ hedge_ratios [X P1]; factors, cointegration [N P8]
+  viz/ (lazy matplotlib; one module per domain) [N P3+]
+  tests/ conftest.py, _helpers.py, fixtures/, <area>/test_*.py
+notebooks/ (# %% scripts per spec → docs/figures/<spec>/)   data/fixtures/   tools/trace_check.py
+docs/ TRACEABILITY.md, conventions.md, audits/;  specs/ERRATA.md;  AGENTS.md;  IMPLEMENTATION_PLAN.md
+```
+
+### 2.3 Build order (what to build first to avoid duplication)
+1. `_util` and the test toolkit
+2. `core.result`
+3. **`greeks.bsm`**
+4. vectorized `vol.implied`
+5. `core.daycount`/`curves`, `data.schemas`
+6. `greeks.numerical` (with scalar-pricer vectorize-over-S×σ adapters)
+7. `greeks.units`
+8. `exposure.aggregation`
+9. {`attribution`, `structures`, `exposure.translate/quality`}
+10. MC path engine and `measures` MFIV
+11. {`varswaps`, `diagnostics` battery, Merton-73 closed forms, `structural`}
+12. `econometrics`
+13. `distributions.laws`
+14. `volforecast`
+15. `roughvol`
+16. `vol.surface`
+17. `calibration`
+18. {Heston/SABR/Merton fits, recalibration, vol-swap convexity, box rates}
+19. replications and labs
+
+### 2.4 Common data interfaces (numpy inside; pandas adapters only in `data/io.py`)
+| Object | Fields (units) | Consumers |
+|---|---|---|
+| `OptionChainSnapshot` | asof (UTC datetime64), underlying, S, τ (ACT/365F yrs), K, right, bid, ask, mid, F (parity-implied or S·e^{(r−q)τ}), r, q, multiplier, style | MFIV, varswaps, surface, calibration, bounds, quality, QuoteLadder |
+| `DiscountCurve` | pillars τ, DF; `df(τ)`, `fwd_df(t,T)`, `zero(τ)` (continuous ACT/365F) | generalized BSM, MTM, box rates, router |
+| `PriceSeries` / `ReturnSeries` | dates, values; decimal log returns | realized var, GARCH, hedge ratios, meanvar |
+| `RVSeries` | dates, daily unannualized variance, estimator tag | roughvol, VRP |
+| `BookRow` / `Position` | instrument, signed qty, multiplier, instrument/underlying/fund/structure ids, as_of, beta_u (P, with provenance) | exposure, attribution, structures |
+| `StructureTerms` | legs (right, side, strike ratio), reference, strike_setting_level, m, dates, sleeve rate | structures |
+| `ForecastResult` | origin, horizon (sessions), E[σ²] path, total variance, measure `P-forecast:<model>` | VRP, bridge, roughvol |
+
+### 2.5 Packages
+- **Core:** `numpy>=1.26`, `scipy>=1.11`.
+- **Extras:** `[test]` pytest + hypothesis; `[plot]` matplotlib; `[data]` pandas; `[stats]` statsmodels + arch (oracles only); `[opt]` cvxpy; `[dev]` ruff, pytest-cov, mpmath.
+- **Not adopted:** plotly, numba, QuantLib (revisit on request).
+
+---
+
+## 3. Component cards — Phases 0–4
+
+The full catalog for every phase (229 components: purpose, inputs, outputs, core equations, dependencies,
+existing-code status and the spec's acceptance criteria) is `specs/COMPONENT_CATALOG.md`; it lists equations as
+the spec wrote them, so always read the matching `specs/ERRATA.md` section before implementing.
+Tags: **[R-exact]**/**[R-approx]** paper replication, **[M]** established method, **[X]** project extension, **[H]** heuristic.
+
+| Component | Purpose / core math | In → out | Deps | Specs | Acceptance |
+|---|---|---|---|---|---|
+| `_util.compat` [M] | `trapezoid` via `scipy.integrate.trapezoid`; `require_extra` | — | — | all | 43/43 on numpy 1.26 and 2.x; a grep test bans `np.trapezoid` and `np.math` |
+| `core.result` ext. [M] | optional vanna, volga, charm, veta, speed, zomma, color, ultima, epsilon; `vega_kind`; `measure`; `model_id` | — | — | GP, GV, MS, HP | All old tests pass unchanged. Heston tagged `vega_kind="sqrt_v0"` |
+| `greeks.bsm` [M] | Generalized-BSM closed forms with `cp=±1` arrays: Δ, Γ, ν, Θ, ρ_q, ρ_b=−τV, ε. vanna=−e^{−qτ}φ(d1)d2/σ, volga=ν·d1d2/σ, charm, veta, speed, zomma, color, ultima=(ν/σ²)(d1²d2²−d1²−d2²−d1d2). σ→0 limits keyed on forward moneyness; T→0 limits on spot | S, K, τ, r, q, σ arrays → GreekVector | result | GP §3.3, GV §3.2, BS | Central-FD (h_τ=min(1e-5, τ/10), Richardson for 3rd order) within atol_k + 1e-6\|fd\|. PDE Θ+bSΔ+½σ²S²Γ−rV ≤ 1e-10·max(V, 1e-8S). Put–call identities ≤ 1e-12(S+K·max(τ,1)). Hull golden values. Continuity across the σ threshold. 1e6 points in < 1 s |
+| `vol.implied` (vectorized) [M] | Newton on normalized price with Brent fallback; array S/T/r/q; `return_info` | prices → σ, reason | bsm | GP, DO, HP, GV | σ round-trip 1e-10 where vega > 1e-6·S; price round-trip ≤ 1e-12·S near bounds; ≥ 50× faster |
+| `core.daycount` [M] | ACT/365F year fraction; busdays with an explicit holiday list; `total_variance_match` | dates → τ, sessions | — | DO, VS, GV, HP | Ticket-B τ=1.0055 |
+| `core.curves` [M] | DiscountCurve (log-linear DF), P(t,T); VarianceSpec T_eff=∫σ² (+ optional bond vol); DividendSchedule | pillars → df | daycount | ME, HP, VS | flat curve ≡ e^{−rτ}; piecewise T_eff matches the closed form |
+| `data.schemas` / `synthetic` [M] | chain, series and book schemas; parity-implied F; quote filters; BS/GBM generators only (later generators live with their modules) | arrays → objects | curves | VS, HP, DO, GP | synthetic chain recovers F to 1e-10 |
+| `greeks.numerical` [M] | Model-agnostic central FD via pricer adapters; relative S bump, absolute σ bump; τ one-sided near expiry; divides by the actual step; MC uses CRN, h≈1e-2·S and an SE; S×σ loop adapter for scalar pricers | adapter → GreekVector(+SE) | result | GV A2, GP, DO, HP | equals `greeks.bsm` on BS to 1e-6; Merton/Heston match analytic Δ |
+| `greeks.units` [M] | `ConventionSet(time_basis=365, vol_point=0.01, rate_bp=1e-4, gamma="pnl_1pct")`; `to_display`; dollar Greeks; hedge flow (+ = buy futures) | GreekVector, qty, M → DisplayGreeks | bsm | GP §3.10, GV §3.3 | Infographic 50 / 52 / 15 / −8 → 58 (approx rel 1e-12, M=1, ÷365); "0.15 trap" never produced |
+| `exposure.aggregation` [M] | position → underlying → structure → fund sums of n·M·Greek; net/gross; refuses mixed `vega_kind`; missing values propagate | positions, results → tables | units | GP A3, BS v1, MS §3.12 | hand-computed 3-position book; 1e5 positions < 1 s |
+| `exposure.scenarios` [M] | Book revaluation on a sticky-strike spot×vol grid + Taylor-error surface (`revalue_grid`) | book, shifts → P&L grid | aggregation, adapters | GP A9, DO, MS | centre = 0; Taylor error O(ΔS³) |
+| `exposure.translate` [X] | Δ-equivalent n·M·Δ·S; Ω = SΔ/V (masked when V < 1e-12·S); β_opt = Ω·β_u (P, with provenance) | positions, β_u → table | bsm | BS v1/v2 | Ω > 1 for calls; put Ω < 0 |
+| `exposure.quality` [M] | parity residual C−P−(S·e^{−qτ}−K·DF); tol = max(1e-6·S, 1·half-spread); American pairs flagged | chain → residuals | schemas | BS, ME B16 | 0 on a synthetic chain; carry included |
+| `attribution.taylor` [M] | Level A (ΔΔS+½ΓΔS²+νΔσ+ΘΔt); Level B adds ρΔr, εΔq, vanna, volga, charm; `t0` mode; `avg` mode uses averaged 1st-order Greeks and *no* 2nd-order terms; residual; expired-in-period → revaluation | positions, snap0, snap1 → contributions | bsm, units, implied | GP §3.6, GV §3.4 | Level B residual log-log slope 3±0.15; avg mode doesn't double count; infographic golden |
+| `attribution.revaluation` [M]/[H] | Full; step-wise (configurable order incl. q); Shapley over k≤5 factors incl. q | positions, snapshots → contributions | adapters | GP §3.7-3.8 | telescoping and efficiency to 1e-12·max\|V\|; q-move test |
+| `attribution.variance` [M] | γ-θ: ½∫e^{r(T−t)}Γ_I S²(σ_R²−σ_I²)dt + carry term; ledger with explicit μ and financing | path, Greeks → split | bsm, MC paths | GP A8, GV §3.5, VS | MC mean P&L vs accumulator within a Bonferroni-z band |
+| `structures.definitions` / `marks` [X]/[H] | kw_only dataclasses; FlatVol, LogMoneynessSkew (frozen F), PerLegMarks; QuoteLadder deferred to P6 | K → σ(K) | daycount | DO §5.2 | sticky-strike invariance under a spot bump |
+| `structures.pricing` [M] | Adapters for BS, CRR/LR, FDM (per strike), Merton, Heston. Deep-leg assertion \|C(K_d)−(S·e^{−qT}−K_d·DF)\| < 1e-6; blotter IV = None for the deep leg | marks → price, Greeks | models, numerical | DO §3.7 | method rows within \|Δcap\| < 5 bp of BS (single criterion) |
+| `structures.roll` [X] | brentq on Π(K_c) = m·reference; monotonicity pre-check; strike level per D6; existence diagnostics | terms, pricer → RollResult | pricing | DO §6.1 | T1: flat 16.2182%, skew 15.6756%, Merton 15.7565% (σ_d=0.1055936), Heston **13.8086%**; CRR-801 / FDM-301×200 rows; T2 Jacobian |
+| `structures.mark` [X] | NAV = Π_mark + sleeve(t) (D7); dollar Greeks via exposure; outcome status; payoff profile with corrected bounds | terms, marks, date → MarkResult | aggregation, units | DO §6.2 | inception identity to 1e-8·S0; DO-2 bounds |
+| `structures.sensitivity` / `scenarios` [X] | cap_curve, leg_bump_jacobian (explicit S, r, q, T), compare_engines (method vs model); spot×vol grid | terms, marks → tables | roll | DO §6.3-6.4 | F1/F2 anchors at stated params (S=100, T=0.5, r=5%, q=1%: BS 7.1433, Merton 9.1557, Heston 6.7993) |
+
+---
+
+## 4. Phased implementation
+Every component follows the same loop: tests first → implement → run → fix → produce outputs → compare to expected → document limitations. Review stop at the end of each phase.
+
+**Phase 0 — Governance & hygiene (no math changes).**
+- Commit `specs/` (rename `_v2.md`).
+- Write `IMPLEMENTATION_PLAN.md`, `AGENTS.md`, `specs/ERRATA.md` (from the review records), the `docs/TRACEABILITY.md` skeleton, `docs/conventions.md`, a DESIGN.md amendment (principles 7–12 and the layout), and `tools/trace_check.py`.
+- Add `_util.compat` and fix `measures.py`.
+- pyproject: extras, `pythonpath=["src"]`, markers (`replication`, `invariant`, `crossval`, `slow`), version single-sourced.
+- Add `tests/conftest.py` and `_helpers.py` (mixed tolerances, Bonferroni z, slope fits, seeded rng).
+- Export `measures`; delete `src/main.py`; fix doc drift; add the CHANGELOG entry for 70101d3.
+- Add a CI workflow file (numpy 1.26 / 2.x matrix); create `.venv`.
+- **Exit:** 43/43 pass in `.venv`; trace_check passes.
+
+**Phase 1 — Foundation correctness.** A failing test for each §1.2 defect, then the fix:
+- BS σ=0 Greeks and the input policy.
+- BAW r→0 limit (M/K → 2/(σ²T)), bracket expansion, shortcut gated on r>0; BjS σ=0.03 corners.
+- Heston: adaptive φ_max ≥ c/√(v̄τ), graded panels near 0, a convergence diagnostic, a σ→0 branch, and a **Lewis-form test oracle** so the fix is independently checked at τ ∈ {1h, 1d, 7d}, K=0.01S and κ−ρξ<0.
+- Kalman: burn-in init plus a one-step-predicted β output; a future-perturbation invariance test; CHANGELOG wording corrected.
+- FDM BC τ and an explicit-scheme guard; api sigma/params validation.
+- diagnostics: non-uniform convexity and S/T handling.
+- Bump-step denominators; Merton log-weights, λ'T cap and λ<0 error; MC gamma bump and Greek SE.
+- Vectorized `vol.implied`.
+- **Named bug-catalog tests #1–#15**, a θ-sign test per engine (q=0 call or −∂V/∂T by FD), an MC SE ∝ 1/√M slope test, and an FDM empirical-order test.
+- `docs/audits/dlab_v0.1_audit.md` plus `bs1973_audit.md`.
+- **Exit:** all green; behaviour changes listed in the CHANGELOG; bump to v0.2.0.
+
+**Phase 2 — Greeks & data substrate.** `_util` (arrays/validate), `core.result` extension (+ Heston `vega_kind`), **`greeks.bsm`** (the smallest independently testable research component), `greeks.numerical`, `greeks.units`, `core.daycount`, `core.curves`, `data.schemas` and `data.synthetic`, `black76_price`. **Exit:** Greek identity / FD / PDE suite, infographic display numbers, performance targets.
+
+**Phase 3 — Exposure & attribution engine** (GREEK_PNL Phases 1–2; GREEKS Track A core; BS-73 exposure translation; master §3.12).
+- Position ids, the Equity instrument, and an Instrument protocol (`revalue(snapshot) → PricingResult`) so non-option instruments aggregate.
+- `exposure.*` and `attribution.taylor/revaluation/variance/report`.
+- Infographic fixture in `data/fixtures/`; `viz/attribution` and `notebooks/greek_pnl_attribution.py` (F3–F5, waterfall, Taylor heat map).
+- **Exit:** telescoping and efficiency, residual order, golden reproduction.
+
+**Phase 4 — Defined-outcome structures engine.**
+- `structures.*` with D6/D7 semantics.
+- Ticket A and B terms as fixtures; F1–F7 and T1–T3 in `notebooks/defined_outcome.py`.
+- Ticket-B reconciliation shipped as a skipped test plus a runbook. F8 (American panel) deferred until its parameters are specified.
+- **Exit:** T1/T2/F1/F2 anchors (Heston corrected), an 11-item invariant battery with feasible tolerances, method effects < 5 bp.
+
+**Phase 5 — Model-free variance, Merton-73, BS-73 corporate.**
+- MC path engine: GBM/ABM with explicit μ, a Merton jump path simulator, Brownian-bridge barrier.
+- `measures` MFIV extension: F input, bid/ask filters, per-strike contributions, separate truncation and discretization diagnostics, wing extrapolation `none` by default.
+- `varswaps`: notional; realized (A/N_exp, disruption policy = A/N with a flag); fair-strike wrapper with a ×1e4 adapter and basis reconciliation; MTM; hedging sim with μ, financing and an optional cost input; jump-bias diagnostic; American-chain guard.
+- `diagnostics` B1–B21 + `BoundsReport` (carry-aware, dividend-adjusted American bracket, normal-model mode, MC SE bands).
+- `price_generalized(DF, T_eff)`: Greeks w.r.t. DF and T_eff in extras, flat-equivalent standard Greeks.
+- `perpetuals` (put with optional q via a generalized γ root, tagged [X]), `barriers` (b=0 branch, b>1 error), `exercise` router (checked before every ex-date). FDM/CRR expose the exercise boundary in diagnostics.
+- `structural` (E, D, discount = BS_put(V,F), spread; coupon refusal) and `warrants`.
+- BS-73 Figure 1 and hedging sim; Merton-73 figures.
+
+**Phase 6 — P-measure volatility.**
+- `econometrics` (OLS/HAC, ADF/KPSS/LB/ARCH-LM reusing `_engle_granger`, covariance, GARCH BIC spec search).
+- `distributions` (laws with κ⁻ = E[z²1(z<0)]; law pricer with x_max on the e^x-weighted tail; smiles; truncated-t at ±10 sd).
+- `volforecast` (ARCH/GARCH/GJR/EWMA QMLE with backcast init; rolling-origin QLIKE/MZ/DM; total-variance bridge; VRP monitor with a `PForecastProvider` stub).
+- `roughvol` Phases 1–3 on synthetic data: betainc kernel buckets, K=1000-day truncation renormalized under short history, forecast target = integrated variance over (t, t+Δ], bias closed loop with steps_per_day > 1, documented RV-noise bias.
+- `greeks.surfaces` (τ_min clamp in ACT/365F minutes) and `shadow` (trailing spot-vol β); `structures.QuoteLadder` (PCHIP + dense convexity check; deep leg priced by parity).
+
+**Phase 7 — Q calibration & rates.**
+- `vol.surface`; `calibration` harness (bounded LS in IV space, vega weights, LHS multistart, Jacobian SEs, per-slice default).
+- Heston: `HestonParams`, vectorization over S/v0/τ with CF caching, four-way vega with unit labels, Forde-Jacquier long-T test, recalibration decomposition with non-tautological tests. Merton fit; SABR (α-fixed delta default, `rho_risk`/`nu_risk`).
+- `rates.box_spreads` (continuous ACT/365F, flag rather than reject B ≥ D); vol-swap convexity (exact CIR Laplace benchmark); MC delta+gamma control variates with an SE ladder.
+
+**Phase 8 — Reference replications & research labs.**
+- Bachelier (forward-space research API, discounted spot-space `api` route, explicit `sigma_n`, `allow_nonpositive_strike`, normal-vol scenario grid).
+- Markowitz `meanvar` (scaled SLSQP + exact active-set oracle for small N, cond(Σ) warn at 1e10, returns panel optional for skewness).
+- Heston-93 Table 1 and Figs 1–4 (adds a CF→density inversion utility).
+- statarb `factors` (corr-PCA, Marchenko-Pastur) and `cointegration` (OU s-score).
+- Track A synthetic identification lab (Bonferroni or FDR across buckets); Track D 21-node relationship graph; GREEKS figures G1 and V1–V4.
+
+**Deferred / data-gated (documented with skipped tests and runbooks, not built):**
+- Real-data work: RFSV on real RV, P-ratio tables, GARCH BIC heatmap, attribution A7 / A8 and the historical backtest, VRP history, Ticket-B reconciliation, CBOE VIX strip fixture, box feeds, curve loaders.
+- Application layer: SQL/Flask persistence.
+- Model extensions: BjS-2002, QE, Bates, Kou, LSM, PSOR (+ linearity BC), local-vol FDM (Hagan figures), EGARCH/APARCH/DCC, Duan / Heston-Nandi.
+- Other: Johansen; statarb backtest harness (costs, borrow, lag, capacity, rolling cointegration gate); Markowitz long/short, costs and rebalancing (outside spec scope); structural (E, σ_E) → (V, σ_V) inversion (Merton-1974 landing zone); second funding curve P′; Merton up/rebate barriers; 0DTE module.
+
+---
+
+## 5. Validation strategy
+1. **Tiers:**
+   - T0 model-free invariants
+   - T1 analytic and limiting cases
+   - T2 cross-method (CF ↔ MC ↔ PDE ↔ lattice ↔ Lewis)
+   - T3 golden values, each labelled *exact* or *approximate* replication
+   - T4 synthetic known-outcome recovery
+2. **Tolerances:**
+   - Never exact float equality (`approx(rel=1e-12)`).
+   - Mixed `atol + rtol·|x|` with scale floors (e.g. 1e-8·S).
+   - FD Greeks use central differences.
+   - MC uses independent fixed seeds per cell with a Bonferroni z threshold (≈4 for 100 cells) or a single χ² test.
+   - Convergence is tested as order (log-log slope), not as a one-sided bias.
+   - Fixtures come from closed forms, KKT solutions or independent implementations — never from the code under test.
+3. **Point-in-time hygiene** for any simulation, forecast or backtest:
+   - Rolling origin (training targets ≤ origin); trailing β, H, ν and variance init.
+   - Explicit timestamp alignment of marks and moves (default EOD 16:00 ET close-to-close).
+   - Explicit P-drift μ; financing and carry booked.
+   - Transaction costs are a declared input (default 0, flagged in output); survivorship is noted on any universe.
+   - Paper-literal look-ahead is allowed only under `lookahead="paper"` for replication.
+4. **Phase exit:** all tiers green, traceability rows complete, CHANGELOG and docs updated, figures regenerated.
+
+## 6. Traceability
+`docs/TRACEABILITY.md` has one row per item: `Spec §/Eq. → ERRATA id → dlab function → test id → output (figure/fixture) → tag`.
+Docstrings carry a `Sources:` line. `tools/trace_check.py` imports every listed function and checks every test id is collected. Spec-internal phases are mapped to plan phases in the same file.
+
+## 7. Open questions (non-blocking; defaults the implementation will use unless changed)
+| Question | Default |
+|---|---|
+| Attribution frequency, close time and intra-period events | EOD close-to-close; positions held at both t0 and t1 get Taylor/revaluation; new, closed, rolled and expired positions go to separate buckets valued at trade/expiry prices; corporate actions out of scope |
+| Attribution reporting hierarchy (cash, fees, financing, NAV share) | fund-level rollup with an explicit "financing/cash" line; fees deferred until the schema exists |
+| Vol-move convention / FLEX Greeks | sticky-strike, BS per-contract IV; Level B at t0 Greeks with a Shapley cross-check |
+| β_underlying source, borrow costs | user-supplied input labelled P with provenance; borrow cost as a q-adjustment input (default 0) |
+| Discrete dividends for SPY | continuous q until a dividend source exists; `DividendSchedule` type ready |
+| GARCH: own QMLE vs `arch` | own QMLE; `arch` as a test oracle; external GARCH repo wrapped as a `PForecastProvider` only if supplied |
+| RFSV kernel truncation vs 500-day burn-in | K = 1000 days, renormalized under short history, documented penalty |
+| Markowitz solver | SLSQP (normalized Σ, ftol 1e-12) + active-set oracle; cvxpy optional |
+| Heston calibration scope / snap times | per-slice default, joint optional; snapshot time recorded in `OptionChainSnapshot.asof` |
+| Bachelier Greek space | research: undiscounted forward space; `api`: discounted spot space; `vega_kind="normal_sigma"` |
+| Real data needed (blocks deferred items only) | first request: SPY/SPX EOD chain with bid/ask, SPY 5-minute RV, Treasury/SOFR curve. Also PDFs for BS-73, Bachelier, Heston-93 and GJR-14 to close the unverifiable items; holiday calendar source |
+
+## 8. Verification (end-to-end)
+- Setup: `python -m venv .venv`, `.venv\Scripts\pip install -e .[test]`, then `.venv\Scripts\python -m pytest -q` (slow tests marked).
+- Traceability: `python tools/trace_check.py`, and `pytest --collect-only -q` counts match TRACEABILITY.
+- Phase 3 demo: `notebooks/greek_pnl_attribution.py` regenerates figures and prints the infographic table (58).
+- Phase 4 demo: `notebooks/defined_outcome.py` prints T1/T2/F1/F2 anchors (Heston 13.8086%) and writes F1–F7 to `docs/figures/defined_outcome/`.

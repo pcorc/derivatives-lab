@@ -2,6 +2,12 @@
 
 Phased plan. Each phase produces something usable on its own; later phases layer on top rather than rewrite.
 
+> **Execution order (2026-11-23).** Spec-driven work is sequenced by `IMPLEMENTATION_PLAN.md` (plan phases P0–P8,
+> desk tooling first). This file remains the long-range map. Mapping: ROADMAP Phase 2 (vol & calibration) → P5–P7 ·
+> Phase 3 (exposure engine) → P3–P4 (SQL/Flask persistence deferred) · Phase 3.5 (stat-arb) → P8 (Johansen and the
+> stat-arb backtest harness deferred) · Phase 4 (event & expiry: LSM, PSOR, 0DTE) → deferred · Phase 5 (research) →
+> P6 and P8.
+
 ## Phase 0 — Knowledge base (✅ this commit)
 - Master study document for the 7 core option pricing models, with code-level reviews of all reference implementations and a bug catalog.
 - Repo scaffolding, resource ledger, proposed library design.
@@ -15,8 +21,8 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - Merton jump-diffusion: closed-form series + path simulator.
 - Heston: characteristic-function pricer + full-truncation Euler MC (QE later).
 - Implied vol solver.
-- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s.)*
-- **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only, no-look-ahead init), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
+- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0.)*
+- **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only; *correction 2026-11-23: the initialization still uses full-sample data, i.e. it has look-ahead — fix scheduled in IMPLEMENTATION_PLAN P1*), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
 - **New standalone docs:** `docs/core-concepts.md` (P vs Q et al. extracted from under model docs), `docs/model-selection-guide.md` (per-model assumptions/ELI5/competitor guide).
 
 ## Phase 2 — Volatility & calibration

@@ -1,5 +1,51 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-11-23 — Spec integration, plan Phase 0: governance & hygiene (branch `spec-integration/phase-0`)
+
+Stage-2 review of the 12 research specifications in `specs/` (25-agent read-only review: full reads, gap analysis
+against the code, adversarial math verification, code audit, cross-spec synthesis, completeness critique) produced
+the approved `IMPLEMENTATION_PLAN.md` (owner decisions D1–D8). Phase 0 makes no math changes.
+
+### Fixed
+- **numpy floor break (high):** `measures.py` called `np.trapezoid`, which exists only in numpy ≥ 2, while
+  `pyproject.toml` declares `numpy>=1.26`; 4 tests failed on 1.26. All integration now goes through
+  `dlab._util.compat.trapezoid` (scipy-backed, identical on both majors). Same bug class as catalog #14.
+- `import dlab` now exposes `dlab.measures` and `dlab.scenario_grid`.
+
+### Added
+- `IMPLEMENTATION_PLAN.md` (approved plan + phase tracker), `AGENTS.md` (agent working rules),
+  `docs/conventions.md`, `docs/TRACEABILITY.md` (source → function → test → output; 15 baseline rows),
+  `tools/trace_check.py` (mechanical consistency check, also run in the suite).
+- `specs/ERRATA.md`: 265 verified corrections to the specs (34 incorrect, 89 caveat, 12 confirmed concerns,
+  5 unverifiable, 125 additional errors) with numeric evidence; `specs/COMPONENT_CATALOG.md`: 229 spec components.
+- `src/dlab/_util/compat.py` (`trapezoid`, `require_extra`), `src/dlab/_version.py` (single version source).
+- Test toolkit `src/dlab/tests/_helpers.py` (mixed tolerances, Bonferroni-adjusted MC bands, convergence slopes,
+  independent seeds), `conftest.py`, and `tests/infra/` (hygiene rules, helper self-tests, traceability):
+  **53 tests, all passing on numpy 1.26.4 and numpy 2.5.5**.
+- pyproject: optional extras `[test] [plot] [data] [stats] [opt] [dev]`, `pythonpath=["src"]`, test markers,
+  dynamic version. CI workflow (numpy floor and latest). Project `.venv` workflow documented in AGENTS.md.
+- DESIGN.md Amendment 1 (principles 7–12: measure labels, sensitivity kinds, lazy extras, replication before
+  innovation, specs-as-requirements, point-in-time by default).
+
+### Changed / removed
+- `specs/_v2.md` renamed `specs/SPEC_black_scholes_1973_v2.md` (decision D8); spec contents unchanged.
+- Removed `src/main.py` (PyCharm template stub).
+- Doc corrections: test counts (README, ROADMAP); Heston pricer described as Gil-Pelaez P1/P2, not Lewis (DESIGN);
+  Heston extras list includes `dkappa` (core-concepts); ROADMAP's "no-look-ahead" Kalman claim corrected — the
+  initialization still uses full-sample data (fix scheduled for plan Phase 1).
+
+### Known defects carried into Phase 1 (verified, not yet fixed — IMPLEMENTATION_PLAN §1.2)
+BAW call at r = 0; Heston quadrature at short maturities and deep strikes (corrupts the defined-outcome Heston cap);
+Kalman initialization look-ahead; σ = 0 Greeks; FDM boundary time; silent NaN on `Market.sigma=None`; rational-bounds
+convexity on non-uniform strikes; Merton truncation; noisy MC gamma; scalar-only implied vol.
+
+## 2026-07-18 — P vs Q measures (commit 70101d3; entry backfilled 2026-11-23)
+
+- `src/dlab/measures.py`: Breeden-Litzenberger Q-density, lognormal P-density, fear ratio (empirical dQ/dP and SDF),
+  model-free implied variance (CBOE/VIX discretization), variance risk premium with provenance labels, Heston
+  Eq. 27 P↔Q transforms. `docs/p-vs-q-measures.md`. 7 tests (43 total).
+- Regression introduced (found 2026-11-22, fixed 2026-11-23): `np.trapezoid` broke the declared numpy 1.26 floor.
+
 ## 2026-07-14 — Phase 1: core pricing library + hedge-ratio calculator
 
 **DESIGN.md approved** (status header records the four decisions): package `dlab`, Python ≥ 3.11, all seven model families in one pass, Greeks **opt-in** via `greeks: bool = False`.

@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ._util.compat import trapezoid
+
 __all__ = [
     "q_density_from_calls",
     "p_density_lognormal",
@@ -89,8 +91,8 @@ def q_density_from_calls(K, call_prices, T, r, S=np.nan, q=0.0):
         )
     dens = np.exp(r * T) * d2
     Ki = K[1:-1]
-    mass = float(np.trapezoid(dens, Ki))
-    mean = float(np.trapezoid(Ki * dens, Ki))
+    mass = float(trapezoid(dens, Ki))
+    mean = float(trapezoid(Ki * dens, Ki))
     fwd = float(S * np.exp((r - q) * T)) if np.isfinite(S) else np.nan
     return {
         "strikes": Ki,
@@ -155,7 +157,7 @@ def fear_ratio(x, q_density, p_density, T=None, r=None):
         raise ValueError("x, q_density, p_density must be aligned")
     tiny = max(pd.max(), 0.0) * 1e-12
     rn = np.where(pd > tiny, qd / np.where(pd > tiny, pd, 1.0), np.nan)
-    ep_check = float(np.trapezoid(np.where(np.isnan(rn), 0.0, rn) * pd, x))
+    ep_check = float(trapezoid(np.where(np.isnan(rn), 0.0, rn) * pd, x))
     out = {
         "radon_nikodym": rn,
         "measure": "dQ/dP (dimensionless reweighting)",

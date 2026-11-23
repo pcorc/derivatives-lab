@@ -4,16 +4,38 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dlab"
-version = "0.1.0"
-description = "derivatives-lab: vectorized option pricing, Greeks, and stat-arb hedge-ratio estimation"
+dynamic = ["version"]
+description = "derivatives-lab: vectorized option pricing, Greeks, P-vs-Q measures, and stat-arb hedge-ratio estimation"
 requires-python = ">=3.11"
+# Core stays numpy + scipy only (DESIGN.md principle 9). Everything else is an
+# optional extra imported lazily via dlab._util.compat.require_extra.
 dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "hypothesis>=6"]
+plot = ["matplotlib>=3.7"]           # dlab.viz + notebooks/ only
+data = ["pandas>=2.0"]               # dlab.data.io adapters only
+stats = ["statsmodels>=0.14", "arch>=6.2"]   # test oracles only
+opt = ["cvxpy>=1.4"]                 # optional meanvar solver backend
+dev = ["ruff>=0.4", "pytest-cov>=4", "mpmath>=1.3"]
+
+[tool.setuptools.dynamic]
+version = { attr = "dlab._version.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["src/dlab/tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+markers = [
+    "replication: reproduces a number/figure from a paper or spec (docstring says exact vs approximate)",
+    "invariant: model-free identity or no-arbitrage invariant (tier T0)",
+    "crossval: cross-method agreement, e.g. CF vs MC vs PDE (tier T2)",
+    "slow: takes more than ~5 s; deselect with -m 'not slow'",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

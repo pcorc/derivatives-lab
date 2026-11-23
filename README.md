@@ -4,15 +4,24 @@ A living knowledge base + Python library (`dlab`) for derivatives quant work —
 
 **Motto (borrowed from the source infographic): models are tools, not truth.** Right model, right situation, better decisions.
 
-## Repository structure (Phase 1 — knowledge base + core library)
+## Repository structure
+
+> **Spec integration in progress.** Work now follows `IMPLEMENTATION_PLAN.md` (approved 2026-11-22; phase
+> tracker at the top). Coding agents start with `AGENTS.md`.
 
 ```
 derivatives-lab/
 ├── README.md                        ← you are here
+├── IMPLEMENTATION_PLAN.md           ← approved plan for integrating specs/ — phase tracker, decisions D1–D8
+├── AGENTS.md                        ← working rules for coding agents (read first)
 ├── CHANGELOG.md                     ← repo-level history, incl. the 2026-07-13 consolidation map
 ├── ROADMAP.md                       ← phased plan for the grand derivatives repo
-├── DESIGN.md                        ← library architecture — APPROVED 2026-07-14 (see status header)
+├── DESIGN.md                        ← library architecture — APPROVED 2026-07-14; Amendment 1 2026-11-23
+├── specs/                           ← research specifications (immutable, decision D8) +
+│                                       ERRATA.md (verified corrections) + COMPONENT_CATALOG.md
 ├── docs/
+│   ├── conventions.md                   ← units, signs, measure labels, input/numerical policy
+│   ├── TRACEABILITY.md                  ← source → equation → function → test → output matrix
 │   ├── core-concepts.md                 ← STANDALONE cross-cutting foundations: P vs Q, risk-neutral
 │   │                                       valuation, martingales, Greeks conventions, model-free
 │   │                                       invariants, variance risk premium, model-risk meta-rules
@@ -34,9 +43,12 @@ derivatives-lab/
 │       └── 2014-gjr-volatility-is-rough.md
 ├── references/
 │   └── resources.md                 ← ledger of studied external resources + licenses
-├── pyproject.toml                   ← dlab 0.1.0 · Python ≥ 3.11 · numpy + scipy only
+├── tools/trace_check.py             ← verifies TRACEABILITY.md against code, tests and ERRATA
+├── pyproject.toml                   ← dlab 0.1.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+│                                       [plot] [data] [stats] [opt] [dev] [test]
 └── src/
     └── dlab/                        ← THE LIBRARY (Phase 1, all 7 model families)
+        ├── _util/compat.py              version-stable numerics (trapezoid), lazy optional imports
         ├── core/                        instruments, market, GreekVector/PricingResult
         ├── models/                      black_scholes, binomial (CRR+LR), monte_carlo,
         │                                finite_difference, approximations (BAW+BjS-1993),
@@ -44,8 +56,10 @@ derivatives-lab/
         ├── vol/implied.py               Brent implied vol, no-arb guarded
         ├── statarb/hedge_ratios.py      the hedge-ratio calculator (ladder + report)
         ├── diagnostics.py               Merton-1973 rational-bounds checker
+        ├── measures.py                  P vs Q: Breeden-Litzenberger, fear ratio, MFIV, VRP, Heston Eq. 27
         ├── api.py                       dlab.price(option, market, model=..., greeks=False)
-        └── tests/                       36-test cross-validation battery (~3s)
+        └── tests/                       53 tests: cross-validation battery + infra/ (hygiene,
+                                         validation helpers, traceability) — ~5 s
 ```
 
 ## Using the library
@@ -77,7 +91,13 @@ report = dlab.statarb.hedge_ratio_report(y_prices, x_prices, window=60)
 - **The two pillars.** Pillar 1 (derivatives pricing): `docs/option-pricing-models.md` then `docs/stochastic-volatility-models.md`. Pillar 2 (statistical arbitrage): `docs/statistical-arbitrage.md`. The pillars share one future exposure engine (Phase 3) — the mapping is drawn explicitly in `statistical-arbitrage.md` §6.
 - **The paper library.** `docs/papers/INDEX.md` is the front door: registry of the seven reviewed foundational papers, the standard multi-layer template every review follows, the successor map (each model ↔ the Black-Scholes assumption it relaxes), a cross-paper concept index, and suggested reading orders.
 
-## What's coming (see ROADMAP.md)
+## What's coming (see IMPLEMENTATION_PLAN.md for execution order; ROADMAP.md for the long-range map)
+
+Execution now follows the spec-integration plan, desk tooling first: P1 foundation fixes → P2 higher-order Greeks &
+data substrate → P3 exposure & P&L attribution → P4 defined-outcome (buffer/cap) engine → P5 variance swaps,
+Merton-1973 closed forms, BS-1973 corporate → P6 GARCH/rough-vol forecasting → P7 calibration & box rates →
+P8 paper replications. The original roadmap items below map onto those phases (see ROADMAP.md).
+
 
 - Phase 2: smile/surface construction and IV-space calibration harnesses (Merton, Heston; Bates capstone).
 - Phase 3: exposure engine — dollar delta/gamma/vega/theta (plus vanna/volga per the SABR review) aggregation across equity + option books, scenario grids, SQL/Flask integration.
@@ -91,3 +111,7 @@ report = dlab.statarb.hedge_ratio_report(y_prices, x_prices, window=60)
 3. **Every numerical pricer gets cross-validated** against an independent implementation before it's trusted (BS closed form in the GBM/European limit; CF vs. MC for Heston; series vs. MC for Merton) — plus the model-free invariant tests from Merton (1973) Part I.
 4. **Raw calculus Greeks in the library; display scaling at the edge.**
 5. **Bugs found in external code are catalogued, not just fixed** — they're the best study material we have (15 and counting: master doc §12).
+6. **Specs are requirements, not truth.** Research specs in `specs/` stay unchanged; verified corrections live in
+   `specs/ERRATA.md` and are cited from code and `docs/TRACEABILITY.md`.
+7. **Traceability is part of done.** Every implemented equation maps source → function → test → output in
+   `docs/TRACEABILITY.md`, checked by `tools/trace_check.py` inside the test suite.
