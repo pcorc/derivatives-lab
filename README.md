@@ -44,7 +44,7 @@ derivatives-lab/
 ├── references/
 │   └── resources.md                 ← ledger of studied external resources + licenses
 ├── tools/trace_check.py             ← verifies TRACEABILITY.md against code, tests and ERRATA
-├── pyproject.toml                   ← dlab 0.1.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── pyproject.toml                   ← dlab 0.2.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]
 └── src/
     └── dlab/                        ← THE LIBRARY (Phase 1, all 7 model families)
@@ -58,8 +58,9 @@ derivatives-lab/
         ├── diagnostics.py               Merton-1973 rational-bounds checker
         ├── measures.py                  P vs Q: Breeden-Litzenberger, fear ratio, MFIV, VRP, Heston Eq. 27
         ├── api.py                       dlab.price(option, market, model=..., greeks=False)
-        └── tests/                       53 tests: cross-validation battery + infra/ (hygiene,
-                                         validation helpers, traceability) — ~5 s
+        └── tests/                       1116 tests (1115 pass, 1 skipped until plan Phase 7): legacy
+                                         battery, infra/, pricing/, vol/, statarb/, diagnostics/,
+                                         catalog/ (bug catalog #1–#15), oracles/ — ~25 s
 ```
 
 ## Using the library

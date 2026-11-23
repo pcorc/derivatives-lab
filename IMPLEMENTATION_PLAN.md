@@ -9,8 +9,8 @@
 ## Phase tracker
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Governance & hygiene | **complete — awaiting review** (2026-11-23) |
-| 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | not started |
+| 0 | Governance & hygiene | **complete — approved** (2026-11-23, commit 4414b2d) |
+| 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | **complete — awaiting owner review** (2026-11-23, branch `spec-integration/phase-1`, v0.2.0; 1115 passed / 1 skipped on numpy 2.5.5 and 1.26.4; not committed) |
 | 2 | Greeks & data substrate | not started |
 | 3 | Exposure & attribution engine | not started |
 | 4 | Defined-outcome structures engine | not started |
@@ -74,6 +74,19 @@ locally; `docs/papers/*.md` are reviews, not primary sources.
 | M | `monte_carlo.py`, `heston.price_mc` | CRN gamma bump of 1e-4·S has 13% sd, and no Greek reports an SE; Euler is biased when Feller is violated |
 | M | `vol/implied.py` | Scalar S/T/r/q only; ~4.5 ms/option; returns IV=0 within 1e-12 of the bound |
 | L | various | Merton (λ'T > 700 underflow, cap uses λT, λ<0 → silent BS), binomial (array inputs, steps<3), clipped bumps divided by 2h, `feller_Q` mislabelled, dense quantile LP, Option/Market validation |
+
+> **Phase 1 measurement notes (2026-11-23; independently re-verified, see `specs/ERRATA.md` "Phase 1 additions").**
+> Some numbers in the table were quoted from the review without their parameters; re-measured on HEAD `4414b2d`:
+> - *Heston "−32% ATM at 1 hour":* with κ=2, θ=v0=.04, ξ=.4, ρ=−.7, r=3%, S=K=100 the fixed rule is **−67% at one
+>   calendar hour** (T=1/8760: 0.0284 vs 0.0854; ACT/365F is the repo convention) and −32% at one trading-session
+>   hour (T=1/(252·6.5)). Negative OTM prices at 1 day: min −0.019 at K=113.5.
+> - *"misses the P₁ peak when κ−ρξ<0":* with dlab's 160 nodes the error is +0.115 at κ=.5, ξ=1, ρ=.9, θ=v0=.04,
+>   T=10; HP-18's 0.128 is the spec's 128-node rule.
+> - *BAW "CRR 6.742 vs BAW 0.0":* S=K=100, T=1, r=0, q=3%, σ=20% call (CRR-1000 6.742045; fixed BAW 6.733785).
+> - *"127/1728 stress cells raise":* not reproducible; on a 3600-cell grid HEAD BAW raised in 55/1800 cells, BjS-1993
+>   gave NaN in 38/1800, and 180 cells fell below max(intrinsic, European) (ERRATA MS-29). All 0 after Phase 1.
+> - *implied vol "~4.5 ms/option":* measured 1.9–3.7 ms/option at HEAD; about 1.9 µs/option after Phase 1 (1.3 µs before the fix-round accuracy work).
+> - *`feller_Q`:* renamed `two_kappa_theta_Q` in `dlab.measures.heston_p_to_q` (it held only 2κ*θ*).
 
 ### 1.3 Spec status (gap analysis; verifier verdicts ✔ correct / ⚠ with caveat / ✘ incorrect)
 | Spec | Already in code | Missing (main) | ✔/⚠/✘ |

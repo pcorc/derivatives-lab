@@ -306,7 +306,7 @@ Two facts to internalize: **(1)** $b \ge r \Rightarrow$ American call = European
 
 ### 6.3 Resource study — gist `rwev/BAW.py`
 
-**What it is.** A self-contained Python translation (clearly from the VBA in Haug's *The Complete Guide to Option Pricing Formulas*) of BAW: generalized BSM European core with cost-of-carry `b`, `_Kc`/`_Kp` Newton-style iterations for the critical prices with the documented seed values, correct `b >= r ⇒ European` shortcut for calls, and greeks (delta/gamma/vega/theta) by central/forward finite-difference bumps ($dS = 0.001$, $dT = 1/365$, $dV = 10^{-5}$).
+**What it is.** A self-contained Python translation (clearly from the VBA in Haug's *The Complete Guide to Option Pricing Formulas*) of BAW: generalized BSM European core with cost-of-carry `b`, `_Kc`/`_Kp` Newton-style iterations for the critical prices with the documented seed values, a `b >= r ⇒ European` shortcut for calls (correct only for r ≥ 0; the exact flat-rate gate is q ≤ min(r, 0), ERRATA ME-08/ME-26 — dlab fixed this in plan Phase 1), and greeks (delta/gamma/vega/theta) by central/forward finite-difference bumps ($dS = 0.001$, $dT = 1/365$, $dV = 10^{-5}$).
 
 **What it does well.** The structure is exactly the theory in §6.2, including the seed for $S^*$ (`Si = X + (su - X)(1 - e^{h_2})`) and the relative convergence test $|LHS - RHS|/X < 10^{-3}$. It also ships **Hart's rational approximation** to the normal CDF (the double-precision-accurate polynomial ladder) instead of calling scipy — a deliberate zero-dependency choice worth knowing exists, even though we'll just use `scipy.stats.norm`.
 

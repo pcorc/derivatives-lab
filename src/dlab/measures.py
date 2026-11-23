@@ -271,7 +271,7 @@ def variance_risk_premium(implied_variance, forecast_variance):
 # 3. parametric: Heston Eq. 27 — the wedge in the model's own coordinates
 # ---------------------------------------------------------------------------
 
-def heston_p_to_q(kappa, theta, lam):
+def heston_p_to_q(kappa, theta, lam, xi=None):
     """P-measure CIR variance parameters -> risk-neutral (starred) ones.
 
         kappa* = kappa + lambda        theta* = kappa * theta / (kappa + lambda)
@@ -282,6 +282,13 @@ def heston_p_to_q(kappa, theta, lam):
     slowed decay literally IS the fear, written in the parameters (doc §4.4).
     Note kappa* theta* = kappa theta: the measure change preserves the
     product (the CIR drift's constant term), a useful invariant check.
+
+    Returns ``two_kappa_theta_Q`` = 2 kappa* theta*, which is only the LEFT side
+    of the Feller condition 2 kappa* theta* >= xi^2 (this key was previously,
+    and wrongly, named ``feller_Q``). Pass the vol-of-vol ``xi`` to also get
+    ``feller_Q_margin`` = 2 kappa* theta* - xi^2 and ``feller_Q_satisfied``.
+    Because xi is unchanged by Girsanov and kappa* theta* = kappa theta, the
+    margin is the same under P and Q.
     """
     kappa, theta, lam = float(kappa), float(theta), float(lam)
     ks = kappa + lam
@@ -289,7 +296,17 @@ def heston_p_to_q(kappa, theta, lam):
         raise ValueError("require kappa + lambda > 0 (Q-side mean reversion)")
     out = {"kappa_star": ks, "theta_star": kappa * theta / ks,
            "measure": "Q", "lam": lam}
-    out["feller_Q"] = 2.0 * out["kappa_star"] * out["theta_star"]
+    out["two_kappa_theta_Q"] = 2.0 * out["kappa_star"] * out["theta_star"]
+    if xi is not None:
+        xi = float(xi)
+        if xi < 0:
+            raise ValueError("xi (vol-of-vol) must be >= 0")
+        lhs, rhs = out["two_kappa_theta_Q"], xi * xi
+        margin = lhs - rhs
+        out["feller_Q_margin"] = margin
+        # inclusive boundary up to float rounding, the same rule as dlab.models.heston._feller
+        # (2*2*0.04 - 0.4**2 = -2.8e-17 in float64 must count as satisfied)
+        out["feller_Q_satisfied"] = bool(margin >= -1e-12 * max(lhs, rhs))
     return out
 
 

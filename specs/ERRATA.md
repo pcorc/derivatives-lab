@@ -1949,3 +1949,55 @@ Spec: `specs/SPEC_markowitz_1952.md` · Plan phase(s): P8
 - `M4` (§3.4 (paper footnote 8)): V(X₁,X₂) = X₁²(σ₁₁−2σ₁₃+σ₃₃) + X₂²(σ₂₂−2σ₂₃+σ₃₃) + 2X₁X₂(σ₁₂−σ₁₃−σ₂₃+σ₃₃) + 2X₁(σ₁₃−σ₃₃) + 2X₂(σ₂₃−σ₃₃) + σ₃₃
 - `M5` (§3.4 (G2)): Isomean: X₂ = (E₀−μ₃)/(μ₂−μ₃) − [(μ₁−μ₃)/(μ₂−μ₃)]·X₁
 - `M15` (§3.3, §9.3.3): Feasible E range under P5 = [min reachable E, max μᵢ]; efficient branch [E_GMV, max μᵢ]; max-E portfolio = 100% in unique argmax μᵢ
+
+## Phase 1 additions (2026-11-23)
+
+Found while implementing plan Phase 1 (foundation correctness). Each item was proposed by the implementing agent
+and then **independently re-verified** by a separate reviewer with its own code (CRR lattice, BAW with brentq,
+Lewis and Gil-Pelaez Heston references, Lewis-Fourier and scipy-Poisson Merton references); the evidence below
+is the reviewer's. Numbers about "HEAD" refer to the pre-Phase-1 code (commit `4414b2d`).
+
+### New entries
+
+**MS-26** · ADDITIONAL (M) · §3.6 Merton series truncation (extends MS-03)
+- *Issue:* MS-03's corrected window around λ'T is still incomplete when the mean gross jump m = e^{μ_J+δ²/2} < 1. In Σ_k Poisson(k; λ'T)·BS(r_k, σ_k) the strike term equals e^{−rT}·Poisson(k; λT)·K·N(d2_k), so the K leg is weighted by Poisson(λT), which lies to the right of λ'T when m < 1 (to the left when m > 1).
+- *Evidence:* S=K=100, T=1, r=.02, σ=.2, λ=100, μ_J=−.743, δ=.2: m=0.485294, λ'T=48.5294, MS-03 cap k_max=139. Poisson(100) cdf(139)=0.999908353 while Poisson(λ'T) cdf(139)=1.0. Lewis-Fourier put 97.861087306 (equal to the full scipy-Poisson series to k ≤ 500); the series truncated at 139 gives 97.852104 (error −8.98e−3), call error 1.2e−12. HEAD dlab returned put 69.71055 while reporting captured mass 0.9999999999993. The identity Poisson(λ'T)·e^{−r_kT} = e^{−rT}·Poisson(λT) holds to 3.2e−13 relative for k < 300.
+- *Correction:* the summation window must cover both legs: k from the smaller of the two lower tail bounds (μ ∈ {λ'T, λT}) to max over μ of ⌈μ + 10√μ⌉ + 20; report the captured mass of both legs. Weights in log space (MS-03).
+
+**MS-27** · ADDITIONAL (L) · §3.0 numerical Greeks h_T (refines the correction in MS-23)
+- *Issue:* MS-23's h_T = min(1/365, T/2) no longer crosses expiry, but whenever h_T = T/2 (T ≤ 2/365) the central difference leaves a ≈ +3.4% ATM theta bias, because V ∝ √T near expiry.
+- *Evidence:* BS call, S=K=100, r=.05, σ=.2, q=0, central FD with h=min(1/365, T/2) vs closed form: T=1/1460: −160.3143 vs −154.9370 (+3.47e−2); T=1/730: −114.0925 vs −110.2901 (+3.45e−2); T=1/365: −81.4090 vs −78.7203 (+3.42e−2); T=2/365: −58.2986 vs −56.3975 (+3.37e−2); puts +3.6% to +3.7%. With h_T = 0.01·T the errors are 1.2e−5. HEAD binomial LR theta (cap T/2) showed the same +3.5% at T ≤ 2e−4.
+- *Correction:* any h_T ≤ 0.01·T for T > 0 (one-sided only at T = 0). dlab uses h_T = min(max(1e−4, 1e−3·T), 0.01·T) in every engine.
+
+**MS-28** · ADDITIONAL (M) · §9 no-arbitrage bounds bullet (refines MS-16)
+- *Issue:* MS-16's American upper bounds V ≤ S (call) and V ≤ K (put) fail with negative carry: the call bound when q < 0, the put bound when r < 0.
+- *Evidence:* European put S=100, K=200, T=5, r=−5%, q=0, σ=80%: 201.212940 > K (CRR-1000 American 201.205890, equal to the European on the same lattice). European call S=100, K=50, T=5, r=5%, q=−10%, σ=20%: 125.937962 > S (CRR-1000 American = European = 125.937944).
+- *Correction:* American call ≤ S·max(1, e^{−qT}); American put ≤ K·max(1, e^{−rT}) (supremum over stopping times of the discounted underlying or strike).
+
+**MS-29** · ADDITIONAL (L) · §3.5 / §6.5 BAW critical-price seed (addendum to MS-07)
+- *Issue:* MS-07 records that the code had no raise path, so the spec's "127/1728 raises" was unverifiable. There was one: for calls with bT + 2σ√T < 0, Haug's seed K + (S*∞ − K)(1 − e^{h₂}) is ≤ 0 and `black_scholes.price` raised on the first evaluation; for puts with bT − 2σ√T > 0 the seed is ~1e18–1e33·K and the first Newton update lands at S ≤ 0.
+- *Evidence:* 3600-cell grid (S=100, K=S/x for x ∈ {0.5, 0.8, 1, 1.2, 2}; T ∈ {0.01, 0.25, 1, 5}; r ∈ {−5%, −1%, 0, 3%, 10%}; q ∈ {0, 2%, 12%}; σ ∈ {3%, 25%, 80%}; call/put; BAW/BjS) on HEAD: BAW raised in 55/1800 cells (45 calls, 10 puts, all σ=3%); BjS-1993 returned NaN in 38/1800 (all σ=3%); 180 cells fell below max(intrinsic, European) by more than 1e−9. Example: S=K=100, T=1, r=3%, q=12%, σ=3% has seed −102.89. The far-boundary cells quoted in MS-07 (S*/K = 57.71, 70.22, 74.32) do converge under the old Newton. The 127/1728 figure could not be reproduced.
+- *Correction:* safeguarded root find (Newton, then Brent on an expanding bracket), NaN plus a diagnostic when no root exists. After Phase 1 the grid has 0 raises, 0 NaN and 0 bound violations.
+
+**MS-30** · ADDITIONAL (M) · §3.4 explicit finite-difference stability (addendum to MS-06)
+- *Issue:* positivity of the explicit scheme needs all three weights p_u, p_m, p_d ≥ 0. A guard on the centre weight alone, Δt(σ²/Δx² + r) ≤ 1, accepts advection-dominated cells (Δx > σ²/|ν|) that diverge or return plausible wrong prices. (Ignoring advection, von Neumann gives Δt(σ²/Δx² + r/2) ≤ 1, weaker than positivity by rΔt/2 — negligible in practice.)
+- *Evidence:* at the centre-weight minimum n_time: n_space=401, S=K=100, T=1, r=.05, σ=.001: explicit −7.76e10 vs BSM 4.87706; n_space=41, T=.5, r=.05, σ=.005: put −1.52691 vs 0 and call 0.94389 vs 2.46901; n_space=201, T=2, r=.2, σ=.005: −3.70e172. 98 such cells on the reviewer's grid were accepted by the centre-weight guard.
+- *Correction:* for the explicit scheme require p_u, p_m, p_d ≥ 0 (i.e. also Δx ≤ σ²/|ν|), and raise with the minimum n_time / n_space otherwise.
+
+**ME-26** · ADDITIONAL (M) · §6.3 Theorem-2 gate (refines ME-08)
+- *Issue:* ME-08's flat-curve gate "b ≥ r and r > 0" is sufficient but not exact. For flat r and q the American call equals the European iff q ≤ min(r, 0), and the put iff r ≤ min(q, 0): then S e^{−qτ} − K e^{−rτ} ≥ S − K for every S ≥ K and τ ≤ T, so the European dominates intrinsic (this includes r = 0 with q ≤ 0, and q ≤ r < 0). For a call with r < q < 0 (put: q < r < 0) the exercise region is a bounded band and no single-boundary approximation applies.
+- *Evidence:* 400-step CRR, K=100, S ∈ {60, …, 200}, T ∈ {.25, 1, 3}, σ ∈ {.2, .5}: max|American − European| = 0 for calls at (r, q) = (−2%, −3%), (−3%, −3%), (0, −2%) and puts at (−3%, −2%), (−3%, −3%), (−2%, 0); 6.2e−2 off the gate. Band: CRR-1000, K=100, r=−5%, q=−2%, σ=20%: at T=0.25 exercise is optimal at S=120, 150, 200 but not at 105 or 300; at T=2, S=120 the American is 22.5477 vs intrinsic 20 vs European 21.6368 (closed form).
+- *Correction:* use the exact gate above for flat rates (with a curve, ME-08's max_t P(t,T) ≤ 1 condition governs); in band regimes return NaN plus a diagnostic or route to a lattice.
+
+### Clarifications to existing entries (no new id)
+
+- **HP-18:** the 0.128 and 0.094 errors are those of the spec's proposed GL(128 nodes, u_max=200) at θ=v0=0.04, K=S=100 (r = 0 or 3%): −0.128 (κ=.5, ρ=.9) and +0.094 (κ=.3, ρ=.6). dlab's legacy GL(160, 200) gives +0.115 and +0.059; the error swings in sign and size with the node count (64: −2.22, 96: −0.85, 128: −0.13, 160: +0.115, 256: +0.015). The finding (uniform nodes miss the P₁ peak) stands.
+- **MS-08 / plan §1.2 "−32% ATM at 1 hour":** with the MS-08 parameters (κ=2, θ=v0=.04, ξ=.4, ρ=−.7, r=3%, S=K=100) the legacy rule is −67% at one calendar hour (T=1/8760: 0.0284 vs 0.0854) and −32% at one trading-session hour (T=1/(252·6.5)).
+
+### Stale or inaccurate claims found in Phase 1
+
+| Claim | Where | Reality | Evidence |
+|---|---|---|---|
+| "the no-look-ahead Kalman init at hedge_ratios.py:165" | `specs/COMPONENT_CATALOG.md` RV.C06 "Existing code" line (not the RV spec); also the `CHANGELOG.md` 2026-07-14 entry | false at HEAD: β₀ and R came from a difference regression over the full sample | replacing only the data after t0=77 moved alpha[0] from 8.7429 to 172.43, moved β by up to 1.639 over t ≤ 77 and moved R from 0.5497 to 800066.58; fixed in Phase 1 (burn-in initialization) |
+| the deep-leg blotter IV must be None because "implied_vol returns 0.0 at the lower bound" | `specs/COMPONENT_CATALOG.md` ~line 127 (DO structures) | stale after Phase 1: only a price exactly at the bound returns 0 (code `at_lower_bound`); a deep leg gets a `low_vega` σ | `dlab.vol.implied_vol(..., return_info=True)`; structures should report IV=None when the code is `low_vega` or `at_lower_bound` (plan Phase 4) |
+| `feller_Q` is the Feller quantity | `specs/COMPONENT_CATALOG.md` lines ~2099 and ~2377 | the key held only 2κ*θ*; renamed `two_kappa_theta_Q`, with `feller_Q_margin` = 2κ*θ* − ξ² when `xi` is given | `dlab.measures.heston_p_to_q` (Phase 1) |
