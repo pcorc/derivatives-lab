@@ -1,5 +1,354 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-11-24 — Spec integration, plan Phase 3: exposure & attribution engine, v0.4.0 (branch `spec-integration/phase-3`)
+
+Phase 3 adds the book layer (`dlab.exposure`: a columnar `Book`, one pricing adapter for every engine, Greek
+aggregation, scenario grids, exposure translation, parity quality) and the P&L attribution engine
+(`dlab.attribution`: Taylor Levels A/B/B+ and avg mode, full / step-wise / Shapley revaluation, gamma–theta and
+the hedged-P&L ledger, event and cash buckets, the long-format `AttributionResult`), plus `dlab.viz.attribution`,
+the demo notebook and the infographic fixture. The work ran in five rounds:
+
+1. **Design with critics.** The lead wrote the interface contract; a completeness critic and a feasibility
+   critic re-measured its claims with their own scipy-only oracle. Revision 2 resolved three blockers (the
+   §9.4 identity compared τ-valued expiries across dates; the Heston σ slot was undefined; a B5↔B6 import cycle)
+   and the major issues. The contract is archived as `docs/contracts/phase3_contract.md`.
+2. **Wave 0 (lead).** `attribution/_schema.py`, the independent test oracle `tests/_p3_oracle.py` (scipy `ndtr`
+   only, never imports dlab), docstring-only package skeletons, and ERRATA GP-24 to GP-27.
+3. **Gated build.** Seven builders, tests first, behind gates G1–G5: B1 substrate, B2 book / pricing /
+   aggregation and the shared fixtures `tests/_p3_books.py`, B3 translate / quality, B4 Taylor / variance /
+   infographic / A11, B5 revaluation / scenarios, B6 result / events / report, B7 viz / notebook. Goldens come
+   only from closed forms, the contract, ERRATA or `_p3_oracle`. Integration wired the exports in contract
+   order, added the import-discipline test and an independent exit-criteria test written from the contract
+   text (`infra/test_p3_contract.py`; 4 of 4 library mutants killed), and fixed one defect (S = 0 display values).
+4. **Independent review.** Five areas, each with its own probes, oracles and mutation runs: R1 Taylor / variance
+   / infographic, R2 revaluation / scenarios, R3 exposure, R4 orchestration / events, R5 substrate / viz /
+   tests. **37 findings: 5 major** (R1-01, R2-F1, R2-F2, R3-EXP-01, R3-EXP-02), 32 minor, no blocker.
+5. **Fix round.** Every code finding was fixed with a failing regression test first; an integration pass applied
+   the cross-area items and re-ran every major reproduction (all pass).
+
+Traceability rows TR-P3-01 to TR-P3-20 are in `docs/TRACEABILITY.md`; the conventions are in
+`docs/conventions.md` §8.
+
+**Suite:** 6140 passed, 20 skipped on numpy 2.5.5 / scipy 1.18.1 / matplotlib 3.11.2; 6104 passed, 22 skipped on
+the floor numpy 1.26.4 / scipy 1.11.4 (no matplotlib); both with `-W error::RuntimeWarning`, about 3 minutes
+each. Phase 2 exited with 4494 passed, 7 skipped; the Phase 3 test files add 1659 tests. The skips are 19 pandas
+tests (pandas is in neither venv), catalog #15 (plan Phase 7) and, on the floor, the two matplotlib-only viz
+modules. A scratch venv matching the new CI leg (numpy 1.26.4, scipy 1.11.4, pandas 2.2.3, matplotlib 3.10.9)
+gives 6158 passed, 3 skipped. The floor and scratch venvs do not install dlab: they run
+`<venv>/python -m pytest -q -p no:cacheprovider -W error::RuntimeWarning` from the repo root (pytest's
+`pythonpath = ["src"]`), and every subprocess test puts this checkout's `src` first on `PYTHONPATH` (close-out
+fix to `attribution/test_schema.py::test_schema_imports_first_in_a_fresh_interpreter`, which failed there unless
+the caller exported `PYTHONPATH=src`). `.github/workflows/tests.yml` gains two legs that install `[test,data,plot]`:
+`extras-latest` (Python 3.12) and `extras-pandas2-floor` (Python 3.11, numpy 1.26, scipy 1.11, pandas 2.2); they
+have not yet run on CI. `tools/trace_check.py` checks 70 rows.
+
+### Decisions in force
+- **Carried:** D1–D8; R1 return shapes, R2 Dirac Γ NaN, R3 default seed; lead defaults D-inf and D-measure.
+- **Phase 3 lead defaults** (contract §0.2; reported to the owner, changeable):
+  - **L1 timing.** EOD close-to-close; Δt = `year_fraction(t0, t1)` ACT/365F (Fri → Mon = 3/365); `as_of`
+    instants are caller-supplied UTC and dlab never converts time zones. `ConventionSet` is display-only and
+    never sets Δt.
+  - **L2 events / L3 hierarchy.** Held quantities get Taylor and revaluation; new, closed, rolled and expired
+    quantities go to event buckets at trade or settlement prices; corporate actions, assignments and exercises
+    raise. Position → underlying → structure → fund, plus a fund `financing` cash line; only trade fees.
+  - **L4 / L4a vol.** Sticky-strike per-contract BS IV is the only vol move. The default is Taylor Level B at t0
+    Greeks with a Shapley cross-check. Merton's diffusion σ (`PricerSpec.params["sigma"]`) and Heston's v0
+    (`params["v0"]`) are frozen model states: never read from a snapshot, Δσ ≡ 0, rows flagged
+    `model_state_frozen` (recalibration is P7).
+  - **L5 inputs.** β_u is a user input labelled P with `beta_source`; borrow is a q add-on (default 0); one flat
+    rate per snapshot.
+  - **L6 ids.** Position ids live on `BookRow` and the columnar `Book`, not on `core.Position` (plan deviation,
+    below).
+  - **L7 expiry.** `Option.expiry_at` (UTC instant). Attribution uses `tau_source="expiry_at"` (raises if absent)
+    or the explicit `"roll"`; exposure uses `"auto"`. The sources are never mixed silently.
+  - **L8–L16.** An American row needs an explicit American engine; book outputs are always arrays (L9);
+    missing values are NaN with `n_missing` and nan-functions are banned in sums (L10); σ-derivatives never
+    sum across `vol_basis` (L11, `on_mixed_vol="raise"`); one seed resolved per call with 128-bit blake2b
+    position seeds and common random numbers (L12); gross = Σ|x| per position (L13); one relative spot shock for
+    every underlying unless given per underlying (L14); `actual_source="model"` with a `mark_model_gap` info
+    row (L15); matplotlib only in `.venv` and the extras CI legs (L16).
+- **Measure labels (ERRATA GP-27).** Spot, marks, equity rows, cash lines and mark-based actual or event rows are
+  `"traded"`; a snapshot has no measure field and an IV inherits the label of the price it inverts. Pricer
+  outputs (values, Greeks, Taylor and revaluation components) carry a Q label only (`"Q"`,
+  `"Q-model:<id>"`, `"Q-model-free"`): integration decision on review R1-04, so a callable `PricerSpec` must
+  declare one. Beta outputs carry the BookRow P label. P never enters a Q sum.
+
+### Added
+- **`dlab.core`** — `snapshot.MarketSnapshot` (frozen; UTC `as_of`, flat `rate`, read-only spot, div_yield,
+  implied_vol, option_mark and borrow maps; `spot_of`, `q_of`, `iv_of`, `mark_of`, `market_for`, `dt_to`;
+  `MARK_MEASURE = "traded"`);
+  `instruments.Equity` (`revalue` gives V = S, Δ = 1, every other Greek 0.0, label "traded"); the runtime
+  `Instrument` protocol, `INSTRUMENT_TYPES`, `check_id`, `RESERVED_ID_PREFIX`, `SNAPSHOT_IV_MODELS`;
+  `Option` keyword-only `instrument_id`, `underlying_id`, `expiry_at` with `tau_at`, `at`, `revalue`;
+  `daycount.to_utc_instant`. `dlab.core` exports `Equity`, `Instrument`, `MarketSnapshot`.
+- **`dlab.data`** — `BookRow.position_id` (trailing keyword), Equity rows, `resolved_instrument()`,
+  `resolved_position_id`; `TradeRow`, `TRADE_KINDS`; public `OptionChainSnapshot.matched_pairs(mask, *,
+  finite_only)`; `io` book columns `position_id`, `kind`, `expiry_at` and `attribution_to_frame`.
+- **`dlab.exposure`** —
+  - `book`: `Book` (`from_rows`, `from_arrays`, `select`, `with_quantity`, `tau_at`, `group_codes`, `units`),
+    `UNSTRUCTURED`, `NO_FUND`, `check_spot`, `EXPIRY_TOL`, `INSTRUMENT_TERMS`.
+  - `pricing`: `PricerSpec`, `PricingPolicy` (`resolve`, `unmatched_keys`, `restricted_to`), `BookPrices`,
+    `resolve_book_seed`, `position_seed`, `price_positions`, `snapshot_states`, `price_snapshot`,
+    `vol_basis_text`, `VOL_BASES_BUILTIN`, `RESERVED_PARAMS`. One adapter for every engine: a single bsm call
+    for BS European rows, per-position or per-cell calls otherwise, engine errors isolated to their cell.
+  - `aggregation`: `aggregate` (Greeks from any engine), `exposure`, `GroupTable`, `Exposure` (`table`,
+    `hedge_flow`), `DEFAULT_LEVELS`, `CROSS_UNDERLYING_KEYS`, `CROSS_UNDERLYING_RAW`.
+  - `translate`: `delta_notional`, `elasticity`, `Translation` (`totals`), `translate_priced`, `translate`
+    (the function is not re-exported from `dlab.exposure`, which would shadow the submodule).
+  - `quality`: `parity_quality`, `ParityQuality`, `QUALITY_STATUS`.
+  - `scenarios`: `revalue_grid`, `revalue_scenarios`, `GridResult`, `ScenarioResult`, `DEFAULT_SPOT_SHOCKS`,
+    `DEFAULT_VOL_SHOCKS` (Taylor-error surface through `attribution.taylor`).
+- **`dlab.attribution`** —
+  - `_schema`: `TAYLOR_LEVELS`, `GREEK_EVAL`, `FACTORS`, `FACTOR_COMPONENT`, `ROLES`, `COMPONENTS`,
+    `COMPONENT_ROLE`, `FLAGS` (17 bits of a uint32), `flag_bit`, `flags_of`, `has_flag`, `flag_names`.
+  - `taylor`: `taylor_terms`, `TaylorTerms`, `bsm_theta_tt`, `TRUNCATION`, `DELTA_CONVEXITY_LABEL` (GP-25).
+  - `variance`: `gamma_theta`, `GammaTheta` (explicit carry; `hedged_pnl` when `value1` is given),
+    `hedged_pnl_ledger`, `LedgerResult`.
+  - `infographic`: `INFOGRAPHIC_F1`, `INFERRED_SIGMA`, `INFERRED_TAU`, `reproduce_infographic`,
+    `InfographicTable`, `taylor_accuracy_table`, `TaylorAccuracyTable`, `infer_bs_parameters` (A11),
+    `ParameterInference`.
+  - `states`: `factor_states`, `FactorStates`, `self_consistent_iv`.
+  - `revaluation`: `shapley_core`, `stepwise_core`, `full_revaluation`, `stepwise_attribution` (`split_spot`),
+    `shapley_attribution`, `RevalResult`.
+  - `result`: `AttributionConfig`, `AttributionResult` (`columns`, `select`, `has_flag`, `flag_names`,
+    `pivot`, `totals`), `Pivot`.
+  - `events`: `split_positions`, `PositionSplit`, `check_contract_identity`, `roll_book`, `event_values`,
+    `settlement_prices`, `option_payoff`, `financing`.
+  - `report`: `attribute`, `ExplainThresholds` (no defaults; `provisional(abs_floor)`), `ExplainDiagnostics`,
+    `explain_diagnostics`.
+- **`dlab.viz`** (lazy exports; never imported by `dlab`) — `viz.attribution`: `sign_table_data` / `SignTable`
+  (F3), `value_curve_data` / `ValueCurve` (F4), `waterfall_data` / `Waterfall` (F5), `plot_sign_table`,
+  `plot_value_curve`, `plot_waterfall`, `plot_taylor_error_heatmap`, `save_figure`; `viz._style`:
+  `COMPONENT_COLORS` (validated placeholder palette), `component_color`.
+- **Notebook and outputs** — `notebooks/greek_pnl_attribution.py` (headless `# %%` script: infographic 58, A11
+  report, corrected §9.6 table, four-leg attribution, GP-26 table); `docs/figures/greek_pnl/f3_sign_table.png`,
+  `f4_delta_gamma.png`, `f5_waterfall.png`, `taylor_error_heatmap.png`; `data/fixtures/greek_pnl_infographic.json`
+  (the printed values verbatim, mirrored by `INFOGRAPHIC_F1`).
+- **Tests** — `tests/_p3_oracle.py` (independent generalized-BSM oracle with θ_tt and IV) and
+  `tests/_p3_books.py` (shared books and snapshots); new `tests/exposure/`, `tests/attribution/`, `tests/viz/`,
+  the P3 files under `tests/core/` and `tests/data/`, and `infra/test_p3_oracle.py`, `test_p3_imports.py`,
+  `test_p3_contract.py`.
+- **ERRATA** — GP-24 (Level A pure-spot slope window), GP-25 (full delta-convexity label), GP-26 (Level B beats
+  Level A only on Δt = 0 rays), GP-27 (snapshot measure labels); clarifications to GP-08, MS-11 (200×) and GP-19
+  (telescoping tolerance scale is max over subsets |V(A)|·|N|). The "Summary of verdicts" table is refreshed: it
+  now counts the Phase 1 additions (MS-26 to MS-30, ME-26) and the Phase 3 additions (GP-24 to GP-27), so GP
+  11 → 15, ME 12 → 13, MS 12 → 17 and the additional total 125 → 135: 275 numbered entries in all
+  (IMPLEMENTATION_PLAN said 265).
+
+### Changed behaviour (may change results or raise where v0.3.0 did not)
+- **`import dlab`** now imports `dlab.exposure` and `dlab.attribution` (about +50 ms) and lists both in
+  `dlab.__all__`. It still never imports `dlab.viz`, matplotlib or pandas, and does not export the `exposure()`
+  function.
+- **`core.instruments.Option`** gains three keyword-only fields (default None) that take part in equality and
+  hashing; legacy constructions and "invalid Option: ..." messages are unchanged. `Position.instrument` is
+  annotated `Option | Equity | None`.
+- **`to_utc_instant` moved** from `data.schemas` to `core.daycount` (same behaviour; `data.schemas` and
+  `dlab.data` re-export the same object). A pandas NaT now raises ValueError "<name> must not be NaT" (was a
+  TypeError) in `to_utc_instant`, `Option.expiry_at` / `tau_at`, `MarketSnapshot.as_of`, `BookRow.as_of` and
+  `TradeRow.time` (review R5-4).
+- **`data.schemas.BookRow`**:
+  - ids follow `check_id`: surrounding whitespace or a leading "<" now raise (the "<" prefix is reserved for
+    "<unstructured>", "<no fund>", "<cash>");
+  - an `Equity` instrument is accepted (the error for other types still starts "instrument must be");
+  - an `Option` with an array strike or expiry raises at construction (review R5-7; it used to fail later in
+    `Book.from_rows` or `book_to_frame`).
+- **`OptionChainSnapshot._matched_pairs`** delegates to the public `matched_pairs`; its index dtype is `np.intp`
+  (int32 on Windows with numpy 1.26 before). `matched_pairs(finite_only=)` must be a bool.
+- **`data.io`**: `book_to_frame` emits three more trailing columns (`position_id`, `kind`, `expiry_at`);
+  `book_from_frame` reads them and falls back to the legacy inference when `kind` is absent. A legacy row with
+  no `right` that carries a strike, expiry or `expiry_at` now raises with a dedicated message (Phase 2 loaded it
+  as shares and ignored those fields; review R5-6, kept deliberately).
+- **`core.curves`**: docstring only (the escrowed-dividend lattice and exercise router are Phase 5, not 3).
+- **Legacy test edited:** `infra/test_repo_hygiene.py::test_public_facade_exports` (facade list adds `exposure` and
+  `attribution` as modules; `viz` must not be exported).
+- **Version.** 0.3.0 → 0.4.0.
+
+### Deviations from the plan and the contract
+- **L6 (plan §2.2, §4 P3 bullet 1).** Ids are on `BookRow` and `Book`, not on `core.Position`, which is unchanged.
+  The `Instrument` protocol (`revalue(snapshot)`) is defined, but book-level exposure and attribution cover
+  Option and Equity rows only; `Book.from_rows` refuses any other instrument, naming its type. A generic
+  per-object path for other instruments waits for P4 structures (owner question #11).
+- **Contract §8 ledger discount.** `discount="pv"` uses e^{−r(t_n − t_0)} (contract: e^{−rT}); the two agree
+  when the paths start at 0 and end at expiry.
+- **Contract §7 telescoping tolerance.** The attainable scale is max over subsets |V(A)|·|N| (ERRATA GP-19
+  clarification), not max(|V0|, |V1|)·|N|.
+- **Contract §1.7 unknown ids.** `price_positions` and `snapshot_states` record policy keys that route no option
+  row in `diagnostics["policy_unmatched_keys"]` instead of raising, because attribution prices sub-books under a
+  superset policy; every whole-book entry point raises.
+- **Additive API beyond the contract** (no frozen signature changed): `FactorStates.position_id` (trailing,
+  optional), `snapshot_states(..., allow_stale_tau=False)`, `PricingPolicy.unmatched_keys` / `restricted_to`,
+  `pricing.vol_basis_text`, `book.check_spot`, `EXPIRY_TOL`, `INSTRUMENT_TERMS`, `InfographicTable.routes_agree`,
+  `Pivot.n_rows`, `BookPrices.units`. New diagnostic keys: `hedged_pnl_ledger` `t_start`; scenario
+  `greek_engine_errors`, `n_greek_engine_errors`, `taylor_nan_positions`, `theta_tt_unavailable` and
+  `as_of_mismatch`; `snapshot_states` (and `price_snapshot`) `as_of_mismatch` and `stale_tau`;
+  `FactorStates.diagnostics["as_of_mismatch"]`; aggregate `not_computed` and `display_spot_missing`; revaluation
+  `iv_engine_mismatch`; translate `beta_conflicts` / `n_beta_conflicts`; `InfographicTable.moves` keys
+  `dsigma_display_units` and `dt_display_periods`. `Book` defines an array-aware `__eq__` (NaN and NaT equal) and
+  is unhashable. `AttributionResult` and `Pivot` are `eq=False` dataclasses: `==` and `hash` are by identity
+  (compare `columns()` or the pivot arrays instead).
+- **Other builder interpretations and deviations** (selected; the module docstrings carry the full lists):
+  `stepwise_attribution(split_spot=True)` replaces the `spot` component by `spot_delta` and `spot_gamma_higher`
+  (contract §7 lists them as additions; keeping `spot` would double count, and the whole spot step is kept in
+  `diagnostics["spot_step"]`); `bsm_theta_tt` raises for T < 0 and is NaN at T = 0 (and T ≲ 1.1e−12), where §6
+  says NaN for T ≤ 0; `Translation.totals` files its sums under "pricing" and "beta", not "Q" and "P" (equity rows
+  add "traded" to "pricing"); `Option.tau_at` parses `as_of` with `to_utc_instant`, so a date-only value raises;
+  `Option.revalue` takes σ from `snapshot.iv_of`, so a missing IV raises naming the id; `taylor_terms` raises on
+  combinations §6 leaves unstated (`theta_tt` with level A or B, `g1` in t0 mode, dt < 0, avg mode with g0 / g1 of
+  different `vega_kind`); the §9.5 cross-check statistics live in `ExplainDiagnostics.diagnostics["cross_check"]`,
+  not in `AttributionResult.diagnostics`.
+- **Interpretations awaiting confirmation:** method "full" books its explain as one component "other" (so its
+  residual is 0 under a model actual); closed_trade, new_trade and expiry rows are "traded" when their V came
+  from a mark, intraperiod_trading and fees always; B+ requires a BS-European spec for every book0 option row;
+  the F5 figure shows the four-leg structure, because the infographic's 58 is not a consistent BS state (GP-23)
+  and is pinned as a synthetic waterfall test instead.
+
+### Fixed — integration and independent review (before → after)
+- **Integration:** `aggregate` left an S = 0 row's display vega, theta, rho, epsilon and delta_units finite and
+  uncounted (a put at S = 0 has θ = rKe^{−rτ} ≠ 0); every display value of such a row is now NaN and counted.
+- **Integration (fix round):** `attribute(check_as_of=False, tau_source="roll")` now values closed and opened
+  event rows at their stored τ, as it already did for held rows; it raised "stale tau" on them. `check_as_of=False`
+  is one opt-out for held and event rows (conventions §8).
+- **R1-01 (major) `hedged_pnl_ledger` clock.** The premium was priced at τ = T instead of T − t_0, and "pv"
+  discounted by e^{−r t_n}. On a clock shifted by 0.1 the P&L moved by up to 1.10878 → 2.8e−14; pv factor
+  0.98807 → 0.992032 on both clocks. Zero paths raise ValueError (was ZeroDivisionError, R1-06). T now only needs
+  to be finite and ≥ t_n (the T > 0 requirement is gone); new `diagnostics["t_start"]`.
+- **R2-F1 (major) scenario base-Greek failures.** An engine failure in the base Greeks made the Taylor surface NaN
+  with every diagnostic empty; now `greek_engine_errors`, `n_greek_engine_errors` and `taylor_nan_positions`
+  name the position (FDM row at σ = 2e−4: `[('FD', "engine returned NaN Greeks ['vanna', 'volga', 'veta'] ...")]`).
+  `n_warnings` now includes the base Greek call's warnings.
+- **R2-F2 (major) stale τ in scenarios.** A Friday book revalued on Monday used the stored τ = 0.5 silently (base
+  value 6.307635154954198); `revalue_grid` / `revalue_scenarios` now raise "stale tau at position_id 'C1'", and
+  with `expiry_at` the base value is 6.250907296929 (oracle).
+- **R3-EXP-01 (major) unmatched policy keys.** A typo key (`by_instrument={'A-C-1OO': ...}`) was ignored and the
+  row priced by BS (6.30763515); `price_snapshot`, `exposure`, `translate`, `revalue_grid`, `revalue_scenarios`
+  and `attribute` now raise naming the key.
+- **R3-EXP-02 (major) stale τ in `snapshot_states` / `price_snapshot`.** The Hull book built Friday and priced on
+  Monday gave [2.40052732, 2.44817544] at τ = 20/52; it now raises "stale tau at position_id 'H-C', 'H-P'", and
+  `expiry_at` rows reprice at 20/52 − 3/365: 2.3650076396, 2.4328164677. Shared by `exposure` (also with
+  `check_as_of=False`), `translate` and the scenarios; opt-out `allow_stale_tau=True`.
+- **R1 minors:** R1-02 independent ledger tests (increment form, time translation, pv before expiry, Taylor
+  columns under custom N and Δt); R1-03 ±inf in `theta_tt` or any Greek raises in `taylor_terms` (was an inf
+  or NaN total); R1-04 P labels raise in `taylor_terms` / `gamma_theta`, and "traded" too (lead decision);
+  R1-05 `taylor_accuracy_table` rejects strings, booleans, None and arrays for N, Δt and moves (N='100' gave
+  47.03); R1-07 `infer_bs_parameters` raises on a NaN spot (was NaN with two false warnings) and a NaN quoted
+  delta gives `delta_consistent=None` (was False); R1-08 the display route uses the raw route's Δσ and Δt, so
+  under `time_basis=252` both combined rows give 60.4767 and are flagged (was display 58 "match" vs raw 60.4767),
+  plus `routes_agree` and convention-aware unit texts; R1-09 the `bsm_theta_tt` accuracy statement is corrected
+  (truncation-dominated: 2.5e−8 at τ = 0.05, about 0.6% when h = τ/10).
+- **R2 minors:** R2-F3 GP-19 tolerance scale (docstring and ERRATA clarification); R2-F4 `FactorStates` carry
+  `position_id`, and the wrappers raise on states from another book or row order (a reordered book returned
+  {P2: −1.9466, P1: −10.0126} silently) and flag `iv_not_self_consistent` when self-consistent IVs meet another
+  engine; R2-F5 Level B+ with a τ = 0 row at horizon 0 was NaN for the whole book, now equals Level B
+  ([−1.07397828, 0, 1.18396146]).
+- **R3 minors:** R3-EXP-03 a None Greek is NaN in groups holding option rows and exact in equity-only groups (was
+  None at every level); R3-EXP-04 a NaN spot masks every display value of its row (vega [20, 0] → [NaN, 0]);
+  R3-EXP-05 σ-derivative unit texts name each (vol_basis, vega_kind) present; R3-EXP-06 `exposure()` validates
+  everything, including the L11 mixing check, before pricing (1 engine call and 0.5 s before the raise → 0 and
+  0.002 s); R3-EXP-07 one spot per underlying in `aggregate` / `translate_priced` (a scalar spot on Fund B gave
+  delta$ 109851.276 instead of 134444.831); R3-EXP-08 an `expiry` contradicting `expiry_at` raises
+  (`EXPIRY_TOL` = 1e−9 years); R3-EXP-09 rows of one `instrument_id` must share their terms, and conflicting
+  betas within an underlying are reported (`beta_conflicts`); Book messages show plain values. At close-out the
+  same fix reached the `exposure` / `aggregate`, `translate_priced` and scenario messages, which still printed
+  `np.str_('P1')` (regression test `exposure/test_exposure_review_fixes.py::
+  test_exposure_messages_show_plain_values_not_numpy_reprs`).
+- **R4 minors:** R4-1 a stored NaN spot, a stored NaN mark under `actual_source="marks"`, a NaN S1 for an option
+  settling at t1, a NaN `fund_cash` balance and a NaN `dividends` entry now raise naming the ids (they gave NaN
+  rows with no flag; an at-t1 expiry even reported `settle_source` "S1"); R4-2 `explain_diagnostics` works on
+  `select()` views (raised "method blocks ... hold different positions"); R4-3 tests for event valuation under
+  CRR American, Merton, Heston and Monte Carlo against references written in the tests (no code change); R4-4
+  the `book1=None` test compares against a hand-built book1 with in-period expiries.
+- **R5 minors:** R5-1 heat-map axis, tick and unit tests (three surviving mutants killed); R5-2 an Equity
+  multiplier ≠ 1 round-trips through io, plus the CI extras legs; R5-3 the subprocess notebook test is
+  `@pytest.mark.slow` (up to 8.9 s); R5-4 pandas NaT; R5-5 0-d array ids give Python floats in snapshot lookups;
+  R5-6 legacy io refusal kept with its own message; R5-7 BookRow array contracts; R5-8 the notebook takes
+  `INFERRED_SIGMA` / `INFERRED_TAU` from dlab (σ moves by 1 ulp; printed counts unchanged); R5-9 weak tests
+  strengthened (symmetric colour scale, relative-error floor, pandas import spy, NaN-aware instrument
+  comparison); R5-10 snapshot keys follow the id rule, `rate=None` says "rate is required", `matched_pairs`
+  requires a bool (item 3 deferred, below).
+
+### Known limitations (documented in the module docstrings)
+- **Taylor:** Level B is third order only along (S, σ) with Δt = Δr = Δq = 0; with Δt = 1/365 it beats Level A on
+  9–12 of 16 rays (GP-16, GP-26). B+ omits rate and dividend cross terms and is BS-European only; θ_tt is a
+  central τ difference. avg mode uses t1 Greeks and is ex-post (`point_in_time=False`).
+- **Vol states:** model-parameter vols are frozen per call (no recalibration; Heston σ-derivatives aggregate only
+  with Heston rows; no vol shocks on them). IV inversion from marks (self-consistent and the A4 fallback) is
+  BS-European only; a missing IV on an American row raises.
+- **Monte Carlo:** results carry the SE of revalued values (`RevalResult.stderr` (2, n),
+  `GridResult.stderr_shocked_value`), not a paired common-random-number P&L SE.
+- **Scenarios:** vol shocks are absolute, parallel and unfloored (one contract below |min dv| makes that column
+  NaN, counted in `n_invalid`); r and q are held; no stale-τ opt-out (frozen signature). A 1e4 × 1e3 Level B grid
+  takes about 4.9 s.
+- **Engines:** non-BS engines are priced per position (lattice, PDE, callables) or per (position, cell)
+  (MC, BAW, BjS, Merton, Heston), so Shapley (32 pricings per position) and large grids are slow on such books.
+- **Books and events:** Option and Equity rows only; `Book.from_rows` costs about 5 µs per row (use
+  `from_arrays`); held positions attributed on the held quantity, traded parts at trade prices against V0 / V1;
+  a position that moves fund within a period is not represented; trades are reconciled in a Python loop.
+- **Exposure:** gross is position-level; vega by expiry is a generic group key; `hedge_flow` is first order;
+  `Translation.totals` has no `on_mixed_vol` (group by `vol_basis`); Ω uses the model V; `EXPIRY_TOL` is fixed.
+- **Snapshots:** one flat rate, continuous q, no surface, not hashable; no guard against an IV given in vol points.
+- **Viz:** the waterfall shows held P&L only (events and cash stay in `totals`); placeholder palette, light theme;
+  PNGs are byte-identical only for one matplotlib version.
+- **Tooling:** pandas tested on 2.2.3 and 3.1.1 only (declared floor 2.0); some lines exceed ruff's 100 columns
+  (not enforced).
+- **From the fix round:** `FactorStates` does not record the pricing policy, so states built under other Merton or
+  Heston params with the same vol basis go undetected (prices follow the revaluation spec, but `sigma0` / `sigma1`
+  show the old vol state), and `iv_from_mark` rows are not flagged when another engine revalues them; in
+  `attribute` a NaN spot raises even for an option closed under a marks actual, where S0 is not strictly needed;
+  an `Option` with a NaN expiry is not `==` to an equal copy (dataclass equality; the tests compare NaN-aware).
+- **Phase-2 debt:** `dlab._util.arrays.as_float_array` formats `repr(x)` of its input for the error message before
+  any check, about 0.25 ms per array call (about 0.1 s of a 0.6 s ledger run); building the message inside the
+  error branches would remove it. Not changed in Phase 3 (owner decision below).
+- **Timings** (numpy 2.x, BS European positions; reported; of these only `aggregate` and `translate_priced` are
+  asserted, both < 1 s, plus the 1e5-IV `MarketSnapshot` build and lookup, < 1 s):
+  `aggregate` 1e5 positions 0.48 s (target < 1 s); `exposure()` 1e5 0.81 s; `translate_priced` 1e5 0.24 s
+  (target < 1 s); `attribute` Taylor B 1e5 1.8 s, Taylor B + Shapley 1e5 3.5 s, Shapley-only 1e4 0.28 s.
+
+### Deferred (contract §13, archived in `docs/contracts/phase3_contract.md`)
+- **Data-gated:** historical attribution backtest and GV A7 / A8 on real data; explained-threshold calibration;
+  residual time series and the explained-vs-actual scatter on real data.
+- **Application layer:** SQL persistence, Flask endpoints and report export.
+- **Vol dynamics and models:** sticky-delta / surface-consistent vol moves, model recalibration and the Heston
+  four-way vega (P7); vol shocks to model-parameter vols and relative vol shocks; American-engine IV inversion;
+  paired MC P&L standard errors.
+- **Bucketing and diagnostics research:** dedicated vega bucket edges and FRTB-style tests.
+- **Dividends, rates and calendars:** discrete dividends; the escrowed-dividend lattice and exercise router (P5);
+  `DiscountCurve` rates in snapshots; trading-day theta in attribution; the intraday close choice (4:00 vs 4:15).
+- **Scope exclusions:** corporate actions, assignments and exercises; buffer-fund outcome-period resets
+  (structures, P4); management fees; NAV per share; a generic instrument path (P4).
+- **Other phases:** the P-scenario / VaR side of HP.C15, `greeks.surfaces` and shadow Greeks (P6); the GV
+  identification lab, panels and synthetic world (P8); the American parity bracket (P5); DO.C10 / DO.C12
+  acceptance (package delta ≈ 0.5463, T3 grid on Ticket B; P4); Bachelier pricing (P8).
+- **Adapters and conversions:** the chain → snapshot and TradeRow pandas adapters; converting `vol.implied_vol`
+  to R1 / D-inf raising (an owner-visible behaviour change).
+- **Documentation:** the optional `docs/greek-attribution-reference.md`.
+
+### Open owner decisions (lead defaults in force until answered)
+1. Short-dated threshold τ0 < max(1 hour, 2Δt).
+2. "Explained" thresholds: none by default; `ExplainThresholds.provisional(abs_floor)` = rel 5% plus your floor.
+3. Level B+ (veta, ½Θ_tt): ships off by default. Keep or drop?
+4. Dividends and fund cash are explicit inputs, absent by default and flagged (`dividends_not_supplied`,
+   `financing_not_supplied`).
+5. Default `actual_source="model"` with a `mark_model_gap` info row (alternative "marks").
+6. Vega by expiry via the generic group key; dedicated bucket edges deferred.
+7. Gross is position-level Σ|x|; a netted-by-underlying gross is not built.
+8. Parity-quality label "traded" (alternative "Q-model-free").
+9. Full-book daily attribution performance target: none (timings above).
+10. Event buckets ship in P3 per plan §7 (TRACEABILITY's spec-phase row updated).
+11. L6: ids on BookRow / Book; Option and Equity only until P4 (alternative: ids on Position plus a generic slow
+    path now).
+12. L4a: Merton / Heston vols frozen from `PricerSpec.params`, Δσ ≡ 0, mixing with BS vegas raises (alternatives:
+    Merton σ from the snapshot, per-date params, or `on_mixed_vol="nan"` by default).
+13. Scenario vol shocks absolute with no floor (alternatives: relative shocks, or a floor with a flag).
+14. Missing IV at t1 solved from the mark for BS-European rows (`iv_from_mark`); American rows raise.
+- **From the build and review:** callable pricers limited to Q labels (reversible in two lines); `price_positions`
+  records rather than raises on unmatched policy keys; whether `factor_states(tau_source="roll")` should raise on a
+  stale τ0 (today only `attribute(check_as_of=True)` guards it); refuse conflicting betas within an underlying
+  (needs a contract §1.6 change); an IV-in-vol-points guard (needs a new snapshot field); keep or relax the legacy
+  io refusal (R5-6); pandas floor 2.0 vs 2.2; `EXPIRY_TOL` = 1e−9 years; the "full"-method "other" row, the
+  event-row label rule and the B+ scope above; `Translation.totals` without `on_mixed_vol`; `RevalResult.stderr`
+  shape (2, n); the placeholder palette and the F5 subject; when to fix the Phase-2 `as_float_array` message cost
+  (Known limitations).
+
 ## 2026-11-23 — Spec integration, plan Phase 2: Greeks & data substrate, v0.3.0 (branch `spec-integration/phase-2`)
 
 Phase 2 adds the Greeks layer (`dlab.greeks`: closed-form BSM to third order, a model-agnostic numerical engine,

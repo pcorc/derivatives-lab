@@ -7,6 +7,11 @@ Purpose
 Functions and equations
     ``to_datetime64(x)``                 -> naive ``datetime64[us]`` (array, or a scalar for 0-d input).
     ``parse_iso_utc(text)``              one ISO string -> (UTC datetime64, date_only): the shared parser.
+    ``to_utc_instant(x, name)``          ONE UTC instant -> ``datetime64[us]``; a value without a time
+                                         of day raises (Phase 3: moved here from ``dlab.data.schemas``,
+                                         which re-exports this same object, so ``MarketSnapshot.as_of``,
+                                         ``Option.expiry_at``, ``BookRow.as_of`` and ``TradeRow.time``
+                                         share one implementation; core may not import data).
     ``year_fraction(start, end)``        tau = (end - start) in days / 365   (ACT/365F, conventions §1);
                                          ``basis="ACT/360"`` divides by 360 (money-market accrual).
                                          Time of day is kept to the microsecond.
@@ -37,9 +42,9 @@ Input policy
     arrays / lists of these (vectorized; inputs broadcast with numpy rules). Naive timestamps are
     taken to be on ONE common clock (UTC recommended); a timezone-aware ``datetime`` and an ISO
     string carrying ``Z`` or an offset are converted to naive UTC. Every string goes through
-    ``parse_iso_utc``, the same parser ``dlab.data.schemas.to_utc_instant`` uses, so both modules
-    read a string identically (dates must be full ``YYYY-MM-DD``; the date / time separator is
-    ``T``, ``t`` or a space). ``None``, numbers, booleans, timedeltas, unparseable strings and dates
+    ``parse_iso_utc``, the same parser ``to_utc_instant`` (and so ``dlab.data.schemas``) uses,
+    so every module reads a string identically (dates must be full ``YYYY-MM-DD``; the date /
+    time separator is ``T``, ``t`` or a space). ``None``, numbers, booleans, timedeltas, unparseable strings and dates
     coarser than a day (year / month / week strings or datetime64 units) raise ValueError naming the
     argument; arrays and lists are checked element by element. ``NaT`` (or the string "NaT")
     marks a missing date and propagates to NaN. An interval with end < start raises ValueError
@@ -57,7 +62,8 @@ Sources: Phase 2 interface contract §7; IMPLEMENTATION_PLAN.md §2.2 (``core/da
     2026-05-19 -> 2027-05-21, tau = 367/365 = 1.0055); ERRATA DO-11 (Ticket-B T), GV-15 (match on total
     variance), VS-04 (strip vs realized basis), HP-10 (one-day tau error = +17bp on a 30d rate); Phase 2
     substrate review m1 (element-wise coarse-date check), m3 (shared sessions_per_year check), m5
-    (one UTC string parser shared with dlab.data.schemas).
+    (one UTC string parser shared with dlab.data.schemas); Phase 3 interface contract §0.2 L1
+    (caller-supplied UTC instants, no time-zone conversion), §1.1 (``to_utc_instant`` moved here).
 
 Limitations
     * Resolution is one microsecond; nanosecond inputs are truncated.
@@ -81,8 +87,8 @@ from .._util.arrays import as_float_array, to_output
 from .._util.validate import check_finite_or_nan
 
 __all__ = [
-    "DAYS_PER_YEAR", "SESSIONS_PER_YEAR", "BASES", "parse_iso_utc", "to_datetime64", "year_fraction",
-    "at_time",
+    "DAYS_PER_YEAR", "SESSIONS_PER_YEAR", "BASES", "parse_iso_utc", "to_utc_instant", "to_datetime64",
+    "year_fraction", "at_time",
     "busdays_between", "session_year_fraction", "total_variance_match",
 ]
 
@@ -134,6 +140,62 @@ def parse_iso_utc(text: str, name: str = "date") -> tuple[np.datetime64, bool]:
     if x.tzinfo is not None and x.utcoffset() is not None:
         x = x.astimezone(_dt.timezone.utc)
     return np.datetime64(x.replace(tzinfo=None), "us"), False
+
+
+_DATE_UNITS = ("Y", "M", "W", "D")
+
+
+def _parse_instant(x: Any, name: str) -> tuple[np.datetime64, bool]:
+    """One timestamp -> ``(UTC datetime64, date_only)`` (the instant parser behind
+    ``to_utc_instant`` and ``dlab.data.schemas.to_utc_dates``; moved from data.schemas in Phase 3).
+
+    datetime64: NaT and unit-less values raise; units of a day or coarser are date-only (``[D]``),
+    finer units become ``[us]``. Strings go through ``parse_iso_utc``. A timezone-aware
+    ``datetime`` (including a pandas Timestamp) is converted to UTC; a naive one is taken as UTC;
+    a datetime that is not equal to itself (pandas ``NaT``) raises the same "must not be NaT"
+    ValueError as a numpy NaT. A ``datetime.date`` is date-only. Anything else raises ValueError
+    naming ``name``.
+    """
+    if isinstance(x, np.datetime64):
+        if np.isnat(x):
+            raise ValueError(f"{name} must not be NaT")
+        unit = np.datetime_data(x.dtype)[0]
+        if unit == "generic":
+            raise ValueError(f"{name} must be a datetime64 with a unit, got {_short(x)}")
+        if unit in _DATE_UNITS:
+            return x.astype("datetime64[D]"), True
+        return x.astype("datetime64[us]"), False
+    if isinstance(x, str):
+        return parse_iso_utc(x, name)
+    if isinstance(x, _dt.datetime):          # includes pandas.Timestamp (and pandas.NaT)
+        if x != x:                           # pandas.NaT is a datetime that is not equal to itself
+            raise ValueError(f"{name} must not be NaT")
+        if x.tzinfo is not None and x.utcoffset() is not None:
+            x = x.astimezone(_dt.timezone.utc)
+        x = x.replace(tzinfo=None)
+        return np.datetime64(x, "us"), False
+    if isinstance(x, _dt.date):
+        return np.datetime64(x, "D"), True
+    raise ValueError(f"{name} must be a datetime, numpy datetime64 or ISO-8601 string, "
+                     f"got {_short(x)}")
+
+
+def to_utc_instant(x: Any, name: str = "asof") -> np.datetime64:
+    """A single UTC instant as ``datetime64[us]``; a date without a time of day raises.
+
+    Accepts a timezone-aware or naive ``datetime`` (naive = UTC already), a ``datetime64`` finer
+    than a day (or a 0-d array of one), or an ISO string with a time of day (``parse_iso_utc``:
+    ``Z`` / offsets converted to UTC). NaT (numpy or pandas), None, numbers, date-only values and
+    unparseable text raise ValueError naming ``name``. dlab never converts local exchange times:
+    a 16:00 New York close is passed as 21:00Z (EST) or 20:00Z (EDT) by the caller (contract L1).
+    """
+    if isinstance(x, np.ndarray) and x.ndim == 0:
+        x = x[()]
+    value, date_only = _parse_instant(x, name)
+    if date_only:
+        raise ValueError(f"{name} must include a time of day (UTC), got the date-only value "
+                         f"{_short(x)}; e.g. '2026-11-20T21:00:00Z' for the 16:00 New York close")
+    return value
 
 
 def _check_unit(v: np.datetime64, name: str) -> np.datetime64:

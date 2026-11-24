@@ -9,7 +9,7 @@ lands in phase n). When a spec disagrees with this page, this page wins and the 
 
 | Quantity | Convention |
 |---|---|
-| Time to expiry `T`, `τ` | year fraction, **ACT/365F** calendar time. [in force] Dates → τ: `dlab.core.daycount.year_fraction` (keeps the time of day; ACT/360 on request), `at_time` (explicit expiry time of day), `busdays_between` (explicit holiday list, no built-in calendar; default counts sessions in (start, end], close-to-close) and `session_year_fraction` (÷252). Timestamps are UTC: aware datetimes and `Z` / `±HH:MM` strings are converted, and naive values are taken as UTC (`daycount.parse_iso_utc`, shared with `dlab.data`). [in force since P2] |
+| Time to expiry `T`, `τ` | year fraction, **ACT/365F** calendar time. [in force] Dates → τ: `dlab.core.daycount.year_fraction` (keeps the time of day; ACT/360 on request), `at_time` (explicit expiry time of day), `busdays_between` (explicit holiday list, no built-in calendar; default counts sessions in (start, end], close-to-close) and `session_year_fraction` (÷252). Timestamps are UTC: aware datetimes and `Z` / `±HH:MM` strings are converted, and naive values are taken as UTC (`daycount.parse_iso_utc`, shared with `dlab.data`). [in force since P2] Instants (`Option.expiry_at`, `MarketSnapshot.as_of`, `BookRow.as_of`, `TradeRow.time`) go through the one parser `dlab.core.daycount.to_utc_instant` (re-exported by `dlab.data`); a date-only value or a NaT raises where an instant is required. [in force since P3] |
 | Rates `r`, dividend yield `q` | continuously compounded annual decimals; carry `b = r − q`. Black-76: `q = r` (b = 0); FX: `q = r_f`. [in force] Other quotes convert through `dlab.core.curves.convert_rate` (continuous, simple ACT/360 and ACT/365, annual, semiannual/BEY); `DiscountCurve.zero` is continuous ACT/365F. [in force since P2] |
 | Volatility `σ` | annualized decimal (0.20 = 20%). Heston `v0`, `θ` are variances. [in force] |
 | Realized / forecast variance | annualized with an explicit `A` (default 252 sessions per year). Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2; the forecasts arrive in [P5/P6]. |
@@ -30,8 +30,8 @@ lands in phase n). When a spec disagrees with this page, this page wins and the 
   `black76_price` reports the F-fixed ρ = −TV and no ε. [in force since P2] (ERRATA GV-02, MS-15)
 - **Vega kind.** `GreekVector.vega_kind` states what vega differentiates: `sigma` (BS-implied, the default),
   `sqrt_v0` (Heston spot vol: every Heston result and Heston through `numerical_greeks`) or `normal_sigma`
-  (Bachelier). It is validated against `VEGA_KINDS` at construction. [in force since P2] Aggregation refuses to
-  sum mixed kinds. [P3]
+  (Bachelier). It is validated against `VEGA_KINDS` at construction. [in force since P2] Book code never sums
+  σ-derivatives across different `vol_basis` values, which subsumes mixed kinds (§8). [in force since P3]
 - **Higher orders.** vanna, volga, charm, veta, speed, zomma, color and ultima are keyword `GreekVector` fields,
   None unless computed. BSM has them in closed form in `dlab.greeks.bsm` (`order=2` / `3`;
   `black_scholes.price(..., higher_order=True)`), and any model gets them through `dlab.greeks.numerical`.
@@ -82,6 +82,12 @@ Every pricer sets `PricingResult.measure` (validated by `dlab.core.result.valida
 or `heston_mc`. Where `diagnostics["measure"]` exists it equals the field. `dlab.measures` and `dlab.data`
 (series, `parity_forward`, `gbm_paths`) label their outputs too. [in force since P2]
 
+Books and snapshots (ERRATA GP-27; full table in §8). Observed quantities are `"traded"`: spot, option marks,
+equity rows, cash lines, and actual or event rows valued from marks. A `MarketSnapshot` has no measure field
+(`MARK_MEASURE = "traded"`), and an implied vol inherits the label of the price it inverts. Pricer outputs carry
+a Q label only, and a callable `PricerSpec` must declare one. Beta outputs carry the `BookRow` P label. P and Q
+are never summed. [in force since P3]
+
 ## 5. Signatures, inputs, randomness
 
 - **Functional model signature (frozen):** `price(S, K, T, r, sigma, q=0.0, right="call", [style], <model kwargs>,
@@ -117,7 +123,8 @@ or `heston_mc`. Where `diagnostics["measure"]` exists it equals the field. `dlab
 - Integration goes through `dlab._util.compat.trapezoid`; `np.trapezoid`, `np.trapz` and `np.math` are banned
   (hygiene test). [in force]
 - Optional dependencies are imported lazily with `dlab._util.compat.require_extra`; pandas lives only in
-  `dlab/data/io.py`, matplotlib only in `dlab/viz/`. [in force via hygiene test]
+  `dlab/data/io.py`, matplotlib only in `dlab/viz/` (inside each plot function) and `notebooks/`. `import dlab`
+  never imports `dlab.viz`, matplotlib or pandas. [in force via hygiene and import tests; viz since P3]
 - Numerical Greeks use relative spot bumps and absolute vol bumps, divide by the step actually taken
   (`dlab._util.validate.central_bump`), and in time use one-sided steps only at expiry (`numerical_greeks` also
   goes forward at S = 0 and for σ ≤ 2e−4, 4e−4 with ultima); Monte Carlo Greeks report a standard error in
@@ -145,7 +152,137 @@ or `heston_mc`. Where `diagnostics["measure"]` exists it equals the field. `dlab
   only) and `"full_sample"` (a labelled diagnostic comparison that uses the whole sample, e.g.
   `KalmanHedgeRatio(lookahead="full_sample")`). Outputs produced with look-ahead carry `point_in_time=False`.
   Synthetic paths (`dlab.data.synthetic.gbm_paths`) take the drift μ as a required argument. [since P2 for
-  `gbm_paths`]
+  `gbm_paths`] Attribution: Taylor avg mode uses t1 Greeks and is labelled `point_in_time=False`;
+  `hedged_pnl_ledger` rebalances on S_i only, books financing and dividends on the hedge, takes costs as an
+  input (default 0, flagged) and requires P-labelled paths; book entry points refuse a stale τ (§8). [since P3]
 - **Signals use predicted states.** A trading signal at bar t uses quantities known before bar t's data (e.g.
   `KalmanHedgeRatio` `beta_pred`, the one-step-predicted state), never the filtered state β_{t|t}, which already
   contains y_t. [in force since P1]
+
+## 8. Exposure and attribution (`dlab.exposure`, `dlab.attribution`) [in force since P3]
+
+Lead defaults L1–L16 of the Phase 3 contract (`docs/contracts/phase3_contract.md` §0.2); the open owner questions
+are listed in `CHANGELOG.md` (v0.4.0).
+
+- **Units.** N = n·M: signed contracts (or shares) × multiplier, i.e. signed units of the underlying. Raw Greeks
+  are per unit of underlying; every P&L component is currency for the whole position (N applied). Moves: ΔS in
+  currency, Δσ as a decimal (0.01 = 1 vol point), Δt in years, Δr and Δq as decimals. Scenario shocks: spot
+  relative, vol absolute (max |dv| ≥ 1 raises unless `allow_large_vol_shocks=True`). Display scaling only through
+  `dlab.greeks.units`: a hygiene test bans `/365`, `/252`, `*0.01`, `/100` and `gamma_usd` in the code of both
+  packages; one calendar day is `1.0 / daycount.DAYS_PER_YEAR`.
+- **Ids and books.** `BookRow` is the canonical row; ids (`position_id`, `instrument_id`, `underlying_id`,
+  `fund_id`, `structure_id`, snapshot keys) are non-empty, have no leading or trailing whitespace and never start
+  with "<", which is reserved for `"<unstructured>"`, `"<no fund>"` and `"<cash>"`. `resolved_position_id` defaults to
+  `fund|structure|instrument` ("-" for a missing fund or structure id, not the sentinels). Exposure and
+  attribution read the columnar `dlab.exposure.book.Book`, built once: Option and Equity rows only (other
+  instruments: P4), one set of terms per `instrument_id`, and a stored `expiry` that agrees with `expiry_at`
+  (`EXPIRY_TOL` = 1e−9 years). `core.Position` carries no ids.
+- **Time and expiry (L1, L7).** EOD close-to-close; Δt = `year_fraction(t0, t1)` in ACT/365F calendar years
+  (Fri → Mon = 3/365); t1 ≤ t0 raises. `as_of` and `Option.expiry_at` are caller-supplied UTC instants (16:00
+  New York is 21:00Z in EST, 20:00Z in EDT); dlab never converts time zones. τ(t) = `year_fraction(t,
+  expiry_at)`. `tau_source`: attribution uses `"expiry_at"` (default; raises if an option lacks it) or `"roll"`
+  (τ0 = stored `expiry`, τ1 = τ0 − Δt); single-snapshot entry points use `"auto"` (`expiry_at` if set, else the
+  stored year fraction). Results record `day_count="ACT/365F"` and the tau source.
+- **Point-in-time guard (stale τ).** A stored `expiry` is the year fraction at `book.as_of`. `snapshot_states`,
+  and so `price_snapshot`, `exposure`, `translate`, `revalue_grid` and `revalue_scenarios`, raises "stale tau"
+  when a row without `expiry_at` meets a snapshot whose `as_of` differs; rows with `expiry_at` are repriced at the
+  snapshot instant and listed in `diagnostics["as_of_mismatch"]`. Opt-outs: `snapshot_states(...,
+  allow_stale_tau=True)` and `attribute(check_as_of=False)` (one opt-out for held and event rows; under `"roll"`
+  the stored τ0 is then trusted). `exposure(check_as_of=True)` and `attribute(check_as_of=True)`, the defaults,
+  also require each book's `as_of` to equal its snapshot's.
+- **`AttributionConfig` vs `ConventionSet`.** `AttributionConfig` (frozen, echoed by every result) holds the
+  choices that change numbers: `method` (taylor, stepwise, shapley, full), `level` / `greek_eval` (auto → B at
+  t0), `cross_check` (auto → shapley for taylor), `vol_move`, `actual_source`, `iv`, `tau_source`, `step_order`,
+  `factors`, `split_spot`, `gamma_theta`, `short_dated_tau` (None → max(1 hour, 2Δt)). `ConventionSet` only
+  formats display values; it never sets Δt or changes an attribution number.
+- **Vol move and vol state (L4, L4a).** Sticky-strike only (`vol_move="sticky_strike"`; sticky-delta is P7): each
+  contract keeps its own BS implied vol from `MarketSnapshot.implied_vol`. Model-parameter vols come from the
+  `PricerSpec`, never from a snapshot, and are frozen over a call (t0, t1, every cell and subset): Δσ ≡ 0, their
+  vol components are 0.0 and their rows are flagged `model_state_frozen` (recalibration is P7).
+
+  | Pricer | σ the engine receives | `vol_basis` | `vega_kind` |
+  |---|---|---|---|
+  | black_scholes, binomial, finite_difference, baw, bjs, monte_carlo | per-contract BS IV from the snapshot | `bs_iv` | `sigma` |
+  | merton | `params["sigma"]` (diffusion σ) | `model:merton:sigma` | `sigma` |
+  | heston | none (v0 stays in `params`; √v0 in the numerical-Greek σ slot) | `model:heston:sqrt_v0` | `sqrt_v0` |
+  | callable | the snapshot IV if `bs_iv` (default), else `params["sigma"]` | declared | declared |
+- **vol_basis mixing (L11).** σ-derivatives (vega, vanna, volga, veta, zomma, ultima) are never summed across
+  different `vol_basis` values: `on_mixed_vol="raise"` (default) refuses the whole call, naming the bases and
+  counts; `"nan"` makes them NaN in each mixing group (`diagnostics["not_applicable"]`). Equity rows are exempt.
+  A vol shock or Δσ on a row whose `vol_basis` is not `bs_iv` raises (HP-28); spot-only grids work for every
+  basis; `taylor_terms` raises for `vega_kind != "sigma"` with Δσ ≠ 0. `Translation.totals` refuses a vega total
+  across bases (group by `vol_basis`).
+- **Book output shapes (L9).** Book, group, row and cell outputs are always ndarrays indexed by position, group,
+  row or cell, even for one position; scalar summaries (`base_value`, `dt`) are floats. Kernels on raw inputs
+  (`taylor_terms`, `gamma_theta`, `elasticity`, `delta_notional`) follow R1.
+- **Aggregation (L3, L13).** Contribution c = N·g; net = Σ c, gross = Σ |c| over positions. Levels
+  (`DEFAULT_LEVELS`): position, underlying, (fund, underlying), (fund, structure), fund, book; any column tuple is a
+  level (vega by expiry: `("underlying_id", "expiry_at")`). Underlying-denominated fields (raw delta, gamma,
+  vanna, charm, speed, zomma, color; display delta_units, gamma_units, futures keys) appear only for groups
+  holding one underlying (NaN elsewhere); currency fields (`CROSS_UNDERLYING_RAW`, `CROSS_UNDERLYING_KEYS`) sum
+  across underlyings as a parallel vol / rate / dividend shift. Equity rows add Δ = 1 and exact zeros. Spot is
+  one value per underlying; display values need S > 0.
+- **Missing values (L10).** A Greek that is NaN or not computed is NaN, with `n_missing`, in every group holding
+  that option row, and exact in equity-only groups; `np.nansum` / `np.nanmean` are banned in exposure and
+  attribution sums. A missing input (spot, q, IV, mark) raises naming the ids. In `attribute`, a stored NaN spot,
+  a stored NaN option mark under `actual_source="marks"`, a NaN S1 for an option settling at t1, and a NaN
+  `fund_cash` or `dividends` entry raise, as an absent key does. A stored NaN IV on a row that is not BS European
+  gives σ NaN with `iv_failed` (code `nan_snapshot_iv`; an absent key raises); on a BS-European row a NaN or
+  absent IV is solved from the mark (`iv_from_mark`). A NaN or missing settlement gives NaN with
+  `missing_settlement`. NaN plus a flag only where specified: IV failure (`iv_failed`, actual from marks with
+  `marks_fallback`), missing settlement, Dirac cell, engine error, Greek not computed. A row with S = 0 or a NaN
+  spot has every display value NaN, counted.
+- **Taylor levels and modes.** Greeks raw (θ, charm, veta d/dt per year, so the signs are +):
+
+  | Level / mode | Components (N applied) | Order of the residual |
+  |---|---|---|
+  | A | ΔΔS + ½ΓΔS² + νΔσ + ΘΔt | third along pure spot moves; second on joint moves |
+  | B (default) | A + ρΔr + εΔq + vanna·ΔSΔσ + ½volga·Δσ² + charm·ΔSΔt | third along (S, σ) with Δt = Δr = Δq = 0; second otherwise (GP-16, GP-26) |
+  | B+ (extension, off by default, BS European only) | B + veta·ΔσΔt + ½Θ_tt·Δt² | third in (S, σ, t) with Δr = Δq = 0 |
+  | avg (`level=None`) | ½(g0 + g1)·Δx for Δ, ν, Θ, ρ, ε; no second-order term; info `delta_convexity` (GP-25 label) | third; uses t1 Greeks, so `point_in_time=False` |
+
+  avg excludes every level (GP-04). A Greek that was not computed contributes exactly 0 where its move product is
+  0 and NaN (listed in `missing`) where it is needed; a computed NaN always propagates. Equity rows: delta = E·ΔS
+  and every other component 0.0. Each result stores its truncation label verbatim.
+- **Residual and actual.** Residual = actual − Σ explain (scenario error = P&L − Taylor, same sign), always
+  reported and never forced to 0. `actual_source="model"` (default) is full revaluation, with a
+  `mark_model_gap` info row when both marks exist; `"marks"` is N(mark1 − mark0), equity marks being the spot. A
+  NaN model actual falls back to the marks (`marks_fallback`, label "traded").
+- **Revaluation.** Factors (t, S, σ, r, q). Full = N(V1 − V0); step-wise follows `step_order` (`split_spot`
+  splits the spot step into `spot_delta` and `spot_gamma_higher`); Shapley over k ≤ 5 factors (default all five,
+  32 batched pricings per position) is an allocation convention. A moving factor left out of `factors` goes to
+  component `other` with flag `unlisted_factor_moved`, so components telescope to N(V1 − V0) within
+  1e−12·max over subsets |V(A)|·|N| (GP-19 clarification).
+- **Measure labels (GP-27).**
+
+  | Quantity | Label |
+  |---|---|
+  | Spot, option marks (`MarketSnapshot.MARK_MEASURE`); an IV inverted from a mark | `traded` |
+  | Model values, Greeks, Taylor and revaluation components, model actual, model-valued event rows | the pricer's Q label: `Q` (GBM engines), `Q-model:merton`, `Q-model:heston`, or a callable's declared Q label |
+  | Equity rows; mark-valued actual and event rows; intraperiod_trading, fees; financing and dividend rows; parity quality | `traded` |
+  | `beta_opt`, beta-adjusted notional | the row's `beta_measure` (`P` or `P-forecast:<m>`) |
+
+  Every result type carries a validated `measure` (or per-row labels) and `units`. P never appears in an
+  attribution row and never enters a Q sum; `Translation.totals` keeps pricing and beta sums in separate dicts.
+- **Seeds for books (L12).** Every public entry point resolves `seed` once with
+  `dlab.exposure.pricing.resolve_book_seed` (int → itself; Generator → 16 drawn bytes; None → recorded entropy)
+  and passes that int base to every internal call. A stochastic row's seed is the 128-bit blake2b of
+  `f"{base}\x1f{position_id}"`: independent of row order and identical across t0 / t1, grid cells and Shapley
+  subsets (common random numbers, `diagnostics["crn"] = True`). `seed=diagnostics["seed"]` replays the call.
+- **Event buckets and the NAV / cash identity (L2, L3).** Per `position_id`: n_held = sign(n0)·min(|n0|, |n1|)
+  when the signs agree (else 0), closed n_c = n0 − n_held, opened n_o = n1 − n_held. Trades (`TradeRow`, + = buy,
+  price per unit of underlying) lie in (t0, t1] and reconcile Σq = n1 − n0; a position present in both books must
+  be the same contract. Buckets: closed_trade n_c·M·(P_c − V0); new_trade n_o·M·(V1 − P_o);
+  intraperiod_trading (round trips inside the period); fees −Σ fees; expiry N_exp·[payoff(S_settle) − V0], with
+  S_settle = S1 when the option expires at t1, else `settlement[u]` (missing → NaN plus `missing_settlement`);
+  financing per fund cash0·(e^{r0·Δt} − 1) on the "<cash>" ids (0.0 flagged `financing_not_supplied` without
+  `fund_cash`); dividend rows from `dividends` (`dividends_not_supplied` on equity actual rows otherwise). A roll is
+  a closed_trade and a new_trade sharing `link_id`. Identity, asserted and reported in
+  `diagnostics["nav_identity"]`: ΔNAV = Σ_book1 N·V1 − Σ_book0 N·V0 + C_trades + Σ N_exp·payoff + financing +
+  dividends = Σ actual (held) + Σ event + Σ cash. Corporate actions, assignments and exercises raise.
+- **Edge routing** (`dlab.attribution.report` docstring). Expired in period → expiry bucket, out of Taylor and
+  revaluation; short-dated (τ0 < `short_dated_tau`) → Taylor plus a `model_revaluation` info row; IV failure at t0
+  → every component NaN, actual from marks; IV failure at t1 only → vol terms NaN; Dirac cell, engine error or a
+  Greek not computed → that term NaN with its flag. No route returns a plausible-looking number silently.
+- **Explain diagnostics.** No default thresholds: `ExplainThresholds(abs_floor, rel)` is the owner's call;
+  `ExplainThresholds.provisional(abs_floor)` uses rel 5% and is labelled provisional.

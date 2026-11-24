@@ -1,0 +1,8 @@
+{"id": "greek_pnl_infographic_F1",
+ "source": "SPEC_GREEK_PNL_ATTRIBUTION.md §4.1 Figure F1 (OBSERVED, verbatim)",
+ "position": "Long 100 Call Options", "quantity": 100, "right": "call", "strike": 100, "spot": 100,
+ "delta": 0.50, "gamma": 0.02, "vega": 0.15, "theta": -0.08, "footnote": "(Greeks are per option)",
+ "not_printed": ["time to expiry", "implied volatility", "interest rate", "dividend yield",
+                 "contract multiplier", "units of vega and theta"],
+ "reading": {"multiplier": 1, "vega": "per vol point (F-2)", "theta": "per calendar day (F-3; GP-05, GP-06)",
+             "tag": "INFERRED"}}

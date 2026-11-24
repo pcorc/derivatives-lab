@@ -43,6 +43,23 @@ OptionChainSnapshot (catalog VS.C06)
       NaN, status "insufficient_pairs" and a warning; DF <= 0 -> NaN, status "nonpositive_df" and a
       warning; exactly 2 pairs -> exact fit with NaN residual sd / standard errors.
     * ``filter_quotes()``: rule-based quote filter with per-rule counts (see the method).
+    * ``matched_pairs(mask=None, *, finite_only=True)`` (Phase 3): the public call/put pairing at
+      equal (tau, K) that ``parity_forward``, ``parity_residuals`` and the Phase 3 quote-quality
+      report share; ``finite_only=False`` also returns pairs whose mid is NaN.
+
+BookRow / TradeRow (Phase 3 contract §1.5)
+    * ``BookRow(instrument, quantity, *, instrument_id, underlying_id, as_of, multiplier=None,
+      fund_id=None, structure_id=None, beta_u=None, beta_source=None, beta_measure="P",
+      position_id=None)``: ``instrument`` is an Option, an Equity or None (shares). Ids follow
+      ``dlab.core.instruments.check_id`` (ids starting with "<" are reserved for the sentinels
+      "<unstructured>", "<no fund>", "<cash>"); ids set on the instrument must equal the row's.
+      ``resolved_instrument()`` returns an Option / Equity carrying the row's ids;
+      ``resolved_position_id`` = position_id or "fund|structure|instrument" ("-" for a missing
+      fund / structure).
+    * ``TradeRow(position_id, quantity, price, *, time, instrument_id, fees=0.0, link_id=None,
+      kind="trade")``: one execution in an attribution period; quantity signed (+ = buy, != 0),
+      price per unit of underlying (>= 0), fees in currency (>= 0), ``time`` a UTC instant;
+      only kind "trade" is in scope (``TRADE_KINDS`` lists the out-of-scope kinds that raise).
 
 Sources: IMPLEMENTATION_PLAN.md §2.4 (common data interfaces), §4 Phase 2; Phase 2 interface
     contract §8; specs/COMPONENT_CATALOG.md VS.C06 (chain schema + quote filtering; parity residual
@@ -51,7 +68,11 @@ Sources: IMPLEMENTATION_PLAN.md §2.4 (common data interfaces), §4 Phase 2; Pha
     forward pass F explicitly), BS-golden parity tolerance note (BS section, reader-flagged: market
     mids need a spread-aware tolerance - hence residual sd / max residual are reported, no hard
     gate); docs/conventions.md §1, §4, §7; Phase 2 substrate review m4 (snapshot provenance), m5
-    (one UTC string parser, ``dlab.core.daycount.parse_iso_utc``), m6 (``mid_outside_quote`` rule).
+    (one UTC string parser, ``dlab.core.daycount.parse_iso_utc``), m6 (``mid_outside_quote`` rule);
+    Phase 3 interface contract §0.2 (L2, L6), §1.1 (``to_utc_instant`` lives in
+    ``dlab.core.daycount``; re-exported here as the same object), §1.5 (BookRow widening, TradeRow,
+    ``matched_pairs``), §9.4 (trades feed the events buckets); SPEC_GREEK_PNL_ATTRIBUTION §5.2
+    (Position ids, fund / structure hierarchy); catalog GP.C04.
 
 Limitations
     * Expiries are grouped by exact equality of ``tau`` (rows of one expiry must carry bitwise-equal
@@ -64,28 +85,33 @@ Limitations
     * The percent / annualization guards on ``ReturnSeries`` (max |r| > 1) and ``RVSeries`` (median
       daily variance > 0.01, i.e. > 10% daily vol) are heuristics; ``allow_large=True`` disables
       them.
-    * ``BookRow.instrument`` accepts a ``dlab.core.Option`` or None (shares of the underlying);
-      Phase 3 widens this to the Instrument protocol.
+    * ``BookRow.instrument`` accepts a ``dlab.core.Option``, a ``dlab.core.Equity`` or None (shares
+      of the underlying); other ``Instrument`` types wait for P4 structures (contract L6).
+    * ``resolved_position_id`` joins ids with "|": ids that themselves contain "|" can make two
+      different (fund, structure, instrument) triples collide; pass ``position_id`` explicitly
+      in that case (``Book.from_rows`` refuses duplicate position ids).
+    * Phase 3 tightened the BookRow id rule to ``check_id`` (surrounding whitespace and a leading
+      "<" now raise), so ``resolved_instrument()`` can never fail on a row that constructed.
+    * ``TradeRow`` carries no multiplier: the position's multiplier comes from the book.
 """
 from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, field
-from datetime import date, datetime, timezone
 from typing import Any, ClassVar
 
 import numpy as np
 
 from .._util.arrays import as_float_array
-from ..core.daycount import parse_iso_utc
-from ..core.instruments import Option
+from ..core.daycount import _parse_instant, to_utc_instant
+from ..core.instruments import Equity, Option, check_id
 from ..core.result import validate_measure
 
 __all__ = [
     "OptionChainSnapshot", "ParityForwardFit", "QuoteFilterResult", "filter_quotes",
-    "PriceSeries", "ReturnSeries", "RVSeries", "BookRow",
-    "FILTER_RULES", "PARITY_STATUS", "to_utc_instant", "to_utc_dates",
+    "PriceSeries", "ReturnSeries", "RVSeries", "BookRow", "TradeRow",
+    "FILTER_RULES", "PARITY_STATUS", "TRADE_KINDS", "to_utc_instant", "to_utc_dates",
 ]
 
 _RIGHTS = ("call", "put")
@@ -111,39 +137,9 @@ def _short(x: Any) -> str:
     return text if len(text) <= 80 else text[:77] + "..."
 
 
-def _parse_one(x: Any, name: str) -> tuple[np.datetime64, bool]:
-    """One timestamp -> (UTC datetime64, date_only)."""
-    if isinstance(x, np.datetime64):
-        if np.isnat(x):
-            raise ValueError(f"{name} must not be NaT")
-        unit = np.datetime_data(x.dtype)[0]
-        if unit == "generic":
-            raise ValueError(f"{name} must be a datetime64 with a unit, got {_short(x)}")
-        if unit in _DATE_UNITS:
-            return x.astype("datetime64[D]"), True
-        return x.astype("datetime64[us]"), False
-    if isinstance(x, str):
-        return parse_iso_utc(x, name)        # the one UTC string parser (shared with daycount)
-    if isinstance(x, datetime):              # includes pandas.Timestamp
-        if x.tzinfo is not None and x.utcoffset() is not None:
-            x = x.astimezone(timezone.utc)
-        x = x.replace(tzinfo=None)
-        return np.datetime64(x, "us"), False
-    if isinstance(x, date):
-        return np.datetime64(x, "D"), True
-    raise ValueError(f"{name} must be a datetime, numpy datetime64 or ISO-8601 string, "
-                     f"got {_short(x)}")
-
-
-def to_utc_instant(x: Any, name: str = "asof") -> np.datetime64:
-    """A single UTC instant as ``datetime64[us]``; a date without a time of day raises."""
-    if isinstance(x, np.ndarray) and x.ndim == 0:
-        x = x[()]
-    value, date_only = _parse_one(x, name)
-    if date_only:
-        raise ValueError(f"{name} must include a time of day (UTC), got the date-only value "
-                         f"{_short(x)}; e.g. '2026-11-20T21:00:00Z' for the 16:00 New York close")
-    return value
+# ``to_utc_instant`` lives in dlab.core.daycount since Phase 3 (contract §1.1: core may not import
+# data); it is re-exported here as the SAME object, so there is one implementation.
+_parse_one = _parse_instant
 
 
 def to_utc_dates(dates: Any, name: str = "dates") -> np.ndarray:
@@ -429,9 +425,23 @@ class OptionChainSnapshot:
             style=self.style, diagnostics=self.diagnostics)
 
     # ------------------------------------------------------------------ parity
-    def _matched_pairs(self, mask: Any) -> tuple[np.ndarray, np.ndarray]:
-        """(call_idx, put_idx) of call/put pairs at the same (tau, K), both mids finite."""
-        ok = np.isfinite(self.mid) & self._mask(mask)
+    def matched_pairs(self, mask: Any = None, *, finite_only: bool = True
+                      ) -> tuple[np.ndarray, np.ndarray]:
+        """``(call_idx, put_idx)``: row indices of the call and the put quoted at the same
+        (tau, K), sorted by (tau, K) (Phase 3 contract §1.5; the one pairing code path).
+
+        ``mask`` (boolean, one per row) restricts the rows on both legs. ``finite_only=True``
+        (default) keeps only pairs whose two mids are finite; ``finite_only=False`` also returns
+        pairs with a NaN mid (e.g. to count unusable pairs in a quote-quality report). Returns
+        intp index arrays (empty when nothing pairs). ``finite_only`` must be a bool (a numpy bool
+        is accepted); anything else raises ValueError.
+        """
+        if not isinstance(finite_only, (bool, np.bool_)):
+            raise ValueError(f"finite_only must be a bool (True keeps only pairs with two finite "
+                             f"mids), got {_short(finite_only)}")
+        ok = self._mask(mask)
+        if finite_only:
+            ok = ok & np.isfinite(self.mid)
         calls = {(float(self.tau[i]), float(self.K[i])): int(i)
                  for i in np.flatnonzero(ok & (self.right == "call"))}
         ci, pi = [], []
@@ -440,9 +450,14 @@ class OptionChainSnapshot:
             if i is not None:
                 ci.append(i)
                 pi.append(int(j))
-        ci_a, pi_a = np.array(ci, dtype=int), np.array(pi, dtype=int)
+        ci_a, pi_a = np.array(ci, dtype=np.intp), np.array(pi, dtype=np.intp)
         order = np.lexsort((self.K[ci_a], self.tau[ci_a]))
         return ci_a[order], pi_a[order]
+
+    def _matched_pairs(self, mask: Any) -> tuple[np.ndarray, np.ndarray]:
+        """(call_idx, put_idx) of call/put pairs at the same (tau, K), both mids finite (kept for
+        the parity fit; ``matched_pairs(mask)``)."""
+        return self.matched_pairs(mask, finite_only=True)
 
     def parity_residuals(self, mask: Any = None) -> dict[str, np.ndarray]:
         """Parity residual C - P - DF (F - K) per matched pair using the snapshot's own forward
@@ -747,16 +762,24 @@ class RVSeries:
 
 @dataclass(frozen=True, slots=True)
 class BookRow:
-    """One signed holding in a book (IMPLEMENTATION_PLAN §2.4; consumed by Phase 3 exposure).
+    """One signed holding in a book (IMPLEMENTATION_PLAN §2.4; Phase 3 contract §1.5, L6).
 
-    ``instrument``: a ``dlab.core.Option`` or None (shares of the underlying). ``quantity``:
-    signed number of contracts / shares (+ long). ``multiplier``: defaults to the option's own
-    multiplier (a conflicting value raises) or 1.0 for shares. ``as_of``: UTC instant.
-    ``beta_u``: optional beta of the instrument's underlying to the book's reference underlying, a
-    "P" (or "P-forecast:<model>") quantity that requires ``beta_source`` provenance text.
+    ``instrument``: a ``dlab.core.Option``, a ``dlab.core.Equity`` or None (shares of the
+    underlying); an Option is one contract, so an array strike or expiry raises (review R5-7).
+    ``quantity``: signed number of contracts / shares (+ long). ``multiplier``:
+    defaults to the instrument's own multiplier (a conflicting value raises) or 1.0 for shares.
+    ``as_of``: UTC instant. ``beta_u``: optional beta of the instrument's underlying to the book's
+    reference underlying, a "P" (or "P-forecast:<model>") quantity that requires ``beta_source``
+    provenance text. ``position_id`` (Phase 3): optional explicit position key.
+
+    Ids (``position_id``, ``instrument_id``, ``underlying_id``, ``fund_id``, ``structure_id``)
+    follow ``dlab.core.instruments.check_id``: a non-empty string without surrounding whitespace
+    that does not start with "<" (reserved for the sentinels "<unstructured>", "<no fund>",
+    "<cash>"). Ids set on the instrument (Option ``instrument_id`` / ``underlying_id``, Equity
+    ``underlying_id`` / ``instrument_id``) must equal the row's ("conflicts" otherwise).
     """
 
-    instrument: Option | None
+    instrument: Option | Equity | None
     quantity: float
     _: KW_ONLY
     instrument_id: str
@@ -768,14 +791,32 @@ class BookRow:
     beta_u: float | None = None
     beta_source: str | None = None
     beta_measure: str = "P"
+    position_id: str | None = None
 
     def __post_init__(self) -> None:
         inst = self.instrument
-        if inst is not None and not isinstance(inst, Option):
-            raise ValueError("instrument must be a dlab.core.Option or None (shares of the "
-                             f"underlying), got {_short(inst)}")
+        if inst is not None and not isinstance(inst, (Option, Equity)):
+            raise ValueError("instrument must be a dlab.core.Option, a dlab.core.Equity or None "
+                             f"(shares of the underlying), got {_short(inst)}")
+        if isinstance(inst, Option):
+            for attr in ("strike", "expiry"):
+                if np.ndim(getattr(inst, attr)):
+                    raise ValueError(f"instrument: an Option with an array {attr} (shape "
+                                     f"{np.shape(getattr(inst, attr))}) cannot be a BookRow (one "
+                                     "contract per row; pass one row per strike / expiry)")
         qty = _scalar(self.quantity, "quantity")
+        iid = check_id(self.instrument_id, "instrument_id", required=True)
+        uid = check_id(self.underlying_id, "underlying_id", required=True)
+        ids = dict(fund_id=check_id(self.fund_id, "fund_id"),
+                   structure_id=check_id(self.structure_id, "structure_id"),
+                   position_id=check_id(self.position_id, "position_id"))
         if inst is not None:
+            pairs = (("instrument_id", inst.instrument_id, iid),
+                     ("underlying_id", inst.underlying_id, uid))
+            for name, on_inst, on_row in pairs:
+                if on_inst is not None and on_inst != on_row:
+                    raise ValueError(f"instrument.{name} {on_inst!r} conflicts with the row's "
+                                     f"{name} {on_row!r}")
             m = float(inst.multiplier)
             if self.multiplier is not None:
                 given = _scalar(self.multiplier, "multiplier", lower=0.0, strict=True)
@@ -797,15 +838,83 @@ class BookRow:
         if not bm.startswith("P"):
             raise ValueError(f"beta_measure must be 'P' or 'P-forecast:<model>' (a real-world "
                              f"quantity), got {bm!r}")
-        _set(self, quantity=qty, multiplier=m,
-             instrument_id=_opt_str(self.instrument_id, "instrument_id", required=True),
-             underlying_id=_opt_str(self.underlying_id, "underlying_id", required=True),
-             fund_id=_opt_str(self.fund_id, "fund_id", required=False),
-             structure_id=_opt_str(self.structure_id, "structure_id", required=False),
+        _set(self, quantity=qty, multiplier=m, instrument_id=iid, underlying_id=uid,
              as_of=to_utc_instant(self.as_of, "as_of"), beta_u=beta, beta_source=src,
-             beta_measure=bm)
+             beta_measure=bm, **ids)
 
     @property
     def units(self) -> float:
         """Signed underlying-equivalent units of the contract count: quantity x multiplier."""
         return self.quantity * self.multiplier
+
+    def resolved_instrument(self) -> Option | Equity:
+        """The instrument with the row's ids: shares (None) become
+        ``Equity(underlying_id, instrument_id=instrument_id, multiplier=multiplier)``; an Option or
+        Equity without ids gets them via ``dataclasses.replace`` (set ids already agree)."""
+        inst = self.instrument
+        if inst is None:
+            return Equity(self.underlying_id, instrument_id=self.instrument_id,
+                          multiplier=self.multiplier)
+        if isinstance(inst, Option):
+            if inst.instrument_id is None or inst.underlying_id is None:
+                # == dataclasses.replace(inst, instrument_id=..., underlying_id=...), validating
+                # only the ids (the other fields were validated when the Option was built)
+                return inst._with_ids(self.instrument_id, self.underlying_id)
+            return inst
+        if inst.instrument_id is None:
+            return dataclasses.replace(inst, instrument_id=self.instrument_id)
+        return inst
+
+    @property
+    def resolved_position_id(self) -> str:
+        """``position_id`` if set, else
+        ``f"{fund_id or '-'}|{structure_id or '-'}|{instrument_id}"``."""
+        if self.position_id is not None:
+            return self.position_id
+        return f"{self.fund_id or '-'}|{self.structure_id or '-'}|{self.instrument_id}"
+
+
+# =============================================================================== trade row
+
+#: TradeRow kinds; only "trade" is in scope in Phase 3 (contract §1.5, L2)
+TRADE_KINDS = ("trade", "assignment", "exercise", "corporate_action")
+
+
+@dataclass(frozen=True, slots=True)
+class TradeRow:
+    """One execution inside an attribution period (Phase 3 contract §1.5; events §9.4).
+
+    ``quantity``: signed contracts or shares (+ = buy), finite and != 0. ``price``: per unit of
+    underlying, the unit of V (an option premium per share), finite and >= 0. ``fees``: currency,
+    finite and >= 0. ``time``: a UTC instant (window checks happen in attribution). ``link_id``
+    ties the close and open legs of a roll. ``kind`` must be "trade": assignments, exercises and
+    corporate actions are out of scope in Phase 3 and raise. Ids follow ``check_id``.
+    """
+
+    position_id: str
+    quantity: float
+    price: float
+    _: KW_ONLY
+    time: Any
+    instrument_id: str
+    fees: float = 0.0
+    link_id: str | None = None
+    kind: str = "trade"
+
+    def __post_init__(self) -> None:
+        if self.kind not in TRADE_KINDS:
+            raise ValueError(f"kind must be one of {TRADE_KINDS}, got {_short(self.kind)}")
+        if self.kind != "trade":
+            raise ValueError(f"TradeRow kind {self.kind!r} (assignments, exercises and corporate "
+                             "actions) is out of scope in Phase 3; book it as a position change "
+                             "outside the attribution period")
+        pid = check_id(self.position_id, "position_id", required=True)
+        iid = check_id(self.instrument_id, "instrument_id", required=True)
+        link = check_id(self.link_id, "link_id")
+        qty = _scalar(self.quantity, "quantity")
+        if qty == 0.0:
+            raise ValueError("quantity must be != 0 (signed contracts or shares, + = buy)")
+        price = _scalar(self.price, "price (per unit of underlying)", lower=0.0)
+        fees = _scalar(self.fees, "fees (currency)", lower=0.0)
+        _set(self, position_id=pid, instrument_id=iid, link_id=link, quantity=qty, price=price,
+             fees=fees, time=to_utc_instant(self.time, "time"))

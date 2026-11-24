@@ -52,7 +52,7 @@ VarianceSpec (catalog ME.C02; Merton 1973 Eq. 38; ERRATA ME-23)
     ``sigma_equivalent(tau)`` = sqrt(T_eff / tau) (the flat sigma with the same total variance; at
     tau = 0 the tau -> 0+ limit: sigma, the first piecewise sigma, sqrt(V^2(0)); NaN for "total").
 
-DividendSchedule (catalog ME.C19, data type only; the escrowed lattice is Phase 3)
+DividendSchedule (catalog ME.C19, data type only; escrowed-dividend lattice + exercise router: Phase 5)
     Cash dividends D_i with ex-times t_i (optionally paid at pay_times >= t_i):
       PV(tau)              = sum_{0 < t_i <= tau} D_i P(pay_i)    (an ex-date at expiry counts)
       escrowed spot        S~ = S - PV(tau)
@@ -91,8 +91,10 @@ Limitations
       nodes, which are checked as they are evaluated): a negative excursion narrower than the
       grid spacing (tau / 256) that quad's nodes also miss goes undetected; pass its location in
       ``points`` to have it sampled.
-    * ``DividendSchedule`` is a data type: no dividend forecasting, no proportional dividends, and
-      the escrowed-dividend lattice / router validation is Phase 3 (ME.C19).
+    * ``DividendSchedule`` is a data type: no dividend forecasting, no proportional dividends. The
+      escrowed-dividend lattice and the exercise router validated against it (ME.C19) are Phase 5
+      (IMPLEMENTATION_PLAN Phase 5 ``exercise`` router); Phase 3 attribution uses a continuous q,
+      and discrete ex-date attribution waits for a dividend source (Phase 3 contract §13).
 """
 from __future__ import annotations
 

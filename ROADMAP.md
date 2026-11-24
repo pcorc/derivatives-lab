@@ -21,7 +21,7 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - Merton jump-diffusion: closed-form series + path simulator.
 - Heston: characteristic-function pricer + full-truncation Euler MC (QE later).
 - Implied vol solver.
-- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0.)*
+- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6159 after plan Phase 3, v0.4.0.)*
 - **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only; *correction 2026-11-23: the original initialization used full-sample data (look-ahead); fixed in plan Phase 1 — burn-in initialization from the first `n_init` bars and a one-step-predicted `beta_pred` for signals*), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
 - **New standalone docs:** `docs/core-concepts.md` (P vs Q et al. extracted from under model docs), `docs/model-selection-guide.md` (per-model assumptions/ELI5/competitor guide).
 
@@ -30,10 +30,12 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - Merton and Heston calibration harnesses; parameter identifiability diagnostics.
 - Bates (Heston + jumps) capstone; Kou double-exponential jumps.
 
-## Phase 3 — Exposure engine (the fund-workflow layer)
-- Unified `Position → GreekVector` abstraction across shares and options.
-- Dollar delta/gamma/vega/theta aggregation; spot×vol scenario matrices (batch revaluation).
-- Persistence schema (raw Greeks per position/model/timestamp) + Flask API endpoints over the SQL store.
+## Phase 3 — Exposure engine (the fund-workflow layer) — core ✅ 2026-11-24 (plan P3, v0.4.0)
+- Unified `Position → GreekVector` abstraction across shares and options. ✅ as the columnar `dlab.exposure.Book`
+  over Option and Equity rows, priced by any engine (other instruments with plan P4 structures).
+- Dollar delta/gamma/vega/theta aggregation; spot×vol scenario matrices (batch revaluation). ✅ plus Greek P&L
+  attribution (`dlab.attribution`).
+- Persistence schema (raw Greeks per position/model/timestamp) + Flask API endpoints over the SQL store. (deferred)
 
 ## Phase 3.5 — Statistical arbitrage estimators (`src/dlab/statarb/`)
 *(Placement per `docs/statistical-arbitrage.md` §6: after the exposure engine's skeleton, before event/expiry analytics — the estimators consume the same Position/exposure abstractions.)*

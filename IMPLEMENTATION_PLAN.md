@@ -2,7 +2,7 @@
 
 > **Status:** APPROVED 2026-11-22 (owner decisions D1–D8 below). Living document: update the phase tracker,
 > and amend sections in place when a decision changes (record the change in CHANGELOG.md).
-> **Companion registers:** `specs/ERRATA.md` (265 verified corrections to the specs) ·
+> **Companion registers:** `specs/ERRATA.md` (275 verified corrections to the specs, as of Phase 3) ·
 > `specs/COMPONENT_CATALOG.md` (229 spec components with purpose / inputs / outputs / equations / dependencies /
 > acceptance) · `docs/TRACEABILITY.md` (spec → equation → function → test → output) · `AGENTS.md` (working rules).
 
@@ -11,8 +11,8 @@
 |---|---|---|
 | 0 | Governance & hygiene | **complete — approved** (2026-11-23, commit 4414b2d) |
 | 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | **complete — approved** (2026-11-23, commit f7891ae) |
-| 2 | Greeks & data substrate | **complete** (2026-11-23, branch `spec-integration/phase-2`, v0.3.0; 4494 passed / 7 skipped on numpy 2.5.5 and 1.26.4) |
-| 3 | Exposure & attribution engine | not started |
+| 2 | Greeks & data substrate | **complete** — committed 5c5f8a6 (2026-11-23, v0.3.0; 4494 passed / 7 skipped on numpy 2.5.5 and 1.26.4) |
+| 3 | Exposure & attribution engine | **complete** (2026-11-24, branch `spec-integration/phase-3`, v0.4.0; 6139 passed / 20 skipped on numpy 2.5.5, 6103 passed / 22 skipped on 1.26.4; deviations in §4 Phase 3) |
 | 4 | Defined-outcome structures engine | not started |
 | 5 | Model-free variance, Merton-73, BS-73 corporate | not started |
 | 6 | P-measure volatility | not started |
@@ -161,11 +161,13 @@ lower-confidence reader-flagged inconsistencies. Recurring theme: many stated te
 ```
 src/dlab/
   _util/ compat.py (trapezoid, require_extra) arrays.py (maybe_scalar) validate.py optim.py  [N P0-2]
-  core/ instruments.py [X P3] validation, array expiry, Position ids, Equity, Instrument protocol
+  core/ instruments.py [X P3] validation, array expiry, Equity, Instrument protocol (ids on BookRow/Book: §4 P3)
+        snapshot.py    [N P3] MarketSnapshot
         market.py      [X P1] validation, forward; result.py [X P2] higher-order fields, vega_kind, measure, model_id
         daycount.py    [N P2] ACT/365F, busdays (explicit holiday list), sessions, total_variance_match
         curves.py      [N P2] DiscountCurve (flat/pillars, log-DF), VarianceSpec (σ², optional bond-vol V²), DividendSchedule
   data/ schemas.py (OptionChainSnapshot, PriceSeries, RVSeries, BookRow), synthetic.py, io.py ([data])   [N P2]
+        schemas.py [X P3] TradeRow; BookRow position_id and Equity rows; io.py [X P3] book columns, attribution_to_frame
   models/ black_scholes.py [X P1/P2/P5] σ=0 fix, validation, black76_price, price_generalized(DF, T_eff)
           approximations.py [X P1] finite_difference.py [X P1] merton.py [X P1]
           heston.py [X P1/P7] adaptive φ_max + graded panels, Lewis oracle, σ→0 branch, HestonParams, paths with ∫v
@@ -173,8 +175,9 @@ src/dlab/
           perpetuals.py, barriers.py, exercise.py [N P5] (Merton-73)   bachelier.py [N P8]
   greeks/ bsm.py [N P2] numerical.py [N P2] units.py [N P2] surfaces.py, shadow.py [N P6]
   vol/ implied.py [X P1 vectorized; P8 normal IV]  surface.py, sabr.py [N P7]
-  exposure/ aggregation.py, scenarios.py, translate.py, quality.py               [N P3]
-  attribution/ taylor.py, revaluation.py, variance.py, report.py                 [N P3]
+  exposure/ book.py, pricing.py, aggregation.py, scenarios.py, translate.py, quality.py   [N P3]
+  attribution/ _schema.py, taylor.py, variance.py, infographic.py, states.py, revaluation.py,
+               result.py, events.py, report.py                                   [N P3]
                recalibration.py [N P7]; panel.py, identification.py, synthetic.py [N P8]
   structures/ definitions, marks, pricing, roll, mark, sensitivity, scenarios     [N P4]
   diagnostics/ __init__ (re-export), rational_bounds.py                           [X P1 fixes; P5 battery]
@@ -294,6 +297,18 @@ Every component follows the same loop: tests first → implement → run → fix
 - `exposure.*` and `attribution.taylor/revaluation/variance/report`.
 - Infographic fixture in `data/fixtures/`; `viz/attribution` and `notebooks/greek_pnl_attribution.py` (F3–F5, waterfall, Taylor heat map).
 - **Exit:** telescoping and efficiency, residual order, golden reproduction.
+- **Done (2026-11-24, v0.4.0).** Build contract archived as `docs/contracts/phase3_contract.md`; rows TR-P3-01 to
+  TR-P3-20; conventions in `docs/conventions.md` §8; open owner questions in the CHANGELOG v0.4.0 entry.
+- **Deviations recorded at close-out:**
+  - **Position ids (L6).** Ids live on `data.schemas.BookRow` and the columnar `dlab.exposure.book.Book`, not on
+    `core.Position`, which is unchanged. The `Instrument` protocol (`revalue(snapshot) → PricingResult`) is
+    defined and implemented by `Option` and the new `Equity`, but book-level exposure and attribution cover
+    Option and Equity rows only (`Book.from_rows` refuses any other instrument, naming its type). A generic
+    per-object path for other instruments comes with the P4 structures (owner question 11).
+  - **Module split.** `exposure` also has `book.py` and `pricing.py` (the single revaluation adapter);
+    `attribution` also has `_schema.py`, `states.py`, `infographic.py`, `result.py` and `events.py`; `core` gains
+    `snapshot.py` (`MarketSnapshot`).
+  - **Event buckets** (spec Phase 3 / GP.C20 events part) ship in P3 per §7; sticky-delta and recalibration stay P7.
 
 **Phase 4 — Defined-outcome structures engine.**
 - `structures.*` with D6/D7 semantics.

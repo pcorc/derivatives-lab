@@ -20,8 +20,11 @@ derivatives-lab/
 ├── specs/                           ← research specifications (immutable, decision D8) +
 │                                       ERRATA.md (verified corrections) + COMPONENT_CATALOG.md
 ├── docs/
-│   ├── conventions.md                   ← units, signs, measure labels, input/numerical policy
+│   ├── conventions.md                   ← units, signs, measure labels, input/numerical policy,
+│   │                                       exposure & attribution conventions (§8)
 │   ├── TRACEABILITY.md                  ← source → equation → function → test → output matrix
+│   ├── contracts/                       ← archived per-phase build contracts (Phases 2–3)
+│   ├── figures/greek_pnl/               ← F3/F4/F5 and Taylor-error heat map (from the notebook)
 │   ├── core-concepts.md                 ← STANDALONE cross-cutting foundations: P vs Q, risk-neutral
 │   │                                       valuation, martingales, Greeks conventions, model-free
 │   │                                       invariants, variance risk premium, model-risk meta-rules
@@ -43,32 +46,45 @@ derivatives-lab/
 │       └── 2014-gjr-volatility-is-rough.md
 ├── references/
 │   └── resources.md                 ← ledger of studied external resources + licenses
+├── notebooks/
+│   └── greek_pnl_attribution.py     ← Phase 3 demo (# %% script): infographic 58, A11, §9.6 table,
+│                                       four-leg attribution; writes docs/figures/greek_pnl/
+├── data/fixtures/                   ← verbatim spec fixtures (greek_pnl_infographic.json)
 ├── tools/trace_check.py             ← verifies TRACEABILITY.md against code, tests and ERRATA
-├── pyproject.toml                   ← dlab 0.3.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── pyproject.toml                   ← dlab 0.4.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]
 └── src/
-    └── dlab/                        ← THE LIBRARY (Phases 1-2, all 7 model families)
+    └── dlab/                        ← THE LIBRARY (Phases 1-3, all 7 model families)
         ├── _util/                       compat (trapezoid, lazy optional imports), arrays (R1 return
         │                                shapes), rng (R3 default seed), validate (input policy)
-        ├── core/                        instruments, market, GreekVector/PricingResult, daycount
-        │                                (ACT/365F, sessions), curves (DiscountCurve, VarianceSpec,
-        │                                DividendSchedule)
+        ├── core/                        instruments (Option, Equity, Instrument protocol), market,
+        │                                snapshot (MarketSnapshot), GreekVector/PricingResult, daycount
+        │                                (ACT/365F, sessions, UTC instants), curves (DiscountCurve,
+        │                                VarianceSpec, DividendSchedule)
         ├── models/                      black_scholes, binomial (CRR+LR), monte_carlo,
         │                                finite_difference, approximations (BAW+BjS-1993),
         │                                merton, heston
         ├── greeks/                      bsm (closed-form BSM Greeks to 3rd order), numerical
         │                                (model-agnostic FD Greeks), units (display layer)
-        ├── data/                        schemas (chain snapshot, series, BookRow), synthetic
+        ├── data/                        schemas (chain snapshot, series, BookRow, TradeRow), synthetic
         │                                (bs_chain, gbm_paths), io (lazy pandas)
+        ├── exposure/                    book (columnar Book), pricing (one adapter for every engine),
+        │                                aggregation (net/gross by level), scenarios (spot×vol grid +
+        │                                Taylor error), translate (Δ notional, Ω, β), quality (parity)
+        ├── attribution/                 taylor (Levels A/B/B+, avg), revaluation (full, step-wise,
+        │                                Shapley), variance (γ–θ, hedged ledger), infographic, events
+        │                                (trade/expiry/cash buckets), result, report (attribute)
+        ├── viz/                         attribution plots (F3/F4/F5, heat map); lazy matplotlib,
+        │                                never imported by `import dlab`
         ├── vol/implied.py               Brent implied vol, no-arb guarded
         ├── statarb/hedge_ratios.py      the hedge-ratio calculator (ladder + report)
         ├── diagnostics.py               Merton-1973 rational-bounds checker
         ├── measures.py                  P vs Q: Breeden-Litzenberger, fear ratio, MFIV, VRP, Heston Eq. 27
         ├── api.py                       dlab.price(option, market, model=..., greeks=False)
-        └── tests/                       4501 tests (4494 pass; 7 skipped: 1 until plan Phase 7, 6 need
+        └── tests/                       6159 tests (6139 pass; 20 skipped: 1 until plan Phase 7, 19 need
                                          pandas): legacy battery, infra/, pricing/, greeks/, core/,
-                                         data/, vol/, statarb/, diagnostics/, catalog/ (bug catalog
-                                         #1–#15), oracles/ — ~75 s
+                                         data/, exposure/, attribution/, viz/, vol/, statarb/,
+                                         diagnostics/, catalog/ (bug catalog #1–#15), oracles/ — ~2.5 min
 ```
 
 ## Using the library
@@ -103,7 +119,7 @@ report = dlab.statarb.hedge_ratio_report(y_prices, x_prices, window=60)
 ## What's coming (see IMPLEMENTATION_PLAN.md for execution order; ROADMAP.md for the long-range map)
 
 Execution now follows the spec-integration plan, desk tooling first: P1 foundation fixes (done) → P2 higher-order
-Greeks & data substrate (done) → P3 exposure & P&L attribution → P4 defined-outcome (buffer/cap) engine → P5 variance swaps,
+Greeks & data substrate (done) → P3 exposure & P&L attribution (done) → P4 defined-outcome (buffer/cap) engine → P5 variance swaps,
 Merton-1973 closed forms, BS-1973 corporate → P6 GARCH/rough-vol forecasting → P7 calibration & box rates →
 P8 paper replications. The original roadmap items below map onto those phases (see ROADMAP.md).
 

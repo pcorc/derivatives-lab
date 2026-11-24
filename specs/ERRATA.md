@@ -13,17 +13,20 @@
 | Spec | Incorrect | Caveat | Confirmed concern | Unverifiable | Additional errors | Verified correct |
 |---|---|---|---|---|---|---|
 | DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 11 | 2 |
-| GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 11 | 4 |
+| GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 15 | 4 |
 | GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 8 | 2 |
 | BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 11 | 4 |
-| ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 12 | 3 |
-| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 12 | 2 |
+| ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 13 | 3 |
+| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 17 | 2 |
 | HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 14 | 0 |
 | VS Variance Swaps | 1 | 10 | 0 | 0 | 12 | 3 |
 | RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 10 | 3 |
 | BA Bachelier 1900 | 3 | 8 | 3 | 0 | 11 | 2 |
 | MK Markowitz 1952 | 2 | 9 | 0 | 0 | 13 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **125** | **29** |
+| **Total** | **34** | **89** | **12** | **5** | **135** | **29** |
+
+Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26) and "Phase 3 additions" (GP-24 to GP-27) sections
+below: 275 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2001,3 +2004,43 @@ is the reviewer's. Numbers about "HEAD" refer to the pre-Phase-1 code (commit `4
 | "the no-look-ahead Kalman init at hedge_ratios.py:165" | `specs/COMPONENT_CATALOG.md` RV.C06 "Existing code" line (not the RV spec); also the `CHANGELOG.md` 2026-07-14 entry | false at HEAD: β₀ and R came from a difference regression over the full sample | replacing only the data after t0=77 moved alpha[0] from 8.7429 to 172.43, moved β by up to 1.639 over t ≤ 77 and moved R from 0.5497 to 800066.58; fixed in Phase 1 (burn-in initialization) |
 | the deep-leg blotter IV must be None because "implied_vol returns 0.0 at the lower bound" | `specs/COMPONENT_CATALOG.md` ~line 127 (DO structures) | stale after Phase 1: only a price exactly at the bound returns 0 (code `at_lower_bound`); a deep leg gets a `low_vega` σ | `dlab.vol.implied_vol(..., return_info=True)`; structures should report IV=None when the code is `low_vega` or `at_lower_bound` (plan Phase 4) |
 | `feller_Q` is the Feller quantity | `specs/COMPONENT_CATALOG.md` lines ~2099 and ~2377 | the key held only 2κ*θ*; renamed `two_kappa_theta_Q`, with `feller_Q_margin` = 2κ*θ* − ξ² when `xi` is given | `dlab.measures.heston_p_to_q` (Phase 1) |
+
+## Phase 3 additions (2026-11-23)
+
+Found while designing plan Phase 3 (exposure & attribution engine). Each item was first measured by the
+Phase 3 interface contract's critics with their own scipy-only oracle; at wave 0 the lead **re-measured every
+number below** with the independent Phase 3 test oracle `src/dlab/tests/_p3_oracle.py` (generalized-BSM closed
+form on scipy `ndtr`, validated against central finite differences of its own price in
+`tests/infra/test_p3_oracle.py`; it never imports `dlab.greeks` or `dlab.models`), and `dlab.greeks.bsm` agrees to
+every quoted digit. Notation: call unless stated, S = 100; ΔS in currency, Δσ absolute (0.01 = 1 vol point), Δt
+in years (τ1 = τ0 − Δt); residual = full revaluation − Taylor; a slope is the least-squares fit of log\|residual\|
+on log h (`dlab.tests._helpers.loglog_slope`). Level A = ΔΔS + ½ΓΔS² + νΔσ + ΘΔt; Level B = A + ρΔr + εΔq +
+Vanna·ΔSΔσ + ½Volga·Δσ² + Charm·ΔSΔt (§3.6, with charm).
+
+### New entries
+
+**GP-24** · ADDITIONAL (L) · §9.3 #6, §8 Phase 2 acceptance (refines GP-09)
+- *Issue:* GP-09's alternative criterion "slope 3 ± 0.15 of log\|res\| on log\|ΔS\| over ΔS = 2% → 0.25% of S" fails at a regular point. The fourth-order term is sign-asymmetric and still visible at the 2% end, so a down move fits below 2.85 on that window.
+- *Evidence:* Level A pure-spot residual V(S+ΔS) − V(S) − ΔΔS − ½ΓΔS² (Δσ = Δt = Δr = Δq = 0), call, S = 100, τ = .25, at (σ .2, K 100, r = q = 0), (σ .2, K 105, r .05, q 0) and (σ .540370243444252, K 100, r = q = 0), up and down moves fitted separately (6 slopes). Over ΔS ∈ {1, .5, .25, .125}% of S the slopes are up/down 3.060/2.926, 2.949/3.044 and 3.007/2.993 (range 2.926–3.060). Over GP-09's {2, 1, .5, .25}% they are 3.110/**2.831**, 2.890/3.083 and 3.013/2.985: the σ = .2, K = S = 100, r = q = 0 down move fails. The 2%→1% halving ratios are 9.051/6.407, 6.950/8.800 and 8.123/7.858 (range 6.407–9.051), all within ±25% of 8.
+- *Correction:* fit the slope over ΔS = 1% → 0.125% of S and assert 3 ± 0.15, or assert the 2%→1% ratio in [6, 10] (±25% of 8, GP-09). Keep GP-09's advice to avoid points where Speed ≈ 0.
+
+**GP-25** · ADDITIONAL (L) · §3.6 Greek evaluation point 'avg', delta-convexity label (refines GP-04)
+- *Issue:* GP-04 relabels the avg-mode quantity ½(Δ1−Δ0)ΔS as "gamma + ½vanna + ½charm". That label is complete only when r and q do not move. In general ½(Δ1−Δ0)ΔS = ½ΓΔS² + ½VannaΔSΔσ + ½CharmΔSΔt + ½(∂Δ/∂r)ΔSΔr + ½(∂Δ/∂q)ΔSΔq + O(‖Δx‖³), with (call) ∂Δ/∂r = e^{−qτ}φ(d1)√τ/σ and ∂Δ/∂q = −τΔ − e^{−qτ}φ(d1)√τ/σ.
+- *Evidence:* call, S = K = 100, τ = .25, r = .05, q = .02, σ = .2; move h·(ΔS 2, Δσ .02, Δt 5/365, Δr .01, Δq 0), h ∈ {1, .5, .25, .125}. ½(Δ1−Δ0)ΔS minus the GP-04 label is 1.628e−3, 1.408e−3, 4.822e−4, 1.371e−4: window slope 1.22, which is pre-asymptotic (1.95 on h = .125 → .015625, i.e. second order); with Δq = .0005h the window slope is 1.10. Minus the full label above the miss is third order (slope 2.98 on both paths). On the §6 avg-mode path h·(2, .02, 5/365, .001, .0005) the rate/dividend part is too small to see on the window: the GP-04-label miss there has slope 3.25 (full label 2.98), so tests on such paths cannot detect the label gap.
+- *Correction:* report ½(Δ1−Δ0)ΔS as an informational quantity with the full label "gamma + ½vanna + ½charm + ½(∂Δ/∂r)ΔSΔr + ½(∂Δ/∂q)ΔSΔq". The GP-04 label is exact to second order only when Δr = Δq = 0. Where Δr and Δq are small, assert the label text rather than a numeric gap.
+
+**GP-26** · ADDITIONAL (M) · §8 Phase 1 acceptance "Level B residual smaller than Level A in documented cases" (refines the GP reader flag on §9.6)
+- *Issue:* The criterion holds on joint (S, σ) moves with Δt = 0 at small moves. It fails for realistic one-day moves: once Δt > 0, Level B is only second order (GP-16: it omits veta·ΔσΔt and ½Θ_tt·Δt²), and it loses to Level A on many rays. §9.6 rows 2 and 3 are counterexamples.
+- *Evidence:* call, S = 100, 16 rays h·(±2% of S, ±1 vol point) with Δr = Δq = 0 at (σ, K, τ, r, q) = (.2, 100, .25, 0, 0), (.2, 105, .25, .05, .02), (.3, 95, .5, .05, .02) and (.540370243444252, 100, .138793726912051, 0, 0). With Δt = 0, \|res_B\| < \|res_A\| on 13, 14, 15 and 16 of 16 rays at h = 1, .5, .25 and .125. With Δt = 1/365 (fixed) on the same rays: 12, 12, 10 and 9 of 16. §9.6 (S = K = 100, r = q = 0, σ = √.292 = 0.540370243444252, τ = .075/σ = 0.138793726912051, N = 100, Δt = 1/365), rows (+1, +.01) and (+5, +.01): full 61.7295027542 and 300.6585878377, Level A 61.8955529726 and 301.5910963124, Level B 61.9286708191 and 301.7622308585, i.e. Level B residuals −0.199 and −1.104 against Level A −0.166 and −0.933.
+- *Correction:* assert the criterion only on the Δt = 0 rays at h = .125 (16 of 16), and report both residuals everywhere. Do not assert it at larger h or with Δt > 0, where it fails by design.
+
+**GP-27** · ADDITIONAL (L) · §5.2 `MarketSnapshot` field `measure = "Q"`; §7.1 #8 "Greeks and implied vols are Q-measure quantities" (deviation record)
+- *Issue:* A snapshot holds observed quantities. Spot and option marks are traded prices, and an implied vol has no measure of its own: it is the quoting convention of the price it inverts. A vol backed out of a traded mark is a traded quote; a vol backed out of a model price carries that model's label. Labelling the whole snapshot "Q" mislabels the marks, and §7.1 #8 holds only for model-implied vols.
+- *Evidence:* the `dlab.vol.implied` module docstring ("Measure", Phase 1) states that the result carries no label and inherits the input price's measure (`traded` for a market quote, `Q-model:<id>` for a model price). The vocabulary of docs/conventions.md §4 has `"traded"` for observed quotes, and `OptionChainSnapshot.MEASURE = "traded"` (Phase 2) already labels chain quotes that way.
+- *Correction (Phase 3):* `MarketSnapshot` has no `measure` field. `MarketSnapshot.MARK_MEASURE = "traded"` labels spot and marks, and IVs inherit the label of the price they invert. Model values, Greeks, Taylor and revaluation components carry the pricer's Q label (`"Q"`, `"Q-model:<id>"`); equity rows, marks and cash lines are `"traded"`; beta outputs carry the BookRow P label. Nothing in a snapshot is labelled "Q", and P and Q are never summed.
+
+### Clarifications to existing entries (no new id)
+
+- **GP-08:** at the unrounded parameters Level A row 1 is 47.1080494399, i.e. 47.10805 at 5 dp and **47.1080** at 4 dp (GP-08's evidence prints 47.1081). The rest of GP-08 stands as recomputed: full 47.0335339505, 61.7295027542, 300.6585878377, −445.0997366269, −384.0103139020; Level A 47.1080494399, 61.8955529726, 301.5910963124, −449.3921558840, −375.4546382202; A + vanna + volga 47.1080494399, 61.9681041618, 301.9593975723, −449.3921558840, −379.1861723148; true Level B (with charm) 47.0686160971, 61.9286708191, 301.7622308585, −448.9978224565, −378.7918388872.
+- **MS-11:** the vendor '1% gamma' ΓS²/100 is **200×** (not 50×) the convexity P&L ½Γ(0.01S)², as BS-08 and DO-22 state: (S²/100)/(½·(0.01S)²) = 0.01/0.00005 = 200 for every S (checked numerically at S = 50, 100 and 4000).
+- **GP-19:** the floating-point scale of the telescoping / efficiency error is the largest subset (or step-wise chain) value max_A \|V(A)\|·\|N\|, as GP-19's *Issue* says, and it can exceed max(\|V0\|, \|V1\|) by many orders of magnitude, so the *Correction*'s 1e-12·max(\|V0\|, \|V1\|) is not attainable in general. Evidence (Phase 3 review R2-F3, re-measured with `_p3_oracle` and `dlab.attribution.revaluation.shapley_attribution`): deep-OTM short-dated put, K = 41.3, (τ, S, σ, r, q) = (.037, 100, .2864, −.005, .03) at t0 and (.037 − 3/365, 97, .3037, .002, .028) at t1 (`tau_source="roll"`), N = 1: V0 = 8.848e−59, V1 = 1.373e−62, while the subset {S, σ at t1; τ, r, q at t0} is worth 3.843e−49; the Shapley efficiency error is 4.710e−66, i.e. 5.3e−8 of max(\|V0\|, \|V1\|) but 1.2e−17 of max_A \|V(A)\|. Correction: assert \|Σ components − N(V1 − V0)\| ≤ 1e-12·max_A \|V(A)\|·\|N\| (all 2^k subset values for Shapley, the chain values for step-wise); 1e-12·max(\|V0\|, \|V1\|) remains a valid test bound only for positions whose subset values are of the order of their endpoint values.

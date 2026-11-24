@@ -2,7 +2,7 @@
 
 # Phase 2 interface contract — Greeks & data substrate (binding for every Phase 2 builder)
 
-Repo: `c:\Users\PatrickCorcoran\derivatives-lab` (package `dlab`, branch `spec-integration/phase-2`, base commit
+Repo: `<repo>` (package `dlab`, branch `spec-integration/phase-2`, base commit
 f7891ae = Phase 1, v0.2.0). Read AGENTS.md first; this file adds the Phase 2 specifics. Plan of record:
 IMPLEMENTATION_PLAN.md §2.2–2.4, §3 (component cards), §4 Phase 2, §5; conventions: docs/conventions.md;
 requirements: specs/COMPONENT_CATALOG.md cards named below; corrections: specs/ERRATA.md ids named below (read
@@ -177,7 +177,7 @@ under-resolves; re-check the -1.2e-4 European put and the single-strike NaN band
   README.md (the lead does docs at close-out).
 - Other builders edit other files concurrently: run your own tests and the legacy files of your modules while
   working; run the full suite at the end and REPORT (do not fix) failures in files you do not own.
-- Commands (Git Bash): `cd /c/Users/PatrickCorcoran/derivatives-lab && .venv/Scripts/python -m pytest -q
+- Commands (Git Bash): `cd <repo> && .venv/Scripts/python -m pytest -q
   <paths>`; numpy-1.26 floor: `PYTHONPATH=src
   <numpy-1.26 venv>/Scripts/python
   -m pytest -q -p no:cacheprovider <paths>`. Write helper scripts with the Write tool into the scratchpad
