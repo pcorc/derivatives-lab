@@ -90,22 +90,37 @@ Numerical treatment (plan Phase 1)
   intrinsic ``K - S``, and raised at S = 0).
 * Math-library errors inside a strike's solve give NaN with ``status = "numerical_failure"``.
 
+Inputs, shapes and labels (Phase 2): S, T, r, sigma, q must each hold one value (Python / numpy
+scalar or a size-1 array); K may be any array (one root-find per strike). Return shapes follow
+owner decision R1 (``dlab._util.arrays.finalize``): price and Greeks are Python floats when every
+numeric input is 0-d, else arrays of the broadcast shape of all six inputs (a one-element K or S
+stays shape (1,); Phase 1 collapsed a one-element K to a float). ``exercise_boundary``,
+``boundary_solver`` and ``status`` follow the same rule (Python float / str for all-scalar
+inputs, else arrays of the result shape). ValueError for None / non-numeric input and for +/-inf
+in any of S, K, T, r, sigma, q, naming the argument (D-inf; Phase 1 returned NaN with
+``status = "nonfinite_input"``, which NaN inputs still do). ``measure = "Q"``,
+``model_id = "baw"`` / ``"bjs"`` (``diagnostics["model"]`` = "approx_<method>" and
+``diagnostics["measure"]`` = "Q" are kept).
+
 Units and conventions: prices in currency units of S and K. Measure label ``"Q"``. Greeks
 (opt-in) are raw calculus: delta, gamma; vega per 1.00 of sigma; theta = dV/dt per calendar year
 = -dV/dT; rho per 1.00 of r with q held fixed. By regime, per call (all strikes share it):
 
-* any NaN/inf among S, T, r, sigma, q: NaN Greeks (``status = "nonfinite_input"``); a NaN price
-  (NaN/inf strike, band regime, failed solve) gives NaN Greeks in that strike's cell only.
+* any NaN among S, T, r, sigma, q: NaN Greeks (``status = "nonfinite_input"``); a NaN price
+  (NaN strike, band regime, failed solve) gives NaN Greeks in that strike's cell only.
 * ``T = 0``: the payoff limits used by the other pricers. With w = +1 call / -1 put and
   ``I = 1[w(S - K) > 0]`` (1/2 at S = K): delta = w I, gamma = vega = rho = 0, theta = the
   AMERICAN T -> 0+ limit ``min(w (q S - r K), 0) 1[w(S - K) > 0]`` off the strike (the
   European ``w (qS - rK)`` unless exercising now is optimal near expiry, where it is 0; e.g.
   call S=110, K=100, r=1%, q=5%: 0, not +4.5). At S = K theta diverges for sigma > 0 and is NaN,
-  gamma (a Dirac mass) is reported as 0, with a ``diagnostics["warnings"]`` entry; at sigma = 0
-  it is ``min(w K (q - r), 0)``, and where waiting is strictly better (w(r - q) > 0) delta at
-  S = K is the T -> 0+ limit w, not 1/2 (continuous with the sigma = 0 branch below; the same
-  rule as black_scholes). (First round: stencil artefacts, gamma 1/h = 100 and theta
-  -799 at S = K; review r7[6].)
+  and gamma (a Dirac mass) is NaN (owner decision R2; Phase 1 reported 0), with a
+  ``diagnostics["warnings"]`` entry; at sigma = 0 theta is ``min(w K (q - r), 0)``, and where
+  waiting is strictly better (w(r - q) > 0) the cell is smooth: delta at S = K is the
+  T -> 0+ limit w, not 1/2, and gamma is 0 (continuous with the sigma = 0 branch below; the same
+  rule as black_scholes); otherwise (w(r - q) <= 0) S = K is an exercise kink: delta 1/2 w,
+  gamma NaN. vega and rho stay 0 there (finite one-sided limits). The binomial and FDM engines
+  give the same cells. (First round: stencil artefacts, gamma 1/h = 100 and theta -799 at
+  S = K; review r7[6].)
 * ``S = 0`` or ``sigma sqrt(T) <= 1e-10``: Greeks of the deterministic value by the envelope
   theorem over the candidate exercise dates {0, T, t_c} (t_c the stationary point of
   ``S e^{-qt} - K e^{-rt}``): with t* the optimal date, delta = w e^{-q t*}, theta = -g'(T) if
@@ -114,7 +129,9 @@ Units and conventions: prices in currency units of S and K. Measure label ``"Q"`
   O(sigma^2) — except at a forward-ATM kink (g(T) = 0 = V), where it is
   ``S e^{-qT} sqrt(T) phi(0)``. At a kink (a tie between exercise dates or with not exercising)
   delta, theta and rho average the one-sided derivatives (half convention; right derivative in
-  S at S = 0) and a warning is attached. These match the binomial engine's sigma = 0 American
+  S at S = 0) and a warning is attached; where the one-sided deltas differ (by more than 1e-12)
+  and S > 0, gamma is a Dirac mass and is NaN (owner decision R2; Phase 1 reported 0), e.g. put
+  S = K = 100, T = 0.5, r = 3%, q = 1%. These match the binomial engine's sigma = 0 American
   Greeks away from kinks. (First round: vega straddled the deterministic threshold, e.g. 6.3e4
   on S=100, K=90, T=30, r=10%, q=5%, where BAW's own sigma -> 0+ limit is 34.12 vs the
   deterministic 27.78; spot-kink put gamma 100 = 1/h, vega 0.092 = V(h)/h.)
@@ -149,7 +166,8 @@ Sources: Barone-Adesi & Whaley (1987) J. Finance 42(2) 301-320; Bjerksund & Sten
 Scand. J. Management 9 S87-S99; Haug (2007) "The Complete Guide to Option Pricing Formulas" 2nd
 ed. §3.1 (seed, phi(d1) Newton slope, BjS trigger); Merton (1973) Th. 2; McDonald & Schroder
 (1998) put-call symmetry; specs/COMPONENT_CATALOG §3.5; ERRATA MS-07, MS-29 (seed / raise path),
-MS-14, ME-08, ME-26 (exact-European gates), MS-16, MS-27 (theta step).
+MS-14, ME-08, ME-26 (exact-European gates), MS-16, MS-27 (theta step); IMPLEMENTATION_PLAN §4
+Phase 2 (R1, R2, D-inf, D-measure per the Phase 2 interface contract §0, §1, §9).
 
 Limitations:
 
@@ -190,7 +208,8 @@ Limitations:
   presentation; the 1993 paper's printed form (reported as ``B0/(B_inf - B0)``) has not been
   checked line by line — the two coincide when B0 = K, i.e. they differ only for calls with
   r > q > 0 (S=110, K=100, T=3, r=8%, q=4%, sigma=20%: 23.83799 vs 23.82060, CRR 23.84088).
-* Scalar S, T, r, sigma, q; vector K (one root-find per strike).
+* Scalar S, T, r, sigma, q (size-1 arrays accepted, R1 shapes); vector K (one root-find per
+  strike).
 """
 from __future__ import annotations
 
@@ -200,6 +219,7 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.special import log_ndtr, ndtr
 
+from .._util.arrays import all_scalar, as_float_array, finalize
 from .._util.validate import check_lognormal_inputs, check_right
 from ..core.result import GreekVector, PricingResult
 
@@ -560,7 +580,7 @@ _CORES = {
 # ---------------------------------------------------------------------------
 
 def _as_scalar(x, name):
-    a = np.asarray(x, dtype=float)
+    a = as_float_array(x, name)
     if a.size != 1:
         raise ValueError(f"{name} must be a scalar (only K may be an array)")
     return float(a.reshape(()))
@@ -607,20 +627,24 @@ def price(
     """American option approximation; ``method`` is ``'baw'`` or ``'bjs'``.
 
     Scalar S, T, r, sigma, q; scalar or array K. Raises ValueError for an unknown ``right`` /
-    ``method`` and for S < 0, K <= 0, T < 0, sigma < 0. NaN (or inf) inputs give NaN prices and,
-    with ``greeks=True``, NaN Greeks (``status = "nonfinite_input"``), without raising or
-    warning. Greeks (opt-in): payoff limits at T = 0, envelope-theorem Greeks on the
-    deterministic path (S = 0, sigma sqrt(T) <= 1e-10), the BSM closed form in exactly-European
+    ``method``, for S < 0, K <= 0, T < 0, sigma < 0, for None / non-numeric input and for +/-inf
+    in any numeric input (naming the argument). NaN inputs give NaN prices and, with
+    ``greeks=True``, NaN Greeks (``status = "nonfinite_input"``), without raising or warning.
+    Return shapes follow owner decision R1 (floats for all-0-d inputs, else arrays of the
+    broadcast shape); ``measure = "Q"``, ``model_id = method``. Greeks (opt-in): payoff limits
+    at T = 0, envelope-theorem Greeks on the deterministic path (S = 0, sigma sqrt(T) <= 1e-10), the BSM closed form in exactly-European
     cells, finite differences otherwise (one-sided where a leg leaves the regime); see the module
     docstring for steps, units and conventions.
     """
     check_right(right)
     if method not in ("baw", "bjs"):
         raise ValueError(f"method must be 'baw' or 'bjs', got {method!r}")
-    K = np.atleast_1d(np.asarray(K, dtype=float))
+    scalar = all_scalar(S, K, T, r, sigma, q)
+    shape = np.broadcast_shapes(*(np.shape(x) for x in (S, K, T, r, sigma, q)))
+    K = np.atleast_1d(as_float_array(K, "K"))
     S, T, r, sigma, q = (_as_scalar(x, n) for x, n in
                          ((S, "S"), (T, "T"), (r, "r"), (sigma, "sigma"), (q, "q")))
-    check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma)
+    check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma, r=r, q=q)
 
     px, bnd, solver, status = _price_flat(S, K.ravel(), T, r, sigma, q, right, method)
     px = px.reshape(K.shape)
@@ -644,14 +668,24 @@ def price(
     diag = {
         "model": f"approx_{method}",
         "measure": "Q",
-        "exercise_boundary": bnd.reshape(K.shape),
-        "boundary_solver": solver.reshape(K.shape),
-        "status": status.reshape(K.shape),
+        "exercise_boundary": _cells(bnd.reshape(K.shape), shape),
+        "boundary_solver": _cells(solver.reshape(K.shape).astype(str), shape),
+        "status": _cells(status.reshape(K.shape).astype(str), shape),
         "notes": notes,
     }
     if g_warns:
         diag["warnings"] = g_warns
-    return _maybe_scalar(PricingResult(px, gv, diagnostics=diag), K)
+    res = PricingResult(px, gv, diagnostics=diag, measure="Q", model_id=method)
+    return finalize(res, scalar, shape=shape,
+                    diagnostics_keys=("exercise_boundary", "boundary_solver", "status"))
+
+
+def _cells(a: np.ndarray, shape: tuple) -> np.ndarray:
+    """A per-strike diagnostics array broadcast (as an independent copy) to the result shape
+    (array mode); left as is for all-scalar inputs (``finalize`` turns it into a scalar)."""
+    if shape == () or a.shape == shape:
+        return a
+    return np.array(np.broadcast_to(a, shape))
 
 
 # ---------------------------------------------------------------------------
@@ -661,6 +695,7 @@ def price(
 _GREEK_NAMES = ("delta", "gamma", "vega", "theta", "rho")
 _PHI0 = 1.0 / _SQRT2PI
 _TIE_REL = 8.0 * float(np.finfo(float).eps)   # relative tie tolerance between exercise dates
+_KINK_SLOPE = 1e-12   # delta jump below which a tie is not reported as a Dirac gamma
 
 
 def _payoff_greeks(S, K, r, q, sigma, call):
@@ -677,10 +712,10 @@ def _payoff_greeks(S, K, r, q, sigma, call):
     # now (w (r - q) > 0), where the T -> 0+ limit of the deterministic delta w e^{-qT} is w.
     at_ind = 1.0 if (sigma == 0.0 and w * (r - q) > 0.0) else 0.5
     zero = np.zeros_like(K)
-    g = dict(delta=w * np.where(at, at_ind, itm) + 0.0, gamma=zero, vega=zero.copy(),
-             theta=theta + 0.0, rho=zero.copy())
-    # warn only where S = K is a genuine kink
-    return g, at & (at_ind == 0.5)
+    kink = at & (at_ind == 0.5)                  # S = K is a genuine kink: Dirac gamma (R2)
+    g = dict(delta=w * np.where(at, at_ind, itm) + 0.0, gamma=np.where(kink, np.nan, zero),
+             vega=zero.copy(), theta=theta + 0.0, rho=zero.copy())
+    return g, kink
 
 
 def _det_greeks_one(S, K, T, r, q, call):
@@ -719,6 +754,8 @@ def _det_greeks_one(S, K, T, r, q, call):
         theta = 0.0
     vega = S * eq[1] * math.sqrt(T) * _PHI0 if (zero_act and 1 in act) else 0.0
     gamma = w * q * eq[2] / (S * (r - q)) if (n_act == 1 and act == [2]) else 0.0
+    if S > 0.0 and max(d_s) - min(d_s) > _KINK_SLOPE:
+        gamma = math.nan                             # delta jumps at a kink in S: Dirac (R2)
     return delta + 0.0, gamma + 0.0, vega, theta + 0.0, rho + 0.0, n_act > 1
 
 
@@ -801,7 +838,7 @@ def _greeks(S, K, T, r, sigma, q, right, method, px):
             out[name][ok] = g[name]
         if np.any(at):
             warns.append("T=0 at S=K: delta uses the half convention, gamma (a Dirac mass) is "
-                         "reported as 0, theta diverges and is NaN (finite T->0+ limit "
+                         "NaN, theta diverges and is NaN (finite T->0+ limit "
                          "min(w K (q - r), 0) when sigma = 0)")
         return done()
 
@@ -820,7 +857,8 @@ def _greeks(S, K, T, r, sigma, q, right, method, px):
         if kink:
             warns.append("deterministic limit (sigma*sqrt(T) <= 1e-10 or S = 0) at a kink (a tie "
                          "between exercise dates or with not exercising): delta/theta/rho use the "
-                         "half convention, gamma (a Dirac mass) is reported as 0")
+                         "half convention; gamma is NaN where the one-sided deltas differ (a "
+                         "Dirac mass in S), else the one-sided value")
         return done()
 
     if (_call_gate(r, q) if call else _call_gate(q, r)):
@@ -853,18 +891,3 @@ def _greeks(S, K, T, r, sigma, q, right, method, px):
     if any(np.any(~np.isfinite(out[n][ok])) for n in _GREEK_NAMES):
         notes.append("greeks: NaN where no valid stencil exists around a finite price")
     return done()
-
-
-def _maybe_scalar(res: PricingResult, K: np.ndarray) -> PricingResult:
-    if K.size == 1:
-        res.price = float(np.asarray(res.price).ravel()[0])
-        d = res.diagnostics
-        d["exercise_boundary"] = float(np.asarray(d["exercise_boundary"]).ravel()[0])
-        for key in ("boundary_solver", "status"):
-            d[key] = str(np.asarray(d[key]).ravel()[0])
-        if res.greeks is not None:
-            for f in ("delta", "gamma", "vega", "theta", "rho"):
-                v = getattr(res.greeks, f)
-                if v is not None:
-                    setattr(res.greeks, f, float(np.asarray(v).ravel()[0]))
-    return res

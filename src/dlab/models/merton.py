@@ -39,6 +39,27 @@ Numerics (plan Phase 1; ERRATA MS-03, MS-26):
 - Dual parameterization: the API takes the log-jump mean mu_j; ``m_from_mu_j`` /
   ``mu_j_from_m`` convert; diagnostics echo both.
 
+Phase 2 contract (owner decisions R1-R3, lead defaults D-inf / D-measure):
+- R1 return shapes (``dlab._util.arrays.finalize``): a 0-d strike (every other input must be
+  0-d) gives Python floats for price, stderr and every Greek; an array strike of any shape
+  (including (1,) and 2-D) gives float64 arrays of the strike's shape (Phase 1 collapsed a
+  one-element strike to floats and could not take a 2-D strike).
+- D-measure: ``measure = "Q-model:merton"`` on every result; ``model_id = "merton"`` (series,
+  also on the lam = 0 / T = 0 branches delegated to ``black_scholes.price``, whose delegated
+  diagnostics keep ``model = "merton_jump"``) or ``"merton_mc"``.
+- R2: T <= 1e-12 delegates to black_scholes, so gamma at S = K is NaN with its warning. In the
+  series, a zero-variance leg (sigma = 0 with k = 0, or sigma = delta = 0) sitting exactly at its
+  forward kink ln(F_k / K) = 0 puts a Dirac mass into gamma: that strike's gamma is NaN and
+  ``diagnostics["warnings"]`` says so (Phase 1: the leg silently contributed 0). Vega there is
+  the one-sided sigma -> 0+ limit, which adds P'_k S e^{-qT} sqrt(T) phi(0) for that leg (Phase 1
+  dropped it; the change is continuous with sigma = 1e-9, tested). Delta, theta and rho keep the
+  half value at the kink.
+- R3: ``price_mc`` seeds via ``dlab._util.rng.make_rng`` with default ``DEFAULT_SEED`` (= 0);
+  ``seed=None`` draws entropy recorded in ``diagnostics["seed"]`` (``seed_drawn`` True).
+- D-inf: +/-inf in S, K, T, r, sigma, q, lam, mu_j or delta raises ValueError naming the argument
+  ("lam must be finite or NaN ..."); ``n_paths`` must be an integer >= 2 (inf, NaN, 2.5, strings
+  raise; Phase 1 raised OverflowError for inf and silently truncated 2.5 to 2).
+
 Inputs: ValueError for S < 0, K <= 0, T < 0, sigma < 0, lam < 0, delta < 0, non-finite
 lam / mu_j / delta, unknown ``right``, and for an array S, T, r, sigma, q, lam, mu_j or delta
 (vectorized over K only; a 1-element array is rejected too). lam = 0 returns
@@ -64,7 +85,7 @@ log weights), MS-26 (the window must cover both the lam'T spot leg and the lam T
 both edges; the m < 1 case), MS-04 (14.5006 anchor), MS-17 (delta -> 0 is a Poisson mixture),
 MS-23 and MS-27 (theta step near expiry: never cross T = 0, h_T <= 0.01 T); conventions §5
 (input policy); IMPLEMENTATION_PLAN Phase 1 (Merton log-weights, lam'T cap, lam < 0 error,
-clipped bumps).
+clipped bumps), Phase 2; Phase 2 interface contract §0 (R1, R2, R3), §1 (D-inf, D-measure), §9.
 
 Limitations: vectorized over K only (S, T, r, sigma, q and the jump parameters are scalars);
 European exercise only; theta/rho carry O(h^2) bump error (about 1.2e-5 relative for ATM theta
@@ -82,10 +103,20 @@ import numpy as np
 from scipy.special import gammaln
 from scipy.stats import norm
 
-from .._util.validate import central_bump, check_lognormal_inputs, check_right
+from .._util.rng import DEFAULT_SEED, make_rng
+from .._util.validate import (
+    central_bump,
+    check_finite_or_nan,
+    check_lognormal_inputs,
+    check_right,
+)
 from ..core.result import GreekVector, PricingResult
 from . import black_scholes as bs
+from .monte_carlo import _check_count, _r1, _scalars, _strikes
 
+_MEASURE = "Q-model:merton"
+_GREEK_NAMES = ("delta", "gamma", "vega", "theta", "rho")
+_PHI0 = 1.0 / np.sqrt(2.0 * np.pi)
 _MASS_TOL = 1e-12
 _MAX_TERMS = 100_000
 _T_EPS = 1e-12
@@ -150,34 +181,19 @@ def _window_bounds(mu: float) -> tuple[int, int]:
     return max(0, int(np.floor(mu - 10.0 * sd)) - 20), int(np.ceil(mu + 10.0 * sd)) + 20
 
 
-def _nan_result(K: np.ndarray, greeks: bool, diag: dict) -> PricingResult:
+def _nan_result(K: np.ndarray, greeks: bool, diag: dict, model_id: str = "merton") -> PricingResult:
     nan = np.full(K.shape, np.nan)
     gv = None
     if greeks:
         gv = GreekVector(delta=nan.copy(), gamma=nan.copy(), vega=nan.copy(),
                          theta=nan.copy(), rho=nan.copy())
-    return PricingResult(nan, gv, diagnostics=diag)
+    return PricingResult(nan, gv, diagnostics=diag, measure=_MEASURE, model_id=model_id)
 
 
-def _scalars(model: str, **kw) -> tuple[float, ...]:
-    """Float-convert the non-strike inputs, which must be scalars (0-d): Merton vectorizes over
-    K only. A 1-element array is rejected too (numpy 2 raises TypeError on float() of it,
-    numpy 1.26 only warns), so the error is the same ValueError on every numpy."""
-    out = []
-    for name, v in kw.items():
-        if np.ndim(v) != 0:
-            raise ValueError(f"{name} must be a scalar: {model} is vectorized over K only "
-                             f"(got shape {np.shape(v)})")
-        out.append(float(v))
-    return tuple(out)
-
-
-def _validate(S, K, T, sigma, lam, mu_j, delta, right) -> None:
+def _validate(S, K, T, r, sigma, q, lam, mu_j, delta, right) -> None:
     check_right(right)
-    check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma)
-    for name, v in (("lam", lam), ("mu_j", mu_j), ("delta", delta)):
-        if np.isinf(v):
-            raise ValueError(f"{name} must be finite, got {v!r}")
+    check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma, r=r, q=q)
+    check_finite_or_nan(lam=lam, mu_j=mu_j, delta=delta)   # D-inf: "lam must be finite or NaN"
     if lam < 0:
         raise ValueError(f"jump intensity lam must be >= 0, got {lam!r}")
     if delta < 0:
@@ -200,12 +216,14 @@ def price(
     """European option under Merton jump-diffusion (series form), vectorized over K.
 
     lam: jump intensity (per year, >= 0); mu_j: mean of the log jump size; delta: std of the
-    log jump size (>= 0). See the module docstring for equations, numerics and limitations.
+    log jump size (>= 0). Returns measure ``"Q-model:merton"``, model_id ``"merton"`` (also on
+    the lam = 0 / T = 0 branches delegated to black_scholes) and R1 shapes. See the module
+    docstring for equations, numerics and limitations.
     """
     S, T, r, sigma, q, lam, mu_j, delta = _scalars(
         "merton.price", S=S, T=T, r=r, sigma=sigma, q=q, lam=lam, mu_j=mu_j, delta=delta)
-    _validate(S, K, T, sigma, lam, mu_j, delta, right)
-    K = np.atleast_1d(np.asarray(K, dtype=float))
+    K, K_shape = _strikes(K)
+    _validate(S, K, T, r, sigma, q, lam, mu_j, delta, right)
 
     m = m_from_mu_j(mu_j, delta)
     log_m = mu_j + 0.5 * delta**2  # ln m exactly, also where m underflows to 0
@@ -213,21 +231,17 @@ def price(
 
     if np.isnan([S, T, r, sigma, q, lam, mu_j, delta]).any():
         diag["error"] = "NaN input"
-        return _maybe_scalar(_nan_result(K, greeks, diag), K)
+        return _r1(_nan_result(K, greeks, diag), K_shape)
 
     if lam == 0.0 or T <= _T_EPS:
         # lam = 0 is Black-Scholes exactly; T -> 0 is the payoff (jumps cannot occur).
-        res = bs.price(S, K, T, r, sigma, q, right=right, greeks=greeks)
-        res.diagnostics.update(diag)
-        res.diagnostics.update({"n_terms": 1, "k_window": (0, 0), "poisson_mass_captured": 1.0,
-                                "lam_T": lam * T, "lam_prime_T": lam * m * T})
-        return _maybe_scalar(res, K)
+        return _r1(_delegate_bs(S, K, T, r, sigma, q, right, greeks, lam, m, diag), K_shape)
 
     mu_s, mu_k = lam * m * T, lam * T  # spot-leg Poisson(lam'T), strike-leg Poisson(lam T)
     diag.update({"lam_T": mu_k, "lam_prime_T": mu_s})
     if not (np.isfinite(mu_s) and np.isfinite(mu_k)):
         diag["error"] = "non-finite lam'T or lam T"
-        return _maybe_scalar(_nan_result(K, greeks, diag), K)
+        return _r1(_nan_result(K, greeks, diag), K_shape)
     lo_s, hi_s = _window_bounds(mu_s)
     lo_k, hi_k = _window_bounds(mu_k)
     k_lo, k_hi = min(lo_s, lo_k), max(hi_s, hi_k)  # both legs, both edges (MS-03, MS-26)
@@ -236,7 +250,7 @@ def price(
         diag.update({"k_window": (float(k_lo), float(k_hi)), "n_terms": float(n_terms)})
         diag["error"] = (f"series window of {float(n_terms):.4g} terms exceeds {_MAX_TERMS} "
                          f"(lam'T = {mu_s:.4g}, lam T = {mu_k:.4g}); returning NaN")
-        return _maybe_scalar(_nan_result(K, greeks, diag), K)
+        return _r1(_nan_result(K, greeks, diag), K_shape)
     diag.update({"k_window": (k_lo, k_hi), "n_terms": n_terms})
 
     ks = np.arange(k_lo, k_hi + 1, dtype=float)
@@ -279,9 +293,23 @@ def price(
             gamma_ = df_q * (w_s @ (phi / (S * vs)))
         else:
             gamma_ = np.zeros_like(px)
-        # vega wrt the DIFFUSION sigma: d sigma_k / d sigma = sigma / sigma_k
-        dsk = np.where(sigma_k > 0.0, sigma / np.where(sigma_k > 0.0, sigma_k, 1.0), 0.0)
-        vega_ = S * df_q * sqT * ((w_s * dsk) @ phi)
+        # R2: a zero-variance leg (sigma_k sqrt(T) = 0, i.e. sigma = 0 and k = 0 or delta = 0)
+        # exactly at its forward kink x_k = 0 puts a Dirac mass e^{-qT} P'_k delta(x_k) into
+        # gamma: NaN plus a warning (before: that leg's contribution was silently 0).
+        kink = ~live & (x == 0.0) & (w_s[:, None] > 0.0)            # (nk, nK)
+        dirac = np.any(kink, axis=0) & (S > 0.0)
+        if np.any(dirac):
+            gamma_ = np.where(dirac, np.nan, gamma_)
+            diag.setdefault("warnings", []).append(
+                f"sigma = 0: at {int(np.count_nonzero(dirac))} strike(s) a zero-variance leg sits "
+                "exactly at its forward kink, so gamma is a Dirac mass there and is reported as "
+                "NaN (R2); vega is the one-sided sigma -> 0+ limit")
+        # vega wrt the DIFFUSION sigma: d sigma_k / d sigma = sigma / sigma_k, whose limit is 1
+        # where sigma_k = 0 (then sigma = 0 and sigma_k = sigma); a zero-variance leg at its kink
+        # contributes its one-sided sigma -> 0+ limit S e^{-qT} sqrt(T) phi(0) (before: 0)
+        dsk = np.where(sigma_k > 0.0, sigma / np.where(sigma_k > 0.0, sigma_k, 1.0), 1.0)
+        phi_v = np.where(kink, _PHI0, phi)
+        vega_ = S * df_q * sqT * ((w_s * dsk) @ phi_v)
         kw = dict(lam=lam, mu_j=mu_j, delta=delta)
         hT = min(max(1e-4, 1e-3 * T), 0.01 * T)  # h_T <= 0.01 T, never crosses expiry (MS-27)
         t_up, t_dn, t_w = central_bump(T, hT, lower=0.0)
@@ -299,8 +327,30 @@ def price(
                                  "theta": f"central_bump(h_T={t_w / 2:.3g})",
                                  "rho": f"central_bump(h_r={r_w / 2:.3g})"}
 
-    res = PricingResult(px, gv, diagnostics=diag)
-    return _maybe_scalar(res, K)
+    res = PricingResult(px, gv, diagnostics=diag, measure=_MEASURE, model_id="merton")
+    return _r1(res, K_shape)
+
+
+def _delegate_bs(S, K, T, r, sigma, q, right, greeks, lam, m, diag) -> PricingResult:
+    """lam = 0 or T <= 1e-12: black_scholes.price exactly (incl. its R2 NaN gamma and warning at
+    Dirac cells), relabelled as Merton's result. Only the five Greeks the series branch
+    computes are kept, so the GreekVector has the same fields on every branch; black_scholes's
+    diagnostics are kept under Merton's (``model`` stays "merton_jump"; a delegated
+    ``measure`` key is overwritten so it equals the field)."""
+    ref = bs.price(S, K, T, r, sigma, q, right=right, greeks=greeks)
+    d = dict(ref.diagnostics)
+    d.update(diag)
+    d.update({"n_terms": 1, "k_window": (0, 0), "poisson_mass_captured": 1.0,
+              "lam_T": lam * T, "lam_prime_T": lam * m * T})
+    if "measure" in d:
+        d["measure"] = _MEASURE
+    d.pop("model_id", None)
+    gv = None
+    if greeks:
+        gv = GreekVector(**{g: np.asarray(getattr(ref.greeks, g), dtype=float).reshape(K.shape)
+                            for g in _GREEK_NAMES})
+    px = np.asarray(ref.price, dtype=float).reshape(K.shape)
+    return PricingResult(px, gv, diagnostics=d, measure=_MEASURE, model_id="merton")
 
 
 def price_mc(
@@ -315,34 +365,36 @@ def price_mc(
     mu_j: float = -0.05,
     delta: float = 0.15,
     n_paths: int = 200_000,
-    seed=None,
+    seed=DEFAULT_SEED,
 ) -> PricingResult:
     """Exact-terminal Monte Carlo under Merton dynamics (independent cross-check for the
     series — the two must agree within MC error).
 
     N ~ Poisson(lam T), aggregate log jump ~ Normal(N mu_j, N delta^2), compensated drift;
-    no time discretization. Returns price and stderr (iid paths).
+    no time discretization. Returns price and stderr (iid paths), measure ``"Q-model:merton"``,
+    model_id ``"merton_mc"``, R1 shapes. ``n_paths`` must be an integer >= 2. ``seed`` defaults
+    to ``DEFAULT_SEED`` (= 0, reproducible); ``None`` draws fresh entropy recorded in
+    ``diagnostics["seed"]``; a Generator is used in place (recorded as "generator").
     """
     S, T, r, sigma, q, lam, mu_j, delta = _scalars(
         "merton.price_mc", S=S, T=T, r=r, sigma=sigma, q=q, lam=lam, mu_j=mu_j, delta=delta)
-    _validate(S, K, T, sigma, lam, mu_j, delta, right)
-    if int(n_paths) < 2:
-        raise ValueError("n_paths must be >= 2 for a standard error")
-    n_paths = int(n_paths)
-    K = np.atleast_1d(np.asarray(K, dtype=float))
+    K, K_shape = _strikes(K)
+    _validate(S, K, T, r, sigma, q, lam, mu_j, delta, right)
+    n_paths = _check_count("n_paths", n_paths, 2)
+    rng, seed_info = make_rng(seed)
     m = m_from_mu_j(mu_j, delta)
+    diag = {"model": "merton_jump_mc", "sampling": "exact_terminal", "n_paths": n_paths,
+            "mean_gross_jump_m": m, **seed_info}
     error = None
     if np.isnan([S, T, r, sigma, q, lam, mu_j, delta]).any():
         error = "NaN input"
     elif not np.isfinite(lam * m * T):  # the compensator lam (m - 1) is infinite, as in price
         error = "non-finite lam'T or lam T"
     if error is not None:
-        diag = {"model": "merton_jump_mc", "sampling": "exact_terminal", "n_paths": n_paths,
-                "mean_gross_jump_m": m, "error": error}
-        res = _nan_result(K, False, diag)
+        diag["error"] = error
+        res = _nan_result(K, False, diag, model_id="merton_mc")
         res.stderr = np.full(K.shape, np.nan)
-        return _maybe_scalar(res, K)
-    rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
+        return _r1(res, K_shape)
     N = rng.poisson(lam * T, size=n_paths)
     Z1 = rng.standard_normal(n_paths)
     Z2 = rng.standard_normal(n_paths)
@@ -357,22 +409,5 @@ def price_mc(
     pay = np.exp(-r * T) * np.maximum(sign * (ST[:, None] - K[None, :]), 0.0)
     px = pay.mean(axis=0)
     se = pay.std(axis=0, ddof=1) / np.sqrt(n_paths)
-    res = PricingResult(
-        px, stderr=se,
-        diagnostics={"model": "merton_jump_mc", "sampling": "exact_terminal",
-                     "n_paths": n_paths, "mean_gross_jump_m": m},
-    )
-    return _maybe_scalar(res, K)
-
-
-def _maybe_scalar(res: PricingResult, K: np.ndarray) -> PricingResult:
-    if K.size == 1:
-        res.price = float(np.asarray(res.price).ravel()[0])
-        if res.stderr is not None:
-            res.stderr = float(np.asarray(res.stderr).ravel()[0])
-        if res.greeks is not None:
-            for f in ("delta", "gamma", "vega", "theta", "rho"):
-                v = getattr(res.greeks, f)
-                if v is not None:
-                    setattr(res.greeks, f, float(np.asarray(v).ravel()[0]))
-    return res
+    res = PricingResult(px, stderr=se, diagnostics=diag, measure=_MEASURE, model_id="merton_mc")
+    return _r1(res, K_shape)

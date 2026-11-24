@@ -9,8 +9,13 @@ Validation (``Option.__post_init__``; docs/conventions.md §5)
     None element in a list, raises: it would otherwise become a silent NaN); strike K > 0 and
     expiry T >= 0 elementwise (scalars or arrays; NaN is accepted and propagates to NaN prices);
     multiplier finite and > 0. Every message starts with "invalid Option: <field>".
+    D-inf (Phase 2): +/-inf strike or expiry raises ("invalid Option: strike: strike K must be
+    finite or NaN ..."); a non-numeric strike / expiry raises a named ValueError (via
+    ``check_lognormal_inputs``) and a non-numeric multiplier the multiplier message (before:
+    numpy's raw 'could not convert' ValueError).
 
-Sources: IMPLEMENTATION_PLAN §1.2 ("Option/Market validation"); docs/conventions.md §5.
+Sources: IMPLEMENTATION_PLAN §1.2 ("Option/Market validation"); docs/conventions.md §5; Phase 2
+    interface contract §1 (D-inf), §9.
 
 Limitations
     * No calendar: expiry is a year fraction, not a date (date -> tau helpers arrive in P2).
@@ -25,6 +30,7 @@ from typing import Literal
 
 import numpy as np
 
+from .._util.arrays import as_float_array
 from .._util.validate import check_lognormal_inputs, check_right, check_style
 from .market import _check_not_none
 
@@ -54,10 +60,14 @@ class Option:
         _check_not_none("invalid Option: ", strike=self.strike, expiry=self.expiry)
         _option_check("strike: ", check_lognormal_inputs, K=self.strike)
         _option_check("expiry: ", check_lognormal_inputs, T=self.expiry)
-        m = np.asarray(self.multiplier, dtype=float)
+        msg = ("invalid Option: multiplier must be a finite positive scalar, "
+               f"got {self.multiplier!r}")
+        try:
+            m = as_float_array(self.multiplier, "multiplier")
+        except ValueError:
+            raise ValueError(msg) from None
         if m.ndim != 0 or not (np.isfinite(m) and m > 0.0):
-            raise ValueError("invalid Option: multiplier must be a finite positive scalar, "
-                             f"got {self.multiplier!r}")
+            raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True)

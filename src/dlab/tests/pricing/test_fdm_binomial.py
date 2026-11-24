@@ -521,19 +521,23 @@ def test_binomial_broadcast_outer_shape():
 
 
 @pytest.mark.parametrize("eng", _ENGINES)
-@pytest.mark.parametrize("S,K", [
-    (100.0, 100.0),
-    (100.0, np.array([100.0])),            # one-element strike: float, as before Phase 1
-    (100.0, np.array(100.0)),              # 0-d strike
-    (np.array([[100.0]]), np.array([100.0])),  # all-size-1 broadcast
+@pytest.mark.parametrize("S,K,shape", [
+    (100.0, 100.0, ()),
+    (100.0, np.array([100.0]), (1,)),          # one-element strike: shape (1,) under R1
+    (100.0, np.array(100.0), ()),              # 0-d strike
+    (np.array([[100.0]]), np.array([100.0]), (1, 1)),  # all-size-1 broadcast keeps its shape
 ])
-def test_one_element_result_collapses_to_float(eng, S, K):
-    """Return-shape rule of the pre-Phase-1 code (kept until the Phase-2 owner decision): a result
-    with ONE element is a Python float (price and every Greek); larger results keep the broadcast
-    shape. Phase 1 had changed a one-element K to shape (1,)."""
+def test_one_element_result_collapses_to_float(eng, S, K, shape):
+    """Phase 2 owner decision R1 (was: any one-element result collapsed to a Python float): all
+    0-d inputs give Python floats (price and every Greek); any input with ndim >= 1 gives arrays
+    of the broadcast shape, a one-element input included."""
     res = eng(S, K, 1.0, 0.05, 0.2, 0.0, "call", greeks=True)
-    assert isinstance(res.price, float), type(res.price)
-    assert all(isinstance(getattr(res.greeks, f), float) for f in _GF)
+    if shape == ():
+        assert isinstance(res.price, float), type(res.price)
+        assert all(isinstance(getattr(res.greeks, f), float) for f in _GF)
+    else:
+        assert isinstance(res.price, np.ndarray) and res.price.shape == shape
+        assert all(np.shape(getattr(res.greeks, f)) == shape for f in _GF)
     chain = eng(100.0, np.array([90.0, 110.0]), 1.0, 0.05, 0.2, 0.0, "call")
     assert np.shape(chain.price) == (2,)
     grid = eng(np.array([[95.0], [105.0]]), np.array([100.0]), 1.0, 0.05, 0.2, 0.0, "call")
@@ -803,7 +807,9 @@ def test_fdm_unresolvable_cell_nan_greeks_without_warnings_and_suggested_grid_wo
     KS = np.array([80.0, S * math.exp(r * T), 120.0])
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        res = fdm.price(S, KS, T, r, sigma, 0.0, "call", greeks=True)
+        # Phase 2: the default grid is now sized automatically and resolves this chain
+        # (test_p2_engines_a1.py); the Phase 1 default n_space = 401 is passed explicitly.
+        res = fdm.price(S, KS, T, r, sigma, 0.0, "call", n_space=401, n_time=200, greeks=True)
     assert np.all(np.isnan(np.asarray(res.price)))
     assert all(np.all(np.isnan(np.asarray(getattr(res.greeks, f)))) for f in _GF)
     ns = int(re.search(r"n_space\s*>=\s*(\d+)", res.diagnostics["error"]).group(1))

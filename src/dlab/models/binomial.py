@@ -32,47 +32,77 @@ Greeks (raw calculus, opt-in, docs/conventions.md §2):
   greeks=True never raises where the price itself succeeds.
 Units: T in years (ACT/365F), r, q, sigma annualized decimals; prices in the currency of S, K.
 
-Inputs: S, K, T, r, sigma, q broadcast against each other (numpy rules); the result has the
-broadcast shape, and a result with ONE element (all-scalar inputs, a one-element strike, any
-all-size-1 broadcast) is a Python float, price and Greeks, exactly as before Phase 1 (a unified
-return-shape rule across pricers is a Phase-2 owner decision). A scalar market with an array of
-strikes prices the whole chain in one rollback; heterogeneous markets fall back to an element
+Inputs: S, K, T, r, sigma, q broadcast against each other (numpy rules). Return shapes (owner
+decision R1, ``dlab._util.arrays.finalize``): price and every Greek are Python floats when all six
+numeric inputs are 0-d, else float64 arrays of the broadcast shape -- a one-element input stays
+shape (1,) (Phase 1 collapsed any one-element result to a float). A scalar market with an array
+of strikes prices the whole chain in one rollback; heterogeneous markets fall back to an element
 loop. Input policy (conventions §5): ValueError for S < 0, K <= 0, T < 0, sigma < 0, unknown
-right/style/method, and steps < 1 (steps < 3 with greeks=True: the tree Greeks read steps 1
-and 2). NaN inputs give NaN outputs (price and Greeks), without warnings.
+right/style/method; for None or non-numeric input naming the argument; for +/-inf in any of S, K,
+T, r, sigma, q naming the argument (D-inf, Phase 2); and for ``steps`` that is not an integer
+(bool, float, inf, NaN, str rejected; numpy integers accepted) or is < 1 (< 3 with greeks=True:
+the tree Greeks read steps 1 and 2). NaN inputs give NaN outputs (price and Greeks), without
+warnings. Result labels (D-measure): ``measure = "Q"``, ``model_id = "binomial:crr"`` /
+``"binomial:lr"`` (``diagnostics["model"]`` keeps "binomial_<method>").
 Limits: S = 0 -> call 0, European put K e^{-rT}, American put K (r > 0); T = 0 -> payoff;
 American T = 0 -> the expiry limits of the American value: price max(European limit,
 intrinsic); in the money delta = +-1, gamma = vega = rho = 0 and theta = 0 in the exercise
 region (g'(0) <= 0 for g(t) = phi (S e^{-qt} - K e^{-rt})), theta = -g'(0) where holding to
-expiry is optimal; sigma = 0 -> European: the BSM forward-moneyness limit (``black_scholes``);
+expiry is optimal; at S = K the European-limit Greeks unless the strike is an exercise kink (see
+R2 below); sigma = 0 -> European: the BSM forward-moneyness limit (``black_scholes``);
 American: deterministic optimal exercise, value max_{t in [0,T]} e^{-rt} payoff(S e^{bt}),
 Greeks by the envelope theorem at the optimal exercise time t* (gamma = phi q e^{-q t*} /
 ((r - q) S) when t* = ln(rK/(qS))/(r - q) is interior, e.g. q < r < 0 puts, r < q < 0 calls).
+Dirac gamma (owner decision R2, Phase 2; was 0): gamma is NaN with a ``diagnostics["warnings"]``
+entry (greeks=True) where it is a Dirac mass:
+- European T = 0 at S = K (sigma > 0) and the sigma = 0 forward kink: delegated to
+  ``black_scholes``, whose warnings are passed through (prefixed "black_scholes limit:");
+- American T = 0 at S = K unless sigma = 0 and phi (r - q) > 0 (waiting strictly better, smooth
+  limit, gamma 0): the exercise kink of max(European limit, intrinsic); delta takes the half
+  convention phi/2 there (Phase 1: the European one-sided value, 0 at sigma = 0), matching
+  ``dlab.models.approximations``;
+- American sigma = 0 (T > 0) where the optimum is a tie, to 8 ulp of the problem scale, between
+  exercise dates whose deltas phi e^{-qt} differ by more than 1e-12, or with the zero value
+  (V = 0 = g(t*)): delta, theta and rho stay the one-sided values of the earliest optimal date,
+  except at the zero-value kink with the optimum at expiry (American = European to first order
+  in sigma: the BSM sigma -> 0+ half-convention limits and vega S e^{-qT} sqrt(T) phi(0)) and
+  with r = q > 0 at S = K (vega and rho NaN, no closed-form limit) -- fix round E3, see
+  ``_zero_vol_american`` and Limitations.
+The lattice itself (T > 0, sigma > 0) never produces a Dirac cell.
 
 Sources: Cox, Ross & Rubinstein (1979); Leisen & Reimer (1996); SPEC_DERIVATIVES_LAB §3.2;
-IMPLEMENTATION_PLAN §1.2 (array inputs, steps < 3, clipped bumps divided by 2h); ERRATA MS-23,
-MS-27 (theta step h_T <= 0.01 T).
+specs/COMPONENT_CATALOG MS.C06, MS.C07; IMPLEMENTATION_PLAN §1.2 (array inputs, steps < 3,
+clipped bumps divided by 2h), §4 Phase 2 (R1, R2, D-inf, D-measure; Phase 2 interface contract
+§0, §1, §9); ERRATA MS-23, MS-27 (theta step h_T <= 0.01 T).
 
 Limitations:
 - CRR converges at O(1/n) with an odd/even and strike-position oscillation; re-tree vega
   inherits it because the node positions move with sigma (S=100, T=1, r=5%, q=2%, sigma=25%,
   steps=1001: vega error +0.14 at K=80, -0.74 = 2.1% at K=120). LR is smooth (vega/rho within
   1e-4 at steps=201); prefer method="lr" for Greeks.
+- No n/(n+1) averaging smoother and no log-space terminal-sum European path (catalog MS.C06).
 - Tree delta and gamma are read at t = dt and t = 2dt, not t = 0 (an O(dt) offset).
 - The element loop is a Python loop: heterogeneous arrays cost one tree (five with greeks)
   per element.
 - Tiny sigma (1e-12 < sigma, below the lattice resolution): CRR and LR raise ValueError rather
   than return the sigma -> 0 limit (sigma <= 1e-12 does return it).
-- sigma = 0 American Greeks: vega is the one-sided sigma -> 0+ limit 0 (V(sigma) - V(0) is
-  O(sigma^2) in the interior-exercise case: 0.0144 / 0.0635 / 0.2556 at sigma = 1% / 2% / 4%);
-  at exact ties between exercise times (and at the zero-value kink) the Greeks are one-sided.
+- sigma = 0 American Greeks: vega is the one-sided sigma -> 0+ limit. It is 0 wherever
+  V(sigma) - V(0) is O(sigma^2): the option alive with a unique optimal date (interior-exercise
+  case: 0.0144 / 0.0635 / 0.2556 at sigma = 1% / 2% / 4%), ties between exercise dates, and the
+  zero-value kink with the optimum at t = 0 (g'(0) < 0). At the zero-value kink with the optimum
+  at expiry (the forward at T on the strike), or g = 0 for all t with q <= 0, American =
+  European to first order and every Greek is the BSM sigma -> 0+ forward-kink limit (vega
+  S e^{-qT} sqrt(T) phi(0) = 28.209 at S = K = 100, T = 0.5, r = q = 0; half-convention delta,
+  theta, rho; Phase 2 draft: vega 0, rho 0). With r = q > 0 at S = K the limit has no closed
+  form (early-exercise premium: LR slope 27.864 vs European 27.789 at r = q = 3%, T = 0.5):
+  vega and rho are NaN with a warning (fix round E3). At exact ties between exercise times
+  (and at the dead-side zero-value kink) delta, theta and rho are one-sided (BAW/BjS average
+  them: e.g. put S = K = 100, T = 0.5, r = 3%, q = 1%: delta 0 here, -0.5 there) and gamma is
+  NaN.
 - S = 0 American put with r <= 0 is priced as the European limit (holding is never worse when
   q >= 0).
-- Infinite inputs (S, T, r = +-inf) are outside the input policy and not specially handled
-  (S = inf prices inf; T or r = inf raise the no-arbitrage ValueError); the policy item is open
-  for Phase 2 (dlab._util.validate).
-- Private helpers here (limits, broadcasting, result shape, bump fallback) are also imported by
-  ``dlab.models.finite_difference``; they move to ``dlab._util`` in Phase 2.
+- Private helpers here (limits, broadcasting, result labels, input validation, bump fallback)
+  are also imported by ``dlab.models.finite_difference``.
 """
 from __future__ import annotations
 
@@ -81,10 +111,14 @@ import operator
 
 import numpy as np
 
+from .._util.arrays import all_scalar, as_float_array, finalize
 from .._util.validate import central_bump, check_lognormal_inputs, check_right, check_style
 from ..core.result import GreekVector, PricingResult
 
 _TINY = 1e-12
+_TIE_REL = 8.0 * float(np.finfo(float).eps)  # relative tie tolerance between exercise dates
+_KINK_SLOPE = 1e-12  # delta jump below which a sigma = 0 tie is not reported as a kink
+_PHI0 = 1.0 / math.sqrt(2.0 * math.pi)   # standard normal density at 0
 _METHODS = ("crr", "lr")
 _GREEK_FIELDS = ("delta", "gamma", "vega", "theta", "rho")
 
@@ -129,9 +163,32 @@ def _zero_vol_american(S, K, T, r, q, right):
     e^{(r-q)t} = rK/(qS), so the candidates are t = 0, t = T and that stationary point t_c.
     Greeks by the envelope theorem at the optimal t*: delta = phi e^{-q t*},
     rho = phi t* K e^{-r t*}, theta = -g'(T) when t* = T (else 0), vega = 0 (the one-sided
-    sigma -> 0+ limit). gamma = d(delta)/dS is 0 when t* is 0 or T; when t* = t_c is interior
+    sigma -> 0+ limit off the zero-value kink). gamma = d(delta)/dS is 0 when t* is 0 or T; when
+    t* = t_c is interior
     (e.g. q < r < 0 puts, r < q < 0 calls) it moves with S, dt_c/dS = -1/((r-q) S), so
     gamma = phi q e^{-q t*} / ((r-q) S).
+
+    Kinks (owner decision R2): where the value is a tie (to 8 ulp of the problem scale) between
+    exercise dates whose deltas phi e^{-qt} differ, or between exercising and the zero value
+    (V = 0 = g(t*)), V has a kink in S and gamma is a Dirac mass: NaN in ``gamma`` and True in
+    the returned kink mask. delta, theta and rho stay the one-sided values of the earliest
+    optimal date (ties resolve to t = 0 first; at the zero-value kink, the dead side), except at
+    the zero-value kinks below (fix round E3).
+
+    Zero-value kink (max_t g(t) = 0 to the tie tolerance), sigma -> 0+ (small-noise expansion
+    V(sigma) = sigma c1 + O(sigma^2); c1 > 0 only where the forward sits on the strike at an
+    optimal date):
+    - optimum only at t* = T (the forward at expiry on the strike, g < 0 before), or g = 0 for
+      every t (r = q, S = K) with q <= 0: early exercise adds nothing at first order, so
+      American = European to O(sigma^2) and the Greeks are the BSM sigma -> 0+ forward-kink
+      limits (as ``black_scholes``): vega S e^{-qT} sqrt(T) phi(0), delta phi e^{-qT}/2,
+      rho phi T K e^{-rT}/2, theta -g'(T)/2 (half conventions), gamma NaN;
+    - g = 0 for every t with q > 0 (r = q > 0, S = K): c1 is an optimal-stopping constant with
+      an early-exercise premium and no closed form (r = q = 3%, T = 0.5: LR lattice slope 27.864
+      vs the European 27.789): vega and rho are NaN (returned ``unknown`` mask, warned);
+    - optimum only at t* = 0 (S = K with g'(0) < 0): V(sigma) = O(sigma^2), so vega -> 0 and
+      rho -> 0 (kept); delta / theta stay one-sided (documented).
+    Returns (price, greeks dict, kink mask, euro mask, unknown mask), arrays shaped like K.
     """
     K = np.asarray(K, dtype=float)
     sign = 1.0 if right == "call" else -1.0
@@ -153,6 +210,15 @@ def _zero_vol_american(S, K, T, r, q, right):
     interior = alive & (j == 2) & (t_opt > 0.0)  # j == 2 exists only when q != 0 and r != q
     if interior.any():
         gamma[interior] = sign * q * np.exp(-q * t_opt[interior]) / ((r - q) * S)
+    # R2: kinks in S (ties between dates with different deltas, or with the zero value)
+    tol = _TIE_REL * (S * max(1.0, math.exp(-q * T)) + K * max(1.0, math.exp(-r * T)))
+    near = g >= g_opt - tol
+    slope = np.exp(-q * tt)
+    spread = (np.max(np.where(near, slope, -np.inf), axis=0)
+              - np.min(np.where(near, slope, np.inf), axis=0))
+    zero = np.abs(g_opt) <= tol
+    kink = zero | ((g_opt > tol) & (spread > _KINK_SLOPE))
+    gamma = np.where(kink, np.nan, gamma)
     out = dict(
         delta=np.where(alive, sign * np.exp(-q * t_opt), 0.0),
         gamma=gamma,
@@ -160,7 +226,22 @@ def _zero_vol_american(S, K, T, r, q, right):
         theta=np.where(alive & (j == 1), -dgdT, 0.0),
         rho=np.where(alive, sign * t_opt * K * np.exp(-r * t_opt), 0.0),
     )
-    return px, out
+    # zero-value kink: sigma -> 0+ limits (fix round E3; see the docstring)
+    near_0, near_T = near[0], near[1]
+    near_c = near[2] & (tt[2] > 0.0) if tt.shape[0] > 2 else np.zeros_like(near_0)
+    both = near_0 & near_T
+    euro = zero & near_T & ~near_c & (~near_0 | (q <= 0.0))
+    unknown = zero & ((both & (q > 0.0)) | near_c)
+    if euro.any():
+        dqT, drT = math.exp(-q * T), math.exp(-r * T)
+        out["delta"] = np.where(euro, 0.5 * sign * dqT, out["delta"])
+        out["theta"] = np.where(euro, -0.5 * dgdT, out["theta"])
+        out["rho"] = np.where(euro, 0.5 * sign * T * K * drT, out["rho"])
+        out["vega"] = np.where(euro, S * dqT * math.sqrt(T) * _PHI0, out["vega"])
+    if unknown.any():
+        out["vega"] = np.where(unknown, np.nan, out["vega"])
+        out["rho"] = np.where(unknown, np.nan, out["rho"])
+    return px, out, kink, euro, unknown
 
 
 def _zero_vol_american_value(S, K, T, r, q, right):
@@ -191,23 +272,53 @@ def _degenerate(S, K, T, r, sigma, q, right, american, greeks):
     g(t) = phi (S e^{-qt} - K e^{-rt}) and g'(0) = phi (rK - qS); theta is then 0. Otherwise
     holding to expiry is optimal and theta = -g'(0), the European limit. delta = phi and
     gamma = vega = rho = 0 in the money; at or out of the money the European limits are kept.
+
+    Returns (price, greeks | None, note, warnings). R2: Dirac gamma cells are NaN with a
+    warning -- the sigma = 0 American exercise kinks here, and the black_scholes Dirac cells
+    (T = 0 at S = K, the sigma = 0 forward kink), whose warnings are passed through.
     """
     if american and T > _TINY:
-        px, g = _zero_vol_american(S, K, T, r, q, right)
-        return px, (g if greeks else None), "sigma = 0 American: deterministic optimal exercise"
+        px, g, kink, euro, unknown = _zero_vol_american(S, K, T, r, q, right)
+        warns = []
+        other = kink & ~euro & ~unknown
+        if greeks and other.any():
+            warns.append(
+                f"sigma = 0 American at an exercise kink ({int(other.sum())} strike(s); a tie "
+                "between exercise dates with different deltas, or with the zero value): gamma (a "
+                "Dirac mass) is NaN; delta, theta and rho are the one-sided values of the "
+                "earliest optimal date")
+        if greeks and euro.any():
+            warns.append(
+                f"sigma = 0 American at the zero-value forward kink ({int(euro.sum())} "
+                "strike(s); the forward at expiry on the strike, early exercise worthless to "
+                "first order in sigma): gamma (a Dirac mass) is NaN; delta, theta and rho use "
+                "the half convention and vega is S e^{-qT} sqrt(T) phi(0) (the European "
+                "sigma -> 0+ limits, as black_scholes)")
+        if greeks and unknown.any():
+            warns.append(
+                f"sigma = 0 American with r = q > 0 at S = K ({int(unknown.sum())} strike(s)): "
+                "the value is 0 for every exercise date, the sigma -> 0+ vega and rho are "
+                "those of a first-order optimal-stopping problem with an early-exercise "
+                "premium and no closed form, so vega and rho are NaN (gamma, a Dirac mass, "
+                "NaN; delta and theta the one-sided values); price at a small sigma > 0 "
+                "instead")
+        return (px, (g if greeks else None), "sigma = 0 American: deterministic optimal exercise",
+                warns)
     from . import black_scholes as bs
 
     res = bs.price(S, K, T, r, sigma, q, right=right, greeks=greeks)
     px = np.broadcast_to(np.asarray(res.price, dtype=float), K.shape).astype(float)
     g = None
+    warns = []
     if greeks:
         g = {}
         for f in _GREEK_FIELDS:
             v = getattr(res.greeks, f)
             v = np.nan if v is None else v
             g[f] = np.broadcast_to(np.asarray(v, dtype=float), K.shape).astype(float)
+        warns = [f"black_scholes limit: {w}" for w in res.diagnostics.get("warnings", [])]
     if not american:
-        return px, g, "degenerate T/sigma -> BSM limit (black_scholes)"
+        return px, g, "degenerate T/sigma -> BSM limit (black_scholes)", warns
     sign = 1.0 if right == "call" else -1.0
     intrinsic = sign * (S - K)
     px = np.maximum(px, np.maximum(intrinsic, 0.0))
@@ -218,7 +329,17 @@ def _degenerate(S, K, T, r, sigma, q, right, american, greeks):
         g["theta"] = np.where(itm, np.where(gp0 > 0.0, -gp0, 0.0), g["theta"])
         for f in ("gamma", "vega", "rho"):
             g[f] = np.where(itm, 0.0, g[f])
-    return px, g, "T = 0 American: expiry limits (theta 0 in the exercise region)"
+        # At S = K the American value max(European limit, intrinsic) has slope phi on the
+        # in-the-money side; unless the European limit already has it (sigma = 0 with
+        # phi (r - q) > 0, where waiting is strictly better) the strike is an exercise kink:
+        # Dirac gamma (R2: NaN) and the half-convention delta, as in dlab.models.approximations.
+        kink = (K == S) & (g["delta"] != sign)
+        if kink.any():
+            g["delta"] = np.where(kink, 0.5 * sign, g["delta"])
+            g["gamma"] = np.where(kink, np.nan, g["gamma"])
+            warns.append("T = 0 American at S = K: exercise kink, gamma (a Dirac mass) is NaN and "
+                         "delta uses the half convention")
+    return px, g, "T = 0 American: expiry limits (theta 0 in the exercise region)", warns
 
 
 def _merge_diagnostics(diags: list[dict]) -> dict:
@@ -284,18 +405,25 @@ def _broadcast_price(chain, S, K, T, r, sigma, q, greeks: bool):
     return px, gk, diag
 
 
-def _result(px: np.ndarray, gk: dict | None, diag: dict) -> PricingResult:
-    """PricingResult with the broadcast shape. A result with ONE element (all-scalar inputs, a
-    one-element strike, any all-size-1 broadcast) is a Python float, exactly as before Phase 1;
-    a unified return-shape rule across pricers is a Phase-2 owner decision."""
-    if px.size == 1:
-        price = float(px.reshape(-1)[0])
-        gk = None if gk is None else {f: float(np.asarray(v).reshape(-1)[0])
-                                      for f, v in gk.items()}
-    else:
-        price = px
+def _result(px: np.ndarray, gk: dict | None, diag: dict, scalar: bool,
+            model_id: str) -> PricingResult:
+    """PricingResult under owner decision R1 (``dlab._util.arrays.finalize``): Python floats when
+    every numeric input was 0-d (``scalar``), else arrays of the broadcast shape (a one-element
+    input keeps its shape). Measure "Q" (lognormal risk-neutral model, D-measure)."""
     gv = None if gk is None else GreekVector(**gk)
-    return PricingResult(price, gv, diagnostics=diag)
+    res = PricingResult(px, gv, diagnostics=diag, measure="Q", model_id=model_id)
+    return finalize(res, scalar, shape=px.shape)
+
+
+def _validated_inputs(S, K, T, r, sigma, q):
+    """Input policy shared with finite_difference: None / non-numeric -> ValueError naming the
+    argument; then the lognormal domain and D-inf (+/-inf in any of the six raises, NaN passes).
+    Returns the six inputs as float arrays."""
+    arrs = tuple(as_float_array(x, n) for x, n in
+                 ((S, "S"), (K, "K"), (T, "T"), (r, "r"), (sigma, "sigma"), (q, "q")))
+    S, K, T, r, sigma, q = arrs
+    check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma, r=r, q=q)
+    return arrs
 
 
 # ---------------------------------------------------------------------------
@@ -460,8 +588,10 @@ def _chain(S, K, T, r, sigma, q, right, american, steps, method, greeks, nan_on_
         diag["note"] = "S = 0 limit"
         return px, (g if greeks else None), diag
     if T <= _TINY or sigma <= _TINY:
-        px, g, note = _degenerate(S, K, T, r, sigma, q, right, american, greeks)
+        px, g, note, dwarns = _degenerate(S, K, T, r, sigma, q, right, american, greeks)
         diag["note"] = note
+        if dwarns:
+            diag["warnings"] = dwarns
         return px, g, diag
 
     g = None
@@ -533,9 +663,11 @@ def price(
 ) -> PricingResult:
     """Binomial (CRR or Leisen-Reimer) price of a European or American vanilla option.
 
-    Inputs broadcast; the result has the broadcast shape (a float for all-scalar inputs). Greeks are
-    raw calculus (theta = dV/dt per calendar year, vega per 1.00 sigma) and attached only when
-    ``greeks=True``. See the module docstring for equations, limits and limitations.
+    Inputs broadcast. Return shapes follow owner decision R1: Python floats when every numeric
+    input is 0-d, else arrays of the broadcast shape (a one-element input stays shape (1,)).
+    Greeks are raw calculus (theta = dV/dt per calendar year, vega per 1.00 sigma) and attached
+    only when ``greeks=True``. ``measure = "Q"``, ``model_id = "binomial:<method>"``. See the
+    module docstring for equations, limits and limitations.
     """
     check_right(right)
     check_style(style)
@@ -546,11 +678,12 @@ def price(
                              " when greeks=True (tree Greeks read the nodes at steps 1 and 2)")
     else:
         steps = _check_count("steps", steps, 1)
-    check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma)
+    scalar = all_scalar(S, K, T, r, sigma, q)
+    S, K, T, r, sigma, q = _validated_inputs(S, K, T, r, sigma, q)
     american = style == "american"
 
     def chain(s, k, t, rr, sg, qq):
         return _chain(s, k, t, rr, sg, qq, right, american, steps, method, greeks)
 
     px, gk, diag = _broadcast_price(chain, S, K, T, r, sigma, q, greeks)
-    return _result(px, gk, diag)
+    return _result(px, gk, diag, scalar, f"binomial:{method}")

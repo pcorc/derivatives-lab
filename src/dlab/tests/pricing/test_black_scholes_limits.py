@@ -48,7 +48,7 @@ def _sigma0_limits(S, K, T, r, q, right) -> dict:
     return {
         "price": max(w * gap, 0.0),
         "delta": w * math.exp(-q * T) * ind,
-        "gamma": 0.0,
+        "gamma": math.nan if gap == 0.0 else 0.0,  # R2 (Phase 2): Dirac gamma at the kink is NaN
         "vega": fq * math.sqrt(T) * _PHI0 if gap == 0.0 else 0.0,
         "theta": w * (q * fq - r * fr) * ind,
         "rho": w * K * T * math.exp(-r * T) * ind,
@@ -63,7 +63,7 @@ def _expiry_limits(S, K, r, q, right) -> dict:
     return {
         "price": max(w * gap, 0.0),
         "delta": w * ind,
-        "gamma": 0.0,
+        "gamma": 0.0 if gap != 0.0 else math.nan,  # R2 (Phase 2): Dirac gamma at S = K is NaN
         "vega": 0.0,
         "theta": w * (q * S - r * K) * ind if gap != 0.0 else math.nan,
         "rho": 0.0,
@@ -84,6 +84,14 @@ def _dlab(S, K, T, r, sigma, q, right) -> dict:
 
 
 GREEKS = ("price", "delta", "gamma", "vega", "theta", "rho")
+
+
+def _assert_limit(actual, expected, **kw):
+    """assert_close, except that an expected NaN (R2 Dirac cell) requires NaN."""
+    if isinstance(expected, float) and math.isnan(expected):
+        assert np.isnan(actual), f"{kw.get('label', '')}: expected NaN (R2 Dirac cell), got {actual}"
+    else:
+        assert_close(actual, expected, **kw)
 
 
 # --------------------------------------------------------------------------- sigma = 0, T > 0
@@ -140,8 +148,9 @@ def test_sigma0_greeks_equal_forward_moneyness_limits(S, K, r, q, T, right):
 
 
 def _pde_residual(out, S, r, q, sigma):
-    return (out["theta"] + (r - q) * S * out["delta"]
-            + 0.5 * sigma**2 * S**2 * out["gamma"] - r * out["price"])
+    # at sigma = 0 the gamma term is 0 (sigma^2 x a Dirac gamma -> 0); R2 makes that gamma NaN
+    gamma_term = 0.0 if sigma == 0.0 else 0.5 * sigma**2 * S**2 * out["gamma"]
+    return out["theta"] + (r - q) * S * out["delta"] + gamma_term - r * out["price"]
 
 
 @pytest.mark.invariant
@@ -202,7 +211,7 @@ def test_sigma0_at_forward_atm_kink_conventions(right):
     out = _dlab(S, K, T, r, 0.0, q, right)
     exp = _sigma0_limits(S, K, T, r, q, right)
     for name in GREEKS:
-        assert_close(out[name], exp[name], atol=1e-12, rtol=1e-12, label=f"kink {right} {name}")
+        _assert_limit(out[name], exp[name], atol=1e-12, rtol=1e-12, label=f"kink {right} {name}")
     w = _w(right)
     assert_close(out["delta"], w * 0.5 * math.exp(-q * T), rtol=1e-14, label="kink delta = half")
     # vega: the one-sided derivative dV/dsigma at sigma = 0+ from the independent oracle
@@ -215,7 +224,7 @@ def test_sigma0_at_forward_atm_kink_conventions(right):
     live = _dlab(S, K, T, r, 1e-9, q, right)
     for name in ("price", "delta", "vega", "theta", "rho"):
         assert_close(live[name], out[name], atol=1e-7, label=f"kink {name}: sigma=1e-9 vs 0")
-    # gamma diverges there; the convention (0) is flagged in the diagnostics
+    # gamma diverges there; R2 (Phase 2): NaN (was 0), flagged in the diagnostics
     assert any("forward-ATM" in m for m in res.diagnostics.get("warnings", []))
 
 
@@ -233,8 +242,8 @@ def test_expiry_limits_use_spot_moneyness(right):
             if name == "theta" and s == K:
                 assert np.isnan(out["theta"][i]), "theta at T=0, S=K must be NaN (diverges)"
                 continue
-            assert_close(out[name][i], exp[name], atol=1e-12, rtol=1e-12,
-                         label=f"T=0 {right} {name} S={s}")
+            _assert_limit(out[name][i], exp[name], atol=1e-12, rtol=1e-12,
+                          label=f"T=0 {right} {name} S={s}")
 
 
 def test_diagnostics_count_zero_vol_and_zero_spot_cells_separately():
@@ -252,11 +261,11 @@ def test_diagnostics_count_zero_vol_and_zero_spot_cells_separately():
 
 @pytest.mark.parametrize("right", RIGHTS)
 def test_dirac_gamma_cells_are_flagged(right):
-    """r1[2] (documented, open owner decision): where gamma is a Dirac mass (T=0 at S=K with sigma>0;
-    sigma=0 at the forward-ATM kink) it is reported as 0, and the cell is flagged in diagnostics."""
+    """r1[2], owner decision R2 (Phase 2): where gamma is a Dirac mass (T=0 at S=K with sigma>0;
+    sigma=0 at the forward-ATM kink) it is NaN (Phase 1: 0), and the cell is flagged in diagnostics."""
     res = bs.price(np.array([90.0, 100.0]), 100.0, 0.0, 0.05, 0.25, 0.02, right=right, greeks=True)
     assert np.isnan(np.asarray(res.greeks.theta)[1]), "T=0, S=K theta diverges -> NaN"
-    assert_close(np.asarray(res.greeks.gamma)[1], 0.0, atol=1e-15, label="Dirac gamma reported as 0")
+    assert np.isnan(np.asarray(res.greeks.gamma)[1]), "R2: Dirac gamma is NaN"
     assert any("T=0 at S=K" in m and "gamma" in m for m in res.diagnostics.get("warnings", []))
     kink = bs.price(100.0, 100.0, 1.0, 0.05, 0.0, 0.05, right=right, greeks=True)
     assert any("forward-ATM" in m and "gamma" in m for m in kink.diagnostics.get("warnings", []))
@@ -288,7 +297,7 @@ def _sigma0_on_strike_limits(S, T, r, q, right) -> dict:
     return {
         "price": max(w * (fq - fr), 0.0),
         "delta": w * math.exp(-q * T) * ind,
-        "gamma": 0.0,
+        "gamma": math.nan if r == q else 0.0,  # R2 (Phase 2): r == q is a true kink -> NaN
         "vega": fq * math.sqrt(T) * _PHI0 if r == q else 0.0,
         "theta": w * (q * fq - r * fr) * ind,
         "rho": w * S * T * math.exp(-r * T) * ind,
@@ -308,8 +317,8 @@ def test_sigma0_on_strike_greeks_are_continuous_as_T_to_0(r, q, right):
         exp = _sigma0_on_strike_limits(S, T, r, q, right)
         for name in GREEKS:
             # price is O(S |r-q| T) <= 1e-7 here and the float gap may round it to 0: atol 1e-12
-            assert_close(out[name], exp[name], atol=1e-12, rtol=1e-12,
-                         label=f"{right} {name} r={r} q={q} T={T}")
+            _assert_limit(out[name], exp[name], atol=1e-12, rtol=1e-12,
+                          label=f"{right} {name} r={r} q={q} T={T}")
         assert_close(_pde_residual(out, S, r, q, 0.0), 0.0, atol=1e-12, label=f"PDE at S=K, T={T}")
     w = _w(right)
     at0 = _dlab(S, S, 0.0, r, 0.0, q, right)

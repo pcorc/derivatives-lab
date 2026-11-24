@@ -127,4 +127,5 @@ def test_t_to_zero_and_sigma_to_zero_edges():
     fwd_intr = np.maximum(KS * np.exp(-R * T) - S * np.exp(-Q * T), 0.0)
     assert np.allclose(pz, fwd_intr)
     g = bs.price(S, 100.0, 0.0, R, SIG, Q, right="call", greeks=True).greeks
-    assert np.isfinite(g.delta) and g.gamma == 0.0 and g.vega == 0.0
+    # owner decision R2 (Phase 2): the T = 0, S = K gamma is a Dirac mass -> NaN (Phase 1 pinned 0)
+    assert np.isfinite(g.delta) and np.isnan(g.gamma) and g.vega == 0.0

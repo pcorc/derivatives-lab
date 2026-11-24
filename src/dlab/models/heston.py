@@ -94,6 +94,26 @@ BS-implied-vol vega); extras dv0, dtheta per 1.00 of variance, dxi per 1.00 of v
 drho per 1.00 of correlation, dkappa per 1.00 per year; theta = dV/dt per calendar year;
 rho = dV/dr per 1.00 with q fixed. ``diagnostics["sensitivity_units"]`` states each.
 
+Phase 2 contract (owner decisions R1-R3, lead defaults D-inf / D-measure):
+- R1 return shapes (``dlab._util.arrays.finalize``): a 0-d strike gives Python floats for price,
+  stderr, every Greek, every ``extras`` entry and ``quad_error_estimate_by_strike``; an array
+  strike of any shape (including (1,) and 2-D) gives float64 arrays of the strike's shape (Phase
+  1 collapsed a one-element strike to floats and could not take a 2-D strike).
+- ``GreekVector.vega_kind = "sqrt_v0"`` on every branch (``diagnostics["vega_kind"]`` kept).
+- D-measure: ``measure = "Q-model:heston"`` (equal to the kept ``diagnostics["measure"]``);
+  ``model_id = "heston"`` (``price``) or ``"heston_mc"`` (``price_mc``).
+- R2: at T <= 1e-12 gamma at S = K is a Dirac mass (the payoff kink): NaN plus a
+  ``diagnostics["warnings"]`` entry (Phase 1: 0, no warning). Off the strike gamma, vega, rho and
+  the extras are 0 and theta is NaN (undefined at expiry, unchanged).
+- R3: ``price_mc`` seeds via ``dlab._util.rng.make_rng`` with default ``DEFAULT_SEED`` (= 0);
+  ``seed=None`` draws entropy recorded in ``diagnostics["seed"]``.
+- D-inf: +/-inf in S, K, T, r, q, kappa, theta, xi, rho or v0 raises ValueError naming the
+  argument (Phase 1: e.g. r = inf gave NaN, kappa = inf passed validation); ``n_paths`` (>= 2),
+  ``n_steps`` (>= 1), ``max_nodes`` and ``n_nodes`` must be integers and ``u_max`` finite
+  (Phase 1: ``price_mc`` did not validate n_paths / n_steps; n_steps = 0 divided by zero). NaN
+  inputs still propagate (``price_mc`` now short-circuits them with ``diagnostics["error"]``;
+  a NaN rho raised there before).
+
 Feller condition: ``feller_satisfied`` is 2 kappa theta - xi^2 >= -1e-12 max(2 kappa theta,
 xi^2), i.e. the boundary is inclusive up to rounding (2*2*0.04 - 0.4**2 = -2.8e-17 in float64).
 
@@ -104,7 +124,8 @@ catalog #9) and positivity is handled by scheme, not np.abs (bug #10). When 2 ka
 Sources: Heston (1993) eqs. 10-18, 27; Albrecher, Mayer, Schoutens, Tistaert (2007) "The little
 Heston trap"; Gatheral (2006) ch. 2; Lord and Kahl (2010); Gil-Pelaez (1951); spec
 SPEC_heston_pq_box_rates §3.3-3.8; ERRATA HP-01, HP-02, HP-11, HP-13, HP-16, HP-17, HP-18,
-HP-24, HP-28, MS-08, MS-19, MS-27, DO-01.
+HP-24, HP-28, MS-08, MS-19, MS-27, DO-01; Phase 2 interface contract §0 (R1, R2, R3), §1 (D-inf,
+D-measure), §9.
 
 Limitations:
 - European only. Puts and calls share one integral pair; parity holds to rounding, so a parity
@@ -120,7 +141,8 @@ Limitations:
   (the error estimate covers prices, not their differences). With a loose ``quad_tol`` (up to
   1e-4) prices, and so Greeks, are correspondingly loose.
 - Worthless options can come back O(1e-14 * S) negative from rounding; prices are not clipped.
-- T <= 1e-12 returns the payoff; at expiry theta is undefined and reported as NaN.
+- T <= 1e-12 returns the payoff (``price_mc`` too, exactly, SE 0); at expiry theta is undefined and
+  reported as NaN.
 - kappa - rho xi < 0 (share-measure variance explosive in mean) is flagged in diagnostics and
   priced to quad_tol up to |kappa - rho xi| tau = 300 (head grading, step 2); beyond that every
   strike is NaN with a diagnostic. The suite verifies the regime against the shifted-contour
@@ -137,9 +159,19 @@ import math
 import numpy as np
 from scipy.special import ndtr
 
-from .._util.validate import central_bump, check_lognormal_inputs, check_right
+from .._util.arrays import as_float_array
+from .._util.rng import DEFAULT_SEED, make_rng
+from .._util.validate import (
+    central_bump,
+    check_finite_or_nan,
+    check_lognormal_inputs,
+    check_right,
+)
 from ..core.result import GreekVector, PricingResult
+from .monte_carlo import _check_count, _r1, _strikes
 
+_MEASURE = "Q-model:heston"
+_VEGA_KIND = "sqrt_v0"
 _LEGACY_U_MAX = 200.0
 _LEGACY_N_NODES = 160
 _N_GL = 16
@@ -504,7 +536,7 @@ def _greeks(S, K, T, r, q, p, right, nodes, px, P1, Q1):
         "dkappa": d_param("kappa", kappa, min(1e-4, 1e-2 * kappa), 0.5 * kappa),
     }
     return GreekVector(delta=delta, gamma=gamma, vega=vega, theta=theta_g, rho=rho_g,
-                       extras=extras)
+                       extras=extras, vega_kind=_VEGA_KIND)
 
 
 _EXTRAS = ("dv0", "dtheta", "dxi", "drho", "dkappa")
@@ -513,7 +545,7 @@ _EXTRAS = ("dv0", "dtheta", "dxi", "drho", "dkappa")
 def _const_greeks(n, delta, theta, rho, fill=0.0):
     z = np.full(n, fill)
     return GreekVector(delta=delta, gamma=z.copy(), vega=z.copy(), theta=theta, rho=rho,
-                       extras={k: z.copy() for k in _EXTRAS})
+                       extras={k: z.copy() for k in _EXTRAS}, vega_kind=_VEGA_KIND)
 
 
 def _nan_greeks(n):
@@ -554,13 +586,19 @@ def _mask_greeks(gv, nan_mask):
     return gv
 
 
-def _require_scalars(fn: str, **named) -> None:
+def _require_scalars(fn: str, **named) -> tuple[float, ...]:
     """Only K is vectorized (review r7[9]): reject array S, T, r, q and model parameters with a
-    clean ValueError instead of numpy's 'only 0-dimensional arrays' TypeError."""
+    clean ValueError instead of numpy's 'only 0-dimensional arrays' TypeError, then D-inf: the
+    model parameters must be finite or NaN ("kappa must be finite or NaN ..."). Returns the
+    values as floats (non-numeric input raises ValueError naming the argument)."""
     for name, v in named.items():
         if np.ndim(v) != 0:
             raise ValueError(f"heston.{fn} is vectorized over K only: {name} must be a scalar "
                              f"(got shape {np.shape(v)})")
+    vals = {k: float(as_float_array(v, k)) for k, v in named.items()}   # None -> ValueError
+    check_lognormal_inputs(S=vals["S"], T=vals["T"], r=vals["r"], q=vals["q"])
+    check_finite_or_nan(**{k: v for k, v in vals.items() if k not in ("S", "T", "r", "q")})
+    return tuple(vals.values())
 
 
 def _feller(kappa, theta, xi):
@@ -604,23 +642,22 @@ def price(
     propagate to NaN prices and Greeks. See the module docstring.
     """
     check_right(right)
-    _require_scalars("price", S=S, T=T, r=r, q=q, kappa=kappa, theta=theta, xi=xi, rho=rho, v0=v0)
-    K = np.atleast_1d(np.asarray(K, dtype=float))
-    S, T, r, q = (float(x) for x in (S, T, r, q))
-    kappa, theta, xi, rho, v0 = (float(x) for x in (kappa, theta, xi, rho, v0))
-    check_lognormal_inputs(S=S, K=K, T=T)
+    S, T, r, q, kappa, theta, xi, rho, v0 = _require_scalars(
+        "price", S=S, T=T, r=r, q=q, kappa=kappa, theta=theta, xi=xi, rho=rho, v0=v0)
+    K, K_shape = _strikes(K)
+    check_lognormal_inputs(K=K)
     if kappa <= 0 or theta <= 0 or v0 <= 0 or xi < 0 or rho <= -1.0 or rho >= 1.0:
         raise ValueError("require kappa, theta, v0 > 0, xi >= 0 and -1 < rho < 1")
     if not 0.0 < quad_tol <= 1e-4:
         raise ValueError("quad_tol must be in (0, 1e-4]")
-    if int(max_nodes) < 8 * _N_GL:
-        raise ValueError(f"max_nodes must be >= {8 * _N_GL}")
+    max_nodes = _check_count("max_nodes", max_nodes, 8 * _N_GL)
     legacy = u_max is not None or n_nodes is not None
     if legacy:
         u_max = _LEGACY_U_MAX if u_max is None else float(u_max)
-        n_nodes = _LEGACY_N_NODES if n_nodes is None else int(n_nodes)
-        if not (u_max > 0 and n_nodes >= 2):
-            raise ValueError("legacy quadrature needs u_max > 0 and n_nodes >= 2")
+        n_nodes = _LEGACY_N_NODES if n_nodes is None else _check_count("n_nodes", n_nodes, 2)
+        if not (math.isfinite(u_max) and u_max > 0):
+            raise ValueError(f"legacy quadrature needs a finite u_max > 0 and n_nodes >= 2, "
+                             f"got u_max={u_max!r}")
     p = (kappa, theta, xi, rho, v0)
     feller, feller_ok = _feller(kappa, theta, xi)
     kmrx = kappa - rho * xi
@@ -657,6 +694,13 @@ def price(
             itm = np.where(sign * (S - K) > 0, 1.0, np.where(S == K, 0.5, 0.0))
             gv = _const_greeks(n, sign * itm, np.full(n, np.nan), np.zeros(n))
             diag["warnings"].append("theta is undefined at expiry: reported as NaN")
+            at_k = S == K
+            if np.any(at_k):   # R2: the payoff kink is a Dirac mass in gamma (was 0)
+                gv.gamma = np.where(at_k, np.nan, gv.gamma)
+                diag["warnings"].append(
+                    f"T = 0 at S = K ({int(np.count_nonzero(at_k))} strike(s)): gamma is a Dirac "
+                    "mass at the payoff kink and is reported as NaN (R2); delta uses the half "
+                    "convention")
     elif S == 0.0:
         px = np.zeros(n) if right == "call" else K * dr
         px = np.where(np.isnan(K), np.nan, px)
@@ -720,8 +764,8 @@ def price(
 
     if greeks:
         gv = _mask_greeks(gv, np.isnan(px))
-    res = PricingResult(px, gv, diagnostics=diag)
-    return _maybe_scalar(res, K)
+    res = PricingResult(px, gv, diagnostics=diag, measure=_MEASURE, model_id="heston")
+    return _r1(res, K_shape, ("quad_error_estimate_by_strike",))
 
 
 def price_mc(
@@ -738,7 +782,7 @@ def price_mc(
     v0: float = 0.04,
     n_paths: int = 40_000,
     n_steps: int = 64,
-    seed=None,
+    seed=DEFAULT_SEED,
 ) -> PricingResult:
     """Full-truncation Euler Monte Carlo (independent cross-check for the CF). Vectorized over K
     only.
@@ -748,16 +792,44 @@ def price_mc(
     with corr(Z_s, Z_v) = rho. The asset leg uses the SIMULATED v_t^+. When the Feller condition
     2 kappa theta >= xi^2 fails (beyond rounding) the scheme is biased (variance mass near 0 is
     mis-represented); the diagnostics then carry a warning.
+
+    ``n_paths`` must be an integer >= 2 and ``n_steps`` an integer >= 1. ``seed`` defaults to
+    ``DEFAULT_SEED`` (= 0, reproducible); ``None`` draws fresh entropy recorded in
+    ``diagnostics["seed"]``; a Generator is used in place (recorded as "generator"). A NaN in
+    S, T, r, q or a model parameter returns NaN price and stderr plus
+    ``diagnostics["error"] = "NaN input"`` without simulating. T <= 1e-12 returns the payoff
+    max(w (S - K), 0) exactly with SE 0 and simulates nothing (``diagnostics["sampling"] =
+    "deterministic_limit"``; fix round E8: exp(log S) gave 4.3e-14 at S = K). Returns measure
+    ``"Q-model:heston"``, model_id ``"heston_mc"``, R1 shapes.
     """
     check_right(right)
-    _require_scalars("price_mc", S=S, T=T, r=r, q=q, kappa=kappa, theta=theta, xi=xi, rho=rho,
-                     v0=v0)
-    rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
-    K = np.atleast_1d(np.asarray(K, dtype=float))
-    S, T, r, q = (float(x) for x in (S, T, r, q))
-    check_lognormal_inputs(S=S, K=K, T=T)
-    if kappa <= 0 or theta <= 0 or v0 <= 0 or xi < 0 or not (-1.0 < rho < 1.0):
+    S, T, r, q, kappa, theta, xi, rho, v0 = _require_scalars(
+        "price_mc", S=S, T=T, r=r, q=q, kappa=kappa, theta=theta, xi=xi, rho=rho, v0=v0)
+    K, K_shape = _strikes(K)
+    check_lognormal_inputs(K=K)
+    if kappa <= 0 or theta <= 0 or v0 <= 0 or xi < 0 or rho <= -1.0 or rho >= 1.0:
         raise ValueError("require kappa, theta, v0 > 0, xi >= 0 and -1 < rho < 1")
+    n_paths = _check_count("n_paths", n_paths, 2)
+    n_steps = _check_count("n_steps", n_steps, 1)
+    rng, seed_info = make_rng(seed)
+    diag = {"model": "heston_mc", "measure": _MEASURE, "scheme": "full_truncation_euler",
+            "n_paths": n_paths, "n_steps": n_steps, **seed_info}
+    label = dict(measure=_MEASURE, model_id="heston_mc")
+    if any(math.isnan(x) for x in (S, T, r, q, kappa, theta, xi, rho, v0)):
+        nan = np.full(K.shape, np.nan)
+        diag.update(error="NaN input", warnings=[])
+        return _r1(PricingResult(nan, stderr=nan.copy(), diagnostics=diag, **label), K_shape)
+    feller, feller_ok = _feller(kappa, theta, xi)
+    if T <= _T_EXPIRY:
+        # S_T = S: the payoff exactly, SE 0, nothing simulated (exp(log S) != S in floating
+        # point gave 4.3e-14 at S = K before; fix round E8)
+        sign = 1.0 if right == "call" else -1.0
+        px = np.maximum(sign * (S - K), 0.0)
+        diag.update({"sampling": "deterministic_limit", "note": "T->0 payoff (no simulation)",
+                     "mean_negative_variance_fraction": 0.0, "feller_2kt_minus_xi2": feller,
+                     "feller_satisfied": feller_ok, "warnings": []})
+        se = np.where(np.isnan(px), np.nan, 0.0)
+        return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)
     dt = T / n_steps
     sqdt = np.sqrt(dt)
     x = np.full(n_paths, np.log(S))
@@ -776,35 +848,13 @@ def price_mc(
     pay = np.exp(-r * T) * np.maximum(sign * (ST[:, None] - K[None, :]), 0.0)
     px = pay.mean(axis=0)
     se = pay.std(axis=0, ddof=1) / np.sqrt(n_paths)
-    feller, feller_ok = _feller(kappa, theta, xi)
     warnings = []
     if not feller_ok:
         warnings.append(
             f"Feller condition violated (2 kappa theta = {2.0 * kappa * theta:.6g} < xi^2 = "
             f"{xi**2:.6g}): full-truncation Euler is biased here; use more steps or the CF "
             "price as the reference")
-    res = PricingResult(
-        px, stderr=se,
-        diagnostics={"model": "heston_mc", "measure": "Q-model:heston",
-                     "scheme": "full_truncation_euler",
-                     "n_paths": n_paths, "n_steps": n_steps,
-                     "mean_negative_variance_fraction": neg_frac / n_steps,
-                     "feller_2kt_minus_xi2": feller, "feller_satisfied": feller_ok,
-                     "warnings": warnings},
-    )
-    return _maybe_scalar(res, K)
-
-
-def _maybe_scalar(res: PricingResult, K: np.ndarray) -> PricingResult:
-    if K.size == 1:
-        res.price = float(np.asarray(res.price).ravel()[0])
-        if res.stderr is not None:
-            res.stderr = float(np.asarray(res.stderr).ravel()[0])
-        if res.greeks is not None:
-            for f in ("delta", "gamma", "vega", "theta", "rho"):
-                v = getattr(res.greeks, f)
-                if v is not None:
-                    setattr(res.greeks, f, float(np.asarray(v).ravel()[0]))
-            res.greeks.extras = {k: float(np.asarray(v).ravel()[0])
-                                 for k, v in res.greeks.extras.items()}
-    return res
+    diag.update({"mean_negative_variance_fraction": neg_frac / n_steps,
+                 "feller_2kt_minus_xi2": feller, "feller_satisfied": feller_ok,
+                 "warnings": warnings})
+    return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)

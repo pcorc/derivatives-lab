@@ -807,8 +807,11 @@ def test_mc_expiry_greeks_equal_closed_form_limits(right):
         assert_close(_px(res), np.maximum(w * (S - K), 0.0), atol=1e-12, label=f"T={T} payoff")
         assert_close(res.stderr, 0.0, atol=1e-15, label=f"T={T} price SE")
         assert_close(res.greeks.delta, w * ind, atol=1e-12, label=f"T={T} delta")
-        for g in ("gamma", "vega", "rho"):
+        for g in ("vega", "rho"):
             assert_close(getattr(res.greeks, g), 0.0, atol=1e-12, label=f"T={T} {g}")
+        gm = np.asarray(res.greeks.gamma)   # Phase 2 R2: NaN at the Dirac cell S = K (was 0)
+        assert_close(gm[K != S], 0.0, atol=1e-12, label=f"T={T} gamma")
+        assert np.all(np.isnan(gm[K == S]))
         th = np.asarray(res.greeks.theta)
         off = K != S
         assert_close(th[off], (w * (q * S - r * K) * ind)[off], atol=1e-10, label=f"T={T} theta")
@@ -832,7 +835,7 @@ def test_mc_zero_vol_forward_kink_greeks_equal_closed_form_limits(right):
     dq, dr = np.exp(-q * T), np.exp(-r * T)
     assert_close(res.price, 0.0, atol=1e-12, label="kink price")
     assert_close(res.greeks.delta, 0.5 * w * dq, atol=1e-12, label="kink delta")
-    assert_close(res.greeks.gamma, 0.0, atol=1e-12, label="kink gamma")
+    assert np.isnan(res.greeks.gamma)   # Phase 2 R2: Dirac gamma at the forward kink is NaN (was 0)
     assert_close(res.greeks.theta, 0.0, atol=1e-10, label="kink theta")
     assert_close(res.greeks.rho, 0.5 * w * 100.0 * T * dr, atol=1e-10, label="kink rho")
     assert_close(res.greeks.vega, S * dq * np.sqrt(T) * norm.pdf(0.0), atol=1e-10,

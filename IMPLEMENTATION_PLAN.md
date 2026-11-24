@@ -10,8 +10,8 @@
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Governance & hygiene | **complete — approved** (2026-11-23, commit 4414b2d) |
-| 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | **complete — awaiting owner review** (2026-11-23, branch `spec-integration/phase-1`, v0.2.0; 1115 passed / 1 skipped on numpy 2.5.5 and 1.26.4; not committed) |
-| 2 | Greeks & data substrate | not started |
+| 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | **complete — approved** (2026-11-23, commit f7891ae) |
+| 2 | Greeks & data substrate | **complete** (2026-11-23, branch `spec-integration/phase-2`, v0.3.0; 4494 passed / 7 skipped on numpy 2.5.5 and 1.26.4) |
 | 3 | Exposure & attribution engine | not started |
 | 4 | Defined-outcome structures engine | not started |
 | 5 | Model-free variance, Merton-73, BS-73 corporate | not started |
@@ -26,7 +26,8 @@ Merton-1973 bounds checker, P-vs-Q measures and the hedge-ratio ladder. An untra
 now holds 12 ChatGPT-derived specifications (~600 KB). Goal: **expand the existing library from the
 specs, not rebuild it**, starting with desk tooling. This document is the Stage-2
 deliverable (architecture + plan); implementation proceeds one phase at a time, **stopping for owner review
-at every phase boundary**.
+at every phase boundary** (superseded 2026-11-23 for Phases 2–8 by the owner's Execution decision below: phases
+run back to back, with a local commit after each).
 
 **How the review was done (25 agents, read-only).** Every spec was read in full and gap-checked
 against the code with file:line evidence. Each spec's math claims were then **adversarially verified**
@@ -46,6 +47,18 @@ locally; `docs/papers/*.md` are reviews, not primary sources.
 | D6 | **Cap basis:** `solve_plug` takes both `reference` and `strike_setting_level`; strikes come off the strike level; cap reported vs both, strike level primary |
 | D7 | **Cash sleeve** accrues `(1−m)·S0·exp(r_sleeve·t)` (default r_sleeve = pricing rate) with optional expense drag |
 | D8 | **Specs immutable** plus `specs/ERRATA.md`; `_v2.md` → `SPEC_black_scholes_1973_v2.md`; the two BS specs form one merged requirement set |
+
+**Owner decisions (2026-11-23, Phase 1 review)**
+
+| # | Decision |
+|---|---|
+| R1 | **Return shapes (numpy rule):** if every numeric input is 0-d, price, stderr and every numeric Greek field (and per-cell extras) are Python `float`; if any input has ndim ≥ 1 they are `ndarray`s of the broadcast shape (shape (1,) stays (1,)). Implemented once in `dlab._util.arrays` (in force since P2) |
+| R2 | **Dirac gamma** (T = 0 at S = K; σ = 0 at a forward kink; American exercise kinks) is **NaN plus a diagnostics warning**, not 0; higher-order Greeks that diverge there are NaN too (in force since P2) |
+| R3 | **Default Monte Carlo seed:** every stochastic function defaults to `seed=dlab._util.rng.DEFAULT_SEED` (0); an explicit `seed=None` draws OS entropy and records it in `diagnostics["seed"]` for replay (in force since P2) |
+| — | **Execution:** run the remaining phases back to back, with a local commit after each phase (no push) |
+
+Lead defaults reported with these decisions and awaiting confirmation: D-inf (±inf in any numeric input raises
+ValueError naming the argument) and D-measure (`PricingResult.measure` / `model_id` set by every pricer).
 
 ---
 

@@ -19,12 +19,18 @@ Validation (plan Phase 1, docs/conventions.md §5), in ``__post_init__``
     * sigma is None (no Black-Scholes volatility given) or >= 0 elementwise (sigma = 0 is valid:
       forward-moneyness limits);
     * rate and div_yield must be finite, as scalars AND elementwise as arrays (one rule; arrays
-      broadcast for scenarios);
+      broadcast for scenarios); a non-numeric rate / div_yield (string, None, object) raises the
+      same named ValueError (Phase 2; before: numpy's raw 'could not convert' ValueError or a
+      TypeError);
+    * D-inf (Phase 2): +/-inf spot or sigma raises ValueError naming the field ("invalid Market:
+      spot S must be finite or NaN ..."), via ``check_lognormal_inputs``; so does an infinite or
+      non-numeric T in ``forward``;
     * NaN spot / sigma are accepted and propagate to NaN prices (missing data stays visibly
       missing); negative rates and yields are valid.
 
 Sources: IMPLEMENTATION_PLAN §1.2 (rows ``api.py, market.py`` and "Option/Market validation"),
-    §2.2 (``market.py``: validation, forward); docs/conventions.md §5 input policy.
+    §2.2 (``market.py``: validation, forward); docs/conventions.md §5 input policy; Phase 2
+    interface contract §1 (D-inf), §9.
 
 Limitations
     * ``sigma`` is a single flat volatility (scalar or array), not a surface; models that do not use
@@ -37,6 +43,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .._util.arrays import as_float_array
 from .._util.validate import check_lognormal_inputs
 
 
@@ -62,9 +69,16 @@ def _check_not_none(prefix: str = "", **fields) -> None:
 
 
 def _check_finite(name: str, x) -> None:
-    a = np.asarray(x, dtype=float)
+    """rate / div_yield: real-numeric and finite (scalar or every entry; NaN and +/-inf raise).
+    Non-numeric input (a string, None, an object) raises the same named ValueError instead of
+    numpy's raw conversion error."""
+    msg = f"Market.{name} must be finite (scalar or every array entry), got {x!r}"
+    try:
+        a = as_float_array(x, f"Market.{name}")
+    except ValueError:
+        raise ValueError(msg) from None
     if not np.all(np.isfinite(a)):
-        raise ValueError(f"Market.{name} must be finite (scalar or every array entry), got {x!r}")
+        raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,10 +107,10 @@ class Market:
         """Forward price F(T) = spot * exp((rate - div_yield) * T) for T in years (T >= 0).
 
         Broadcasts over array T and array Market fields; F(0) = spot; NaN spot gives NaN.
-        Raises ValueError for T None or T < 0 (elementwise)."""
+        Raises ValueError for T None, non-numeric, +/-inf or T < 0 (elementwise)."""
         _check_not_none("Market.forward: ", T=T)
+        check_lognormal_inputs(T=T)   # named errors for non-numeric / inf / negative T
         T = np.asarray(T, dtype=float)
-        check_lognormal_inputs(T=T)
         return np.asarray(self.spot, dtype=float) * np.exp(
             (np.asarray(self.rate, dtype=float) - np.asarray(self.div_yield, dtype=float)) * T
         )

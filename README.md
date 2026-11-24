@@ -44,23 +44,31 @@ derivatives-lab/
 ├── references/
 │   └── resources.md                 ← ledger of studied external resources + licenses
 ├── tools/trace_check.py             ← verifies TRACEABILITY.md against code, tests and ERRATA
-├── pyproject.toml                   ← dlab 0.2.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── pyproject.toml                   ← dlab 0.3.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]
 └── src/
-    └── dlab/                        ← THE LIBRARY (Phase 1, all 7 model families)
-        ├── _util/compat.py              version-stable numerics (trapezoid), lazy optional imports
-        ├── core/                        instruments, market, GreekVector/PricingResult
+    └── dlab/                        ← THE LIBRARY (Phases 1-2, all 7 model families)
+        ├── _util/                       compat (trapezoid, lazy optional imports), arrays (R1 return
+        │                                shapes), rng (R3 default seed), validate (input policy)
+        ├── core/                        instruments, market, GreekVector/PricingResult, daycount
+        │                                (ACT/365F, sessions), curves (DiscountCurve, VarianceSpec,
+        │                                DividendSchedule)
         ├── models/                      black_scholes, binomial (CRR+LR), monte_carlo,
         │                                finite_difference, approximations (BAW+BjS-1993),
         │                                merton, heston
+        ├── greeks/                      bsm (closed-form BSM Greeks to 3rd order), numerical
+        │                                (model-agnostic FD Greeks), units (display layer)
+        ├── data/                        schemas (chain snapshot, series, BookRow), synthetic
+        │                                (bs_chain, gbm_paths), io (lazy pandas)
         ├── vol/implied.py               Brent implied vol, no-arb guarded
         ├── statarb/hedge_ratios.py      the hedge-ratio calculator (ladder + report)
         ├── diagnostics.py               Merton-1973 rational-bounds checker
         ├── measures.py                  P vs Q: Breeden-Litzenberger, fear ratio, MFIV, VRP, Heston Eq. 27
         ├── api.py                       dlab.price(option, market, model=..., greeks=False)
-        └── tests/                       1116 tests (1115 pass, 1 skipped until plan Phase 7): legacy
-                                         battery, infra/, pricing/, vol/, statarb/, diagnostics/,
-                                         catalog/ (bug catalog #1–#15), oracles/ — ~25 s
+        └── tests/                       4501 tests (4494 pass; 7 skipped: 1 until plan Phase 7, 6 need
+                                         pandas): legacy battery, infra/, pricing/, greeks/, core/,
+                                         data/, vol/, statarb/, diagnostics/, catalog/ (bug catalog
+                                         #1–#15), oracles/ — ~75 s
 ```
 
 ## Using the library
@@ -94,8 +102,8 @@ report = dlab.statarb.hedge_ratio_report(y_prices, x_prices, window=60)
 
 ## What's coming (see IMPLEMENTATION_PLAN.md for execution order; ROADMAP.md for the long-range map)
 
-Execution now follows the spec-integration plan, desk tooling first: P1 foundation fixes → P2 higher-order Greeks &
-data substrate → P3 exposure & P&L attribution → P4 defined-outcome (buffer/cap) engine → P5 variance swaps,
+Execution now follows the spec-integration plan, desk tooling first: P1 foundation fixes (done) → P2 higher-order
+Greeks & data substrate (done) → P3 exposure & P&L attribution → P4 defined-outcome (buffer/cap) engine → P5 variance swaps,
 Merton-1973 closed forms, BS-1973 corporate → P6 GARCH/rough-vol forecasting → P7 calibration & box rates →
 P8 paper replications. The original roadmap items below map onto those phases (see ROADMAP.md).
 

@@ -742,6 +742,12 @@ def test_nonfinite_inputs_with_greeks_give_nan_greeks_r4_2(method, name, bad):
     args = dict(S=100.0, K=np.array([90.0, 100.0]), T=1.0, r=0.05, sigma=0.2, q=0.0,
                 right="put", method=method)
     args[name] = bad
+    if np.isinf(bad):
+        # Phase 2 D-inf: +/-inf in any input (S, T, r, sigma, q) now raises ValueError naming
+        # the argument (was NaN + status 'nonfinite_input').
+        with pytest.raises(ValueError, match=rf"\b{name} must be finite or NaN"):
+            apx.price(**args, greeks=True)
+        return
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         res = apx.price(**args, greeks=True)
@@ -827,8 +833,11 @@ def test_expiry_greeks_are_the_payoff_limits_r7_6(method, right):
     theta_ref = np.where(S == K, np.nan, np.minimum(w * (q * S - r * K), 0.0) * itm)
     got = {n: np.array([getattr(g, n) for g in gs]) for n in _GREEKS}
     assert_close(got["delta"], w * ind, atol=1e-15, label="delta")
-    for name in ("gamma", "vega", "rho"):
+    for name in ("vega", "rho"):
         assert_close(got[name], 0.0 * S, atol=1e-15, label=name)
+    # Phase 2 owner decision R2: gamma at the T = 0, S = K Dirac cell is NaN (was 0)
+    assert np.isnan(got["gamma"][1])
+    assert_close(got["gamma"][[0, 2]], 0.0, atol=1e-15, label="gamma off the strike")
     assert np.isnan(got["theta"][1])
     assert_close(got["theta"][[0, 2]], theta_ref[[0, 2]], atol=1e-12, label="theta")
 
@@ -912,7 +921,8 @@ def test_sigma_zero_spot_kink_greeks_are_not_bump_artefacts_r7_6(method):
     (1/h) and vega 0.092 (V(h)/h with V = O(sigma^2)); binomial/FDM give 0 and 0. Delta at the
     kink uses the half convention and the cell carries a diagnostic warning."""
     res = _price(100.0, 100.0, 0.5, 0.03, 0.0, 0.01, "put", method, greeks=True)
-    assert_close(res.greeks.gamma, 0.0, atol=1e-15, label="gamma")
+    # Phase 2 owner decision R2: the kink's Dirac gamma is NaN (was 0; binomial/FDM agree)
+    assert np.isnan(res.greeks.gamma), res.greeks.gamma
     assert_close(res.greeks.vega, 0.0, atol=1e-15, label="vega")
     assert_close(res.greeks.delta, -0.5, atol=1e-15, label="delta (half convention)")
     assert any("kink" in x for x in res.diagnostics.get("warnings", [])), res.diagnostics

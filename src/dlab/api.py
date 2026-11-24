@@ -24,16 +24,27 @@ Validation (plan Phase 1; no silent defaults, no plausible-looking wrong numbers
       numpy-version-dependent DeprecationWarning for one-element arrays).
     Inputs themselves are validated by ``Option`` / ``Market`` and by each pricer.
 
-Randomness
-    ``model="monte_carlo"`` forwards ``seed=`` (int or numpy Generator) to
-    ``monte_carlo.price``. The result is reproducible ONLY when seed= is passed: the functional
-    default ``seed=None`` (unchanged) draws fresh OS entropy, so two identical calls without a seed
-    return different prices.
+Randomness (owner decision R3, Phase 2)
+    ``model="monte_carlo"`` forwards ``seed=`` to ``monte_carlo.price``, whose default is
+    ``dlab._util.rng.DEFAULT_SEED`` (= 0): two identical calls without a seed are reproducible and
+    return the same price. ``seed=None`` passed explicitly draws fresh OS entropy and records it in
+    ``diagnostics["seed"]`` (``diagnostics["seed_drawn"] = True``), so the run can be replayed with
+    ``seed=diagnostics["seed"]``; a numpy Generator is used in place (recorded as "generator").
+    (Phase 1: the default was fresh, unrecorded entropy.)
+
+Return shapes (owner decision R1, Phase 2)
+    If every numeric input the model uses (spot, strike, expiry, rate, div_yield, and sigma for
+    every model except heston, which ignores it) is 0-d, price, stderr and every Greek field are
+    Python floats; otherwise they are float64 arrays of the broadcast shape (a shape-(1,) strike
+    stays shape (1,)). Applied here with ``dlab._util.arrays.finalize`` on top of the pricers' own
+    R1, so the dispatcher's contract does not depend on any one engine. Measure labels and
+    model_id come from the pricer (e.g. "Q-model:heston" / "heston").
 
 Sources: IMPLEMENTATION_PLAN §1.2 (row ``api.py, market.py``: "Market.sigma=None gives a silent NaN
     (BS) or TypeError; Heston silently uses default params"); docs/conventions.md §5 (input policy,
     randomness via seed=); Phase 1 review findings r1[0] (European on an American-only model),
-    r1[5] (Monte Carlo seed), r7[9] (array inputs on strike-only models).
+    r1[5] (Monte Carlo seed), r7[9] (array inputs on strike-only models); Phase 2 interface
+    contract §0 (R1, R3), §1 (D-measure), §9.
 
 Limitations
     * Heston ignores ``market.sigma`` (its volatility state is v0); a sigma set on the Market is
@@ -47,6 +58,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ._util.arrays import all_scalar, finalize
 from .core.instruments import Option
 from .core.market import Market
 from .core.result import PricingResult
@@ -105,11 +117,24 @@ def price(
     Extra **params flow to the model (e.g. steps=, n_paths=, seed=). Heston requires
     kappa, theta, xi, rho, v0 and Merton requires lam, mu_j, delta explicitly.
     American style needs 'binomial', 'finite_difference', 'baw' or 'bjs'; 'baw' and 'bjs' price
-    American style only. Monte Carlo is reproducible only when seed= is passed.
+    American style only. Monte Carlo is reproducible by default (seed=DEFAULT_SEED = 0);
+    seed=None draws fresh entropy recorded in diagnostics["seed"].
     Raises ValueError for an unknown model, a style the model cannot price, a missing
     market.sigma where the model needs one, missing required model parameters, or array
     spot / expiry / rate / div_yield / sigma on a model that vectorizes over strike only.
+    Returns R1 shapes (floats for all-scalar inputs, else arrays of the broadcast shape).
     """
+    res = _dispatch(option, market, model, greeks, params)
+    used = [market.spot, option.strike, option.expiry, market.rate, market.div_yield]
+    if model != "heston":       # heston ignores market.sigma
+        used.append(market.sigma)
+    scalar = all_scalar(*used)
+    shape = None if scalar else np.broadcast_shapes(*(np.shape(x) for x in used if x is not None))
+    return finalize(res, scalar, shape=shape)
+
+
+def _dispatch(option: Option, market: Market, model: str, greeks: bool,
+              params: dict) -> PricingResult:
     if model not in _MODELS:
         raise ValueError(f"unknown model '{model}'; choose one of {', '.join(_MODELS)}")
     S, r, q = market.spot, market.rate, market.div_yield
