@@ -68,6 +68,75 @@ def test_as_float_array_rejects_non_numeric_naming_argument(bad):
         as_float_array(bad, "sigma")
 
 
+_BAD_NUMERIC = "sigma must be real-numeric (a float or a rectangular array of floats), got "
+
+
+@pytest.mark.parametrize("bad, shown", [
+    ("abc", "'abc'"),
+    (b"1", "b'1'"),
+    (1 + 2j, "(1+2j)"),
+    ([[1.0, 2.0], [3.0]], "[[1.0, 2.0], [3.0]]"),
+    ({"a": 1}, "{'a': 1}"),
+    (["x" * 10] * 10, repr(["x" * 10] * 10)[:77] + "..."),      # repr truncated at 80 chars
+    (np.array(["1.0"]), "array(['1.0'], dtype='<U3')"),
+])
+def test_as_float_array_error_messages_are_unchanged(bad, shown):
+    """The input-policy messages keep their exact text (repr of the input, cut to 80 characters)
+    now that the repr is built only on the error path (upstream item from the Phase 4 build)."""
+    with pytest.raises(ValueError) as ei:
+        as_float_array(bad, "sigma")
+    assert str(ei.value) == _BAD_NUMERIC + shown
+    with pytest.raises(ValueError) as ei:
+        as_float_array([1.0, None], "strike_K")
+    assert str(ei.value) == "strike_K must not be None (pass NaN to mark a missing value)"
+
+
+class _CountingArray(np.ndarray):
+    """A float64 ndarray subclass that counts ``repr`` calls (probe for an eager message)."""
+
+    calls = 0
+
+    def __repr__(self) -> str:
+        type(self).calls += 1
+        return super().__repr__()
+
+
+class _CountingList(list):
+    calls = 0
+
+    def __repr__(self) -> str:
+        type(self).calls += 1
+        return super().__repr__()
+
+
+def test_as_float_array_builds_no_repr_on_valid_input():
+    """Regression (Phase 4 upstream item): the error text used to be formatted eagerly, so every
+    valid call paid repr(x) (about 0.3 ms for a 100-element array). The repr is now built only
+    when the input is refused."""
+    _CountingArray.calls = _CountingList.calls = 0
+    a = np.arange(100.0).view(_CountingArray)
+    out = as_float_array(a, "K")
+    assert out.shape == (100,) and out.dtype == np.float64
+    lst = _CountingList([1.0, 2.0, 3.0])
+    assert as_float_array(lst, "K").shape == (3,)
+    assert (_CountingArray.calls, _CountingList.calls) == (0, 0)
+    bad = _CountingList(["x", "y"])
+    with pytest.raises(ValueError, match=r"\bK\b.*\['x', 'y'\]"):
+        as_float_array(bad, "K")
+    assert _CountingList.calls == 1                     # the message still shows the input
+
+
+@pytest.mark.performance
+def test_as_float_array_cost_on_float64_arrays():
+    """Reported timing with a generous bound: a valid float64 array costs microseconds, not the
+    repr of the array (before the fix about 300 us per call at n = 100, 58 us at n = 10,000)."""
+    import timeit
+    for n in (100, 10_000):
+        x = np.zeros(n)
+        per_call = min(timeit.repeat(lambda: as_float_array(x, "K"), number=200, repeat=5)) / 200
+        assert per_call < 25e-6, (n, per_call)
+
+
 # ---------------------------------------------------------------------------------------------
 # to_output
 # ---------------------------------------------------------------------------------------------

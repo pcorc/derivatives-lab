@@ -276,7 +276,8 @@ def test_tau_at_sources():
     at = [EXP_6M, None, None]
     b = _book(expiry=[np.nan, 0.25, np.nan], expiry_at=at)
     tau, src = b.tau_at(T_FRI)
-    assert_close(tau[:2], [0.5, 0.25], rtol=1e-15) and np.isnan(tau[2])
+    assert_close(tau[:2], [0.5, 0.25], rtol=1e-15)
+    assert np.isnan(tau[2])
     assert list(src) == ["expiry_at", "option.expiry", ""]
     tau_mon, _ = b.tau_at(T_MON)
     assert_close(tau_mon[0], 0.5 - 3.0 / 365.0, rtol=1e-15)
@@ -400,7 +401,8 @@ def test_p3_books_fixtures_are_consistent():
     fl = bk.four_leg_book()
     tau0, _ = fl.tau_at(bk.T_THU)
     tau1, _ = fl.tau_at(bk.T_FRI)
-    assert_close(tau0[:4], 1.0, rtol=1e-15) and assert_close(tau1[:4], 1 - 1 / 365, rtol=1e-14)
+    assert_close(tau0[:4], 1.0, rtol=1e-15)
+    assert_close(tau1[:4], 1 - 1 / 365, rtol=1e-14)
     opt = fl.is_option
     m0, m1 = thu.mark_of(fl.instrument_id[opt]), fri4.mark_of(fl.instrument_id[opt])
     dv = fl.units[opt] * (m1 - m0)

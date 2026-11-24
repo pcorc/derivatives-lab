@@ -34,6 +34,7 @@ markers = [
     "invariant: model-free identity or no-arbitrage invariant (tier T0)",
     "crossval: cross-method agreement, e.g. CF vs MC vs PDE (tier T2)",
     "slow: takes more than ~5 s; deselect with -m 'not slow'",
+    "performance: reported timing with a generous bound (Phase 4 contract §7); deselect with -m 'not performance'",
 ]
 
 [tool.ruff]

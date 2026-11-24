@@ -2,7 +2,7 @@
 
 > **Status:** APPROVED 2026-11-22 (owner decisions D1–D8 below). Living document: update the phase tracker,
 > and amend sections in place when a decision changes (record the change in CHANGELOG.md).
-> **Companion registers:** `specs/ERRATA.md` (275 verified corrections to the specs, as of Phase 3) ·
+> **Companion registers:** `specs/ERRATA.md` (278 verified corrections to the specs, as of Phase 4) ·
 > `specs/COMPONENT_CATALOG.md` (229 spec components with purpose / inputs / outputs / equations / dependencies /
 > acceptance) · `docs/TRACEABILITY.md` (spec → equation → function → test → output) · `AGENTS.md` (working rules).
 
@@ -12,8 +12,8 @@
 | 0 | Governance & hygiene | **complete — approved** (2026-11-23, commit 4414b2d) |
 | 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | **complete — approved** (2026-11-23, commit f7891ae) |
 | 2 | Greeks & data substrate | **complete** — committed 5c5f8a6 (2026-11-23, v0.3.0; 4494 passed / 7 skipped on numpy 2.5.5 and 1.26.4) |
-| 3 | Exposure & attribution engine | **complete** (2026-11-24, branch `spec-integration/phase-3`, v0.4.0; 6139 passed / 20 skipped on numpy 2.5.5, 6103 passed / 22 skipped on 1.26.4; deviations in §4 Phase 3) |
-| 4 | Defined-outcome structures engine | not started |
+| 3 | Exposure & attribution engine | **complete** — committed e7113ce (2026-11-24, v0.4.0; 6140 passed / 20 skipped on numpy 2.5.5, 6104 passed / 22 skipped on 1.26.4; deviations in §4 Phase 3) |
+| 4 | Defined-outcome structures engine | **complete** (2026-11-24, branch `spec-integration/phase-4`, v0.5.0; 7345 passed / 23 skipped on numpy 2.5.5, 7267 passed / 27 skipped on 1.26.4; deviations in §4 Phase 4) |
 | 5 | Model-free variance, Merton-73, BS-73 corporate | not started |
 | 6 | P-measure volatility | not started |
 | 7 | Q calibration & rates | not started |
@@ -118,7 +118,7 @@ ValueError naming the argument) and D-measure (`PricingResult.measure` / `model_
 
 ### 1.4 Spec errata
 `specs/ERRATA.md` is authoritative: 34 claims verified **incorrect**, 89 correct only with a **caveat**,
-12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 125 **additional** errors found by the
+12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 138 **additional** errors found by the
 adversarial reviewers. Its *Headline errata* table lists the 28 corrections with the largest effect on what gets
 built (e.g. DO-01 Heston cap 23.62% → 13.81%; GP-04 avg-mode double counting; RV-02 E10 exponent; BS-02 warrant
 factor; MS-03 Merton truncation). The same file records, per spec, stale claims about the repository and
@@ -179,7 +179,8 @@ src/dlab/
   attribution/ _schema.py, taylor.py, variance.py, infographic.py, states.py, revaluation.py,
                result.py, events.py, report.py                                   [N P3]
                recalibration.py [N P7]; panel.py, identification.py, synthetic.py [N P8]
-  structures/ definitions, marks, pricing, roll, mark, sensitivity, scenarios     [N P4]
+  structures/ _schema, definitions, marks, pricing, bridge, fixtures, roll, mark, sensitivity,
+              scenarios                                                           [N P4]
   diagnostics/ __init__ (re-export), rational_bounds.py                           [X P1 fixes; P5 battery]
   measures.py [X P0/P5]   varswaps/ [N P5]   structural/ [N P5]
   econometrics/ regression.py, timeseries_tests.py, covariance.py, garch_spec.py  [N P6]
@@ -257,9 +258,9 @@ Tags: **[R-exact]**/**[R-approx]** paper replication, **[M]** established method
 | `attribution.revaluation` [M]/[H] | Full; step-wise (configurable order incl. q); Shapley over k≤5 factors incl. q | positions, snapshots → contributions | adapters | GP §3.7-3.8 | telescoping and efficiency to 1e-12·max\|V\|; q-move test |
 | `attribution.variance` [M] | γ-θ: ½∫e^{r(T−t)}Γ_I S²(σ_R²−σ_I²)dt + carry term; ledger with explicit μ and financing | path, Greeks → split | bsm, MC paths | GP A8, GV §3.5, VS | MC mean P&L vs accumulator within a Bonferroni-z band |
 | `structures.definitions` / `marks` [X]/[H] | kw_only dataclasses; FlatVol, LogMoneynessSkew (frozen F), PerLegMarks; QuoteLadder deferred to P6 | K → σ(K) | daycount | DO §5.2 | sticky-strike invariance under a spot bump |
-| `structures.pricing` [M] | Adapters for BS, CRR/LR, FDM (per strike), Merton, Heston. Deep-leg assertion \|C(K_d)−(S·e^{−qT}−K_d·DF)\| < 1e-6; blotter IV = None for the deep leg | marks → price, Greeks | models, numerical | DO §3.7 | method rows within \|Δcap\| < 5 bp of BS (single criterion) |
+| `structures.pricing` [M] | Adapters for BS, CRR/LR, FDM (per strike), Merton, Heston. Deep-leg assertion \|C(K_d)−(S·e^{−qT}−K_d·DF)\| < 1e-6 (refined by ERRATA DO-26: `bs_iv` engines vs the BS closed form at the leg's σ, PDE grids at 1e-5·S; forward intrinsic only for model engines, as a negligibility assumption); blotter IV = None for the deep leg | marks → price, Greeks | models, numerical | DO §3.7 | method rows within \|Δcap\| < 5 bp of BS (single criterion) |
 | `structures.roll` [X] | brentq on Π(K_c) = m·reference; monotonicity pre-check; strike level per D6; existence diagnostics | terms, pricer → RollResult | pricing | DO §6.1 | T1: flat 16.2182%, skew 15.6756%, Merton 15.7565% (σ_d=0.1055936), Heston **13.8086%**; CRR-801 / FDM-301×200 rows; T2 Jacobian |
-| `structures.mark` [X] | NAV = Π_mark + sleeve(t) (D7); dollar Greeks via exposure; outcome status; payoff profile with corrected bounds | terms, marks, date → MarkResult | aggregation, units | DO §6.2 | inception identity to 1e-8·S0; DO-2 bounds |
+| `structures.mark` [X] | NAV = Π_mark + sleeve(t) (D7); dollar Greeks via exposure; outcome status; payoff profile with corrected bounds | terms, marks, date → MarkResult | aggregation, units | DO §6.2 | inception identity to 1e-8·S0; DO-04 bounds |
 | `structures.sensitivity` / `scenarios` [X] | cap_curve, leg_bump_jacobian (explicit S, r, q, T), compare_engines (method vs model); spot×vol grid | terms, marks → tables | roll | DO §6.3-6.4 | F1/F2 anchors at stated params (S=100, T=0.5, r=5%, q=1%: BS 7.1433, Merton 9.1557, Heston 6.7993) |
 
 ---
@@ -315,6 +316,48 @@ Every component follows the same loop: tests first → implement → run → fix
 - Ticket A and B terms as fixtures; F1–F7 and T1–T3 in `notebooks/defined_outcome.py`.
 - Ticket-B reconciliation shipped as a skipped test plus a runbook. F8 (American panel) deferred until its parameters are specified.
 - **Exit:** T1/T2/F1/F2 anchors (Heston corrected), an 11-item invariant battery with feasible tolerances, method effects < 5 bp.
+- **Done (2026-11-24, v0.5.0).** Build contract archived as `docs/contracts/phase4_contract.md`; rows TR-P4-01 to
+  TR-P4-20; conventions in `docs/conventions.md` §9; Ticket-B and custodian runbook
+  `docs/runbooks/ticket_b_reconciliation.md`; open owner questions in the CHANGELOG v0.5.0 entry. Exit met: T1 /
+  T2 caps within 1e-8 of an independent oracle (Heston 13.8086%); F1 / F2 prices to rtol 1e-12 (LR / CRR(201)
+  errors to 1e-9 / 1e-7, F2 Merton / Heston to 1e-10 / 1e-9); the 11-item battery plus tiers T0–T4; method rows
+  CRR-801 −0.94 bp, LR-801 +0.0002 bp, FDM 301×200 +0.16 bp.
+- **Deviations recorded at close-out** (contract §13.1; "§15 #n" is the owner question in the CHANGELOG v0.5.0
+  entry):
+  1. **Structures as Books (S10).** A structure is four European Option rows sharing `structure_id` in a
+     `dlab.exposure` Book (`structures.bridge`); there is no new Instrument type, `core.Position` is unchanged, and
+     a buffer-fund reset is a new `solve_plug` on the next period's terms (§15 #11; closes Phase 3 L6 for
+     structures).
+  2. **Battery item 10 re-scoped (S11).** Item 10 is "marks safety" (the DO-06 refusal of slope −3 marks; no silent
+     `PerLegMarks` extrapolation). The quote-ladder variant ships as a skipped test citing Phase 6 (§15 #6).
+  3. **Two term classes (S16).** `BufferCapTerms` (ratios, plug solved) and `SetStructure` (dollars, all four
+     set) replace SPEC §5.2's `strike_convention` field; `SetStructure.ratios()` converts (§15 #16).
+  4. **Deep-leg reference and tolerance (ERRATA DO-26).** The §3 card's two-sided 1e-6 check against forward
+     intrinsic is replaced by: `bs_iv` engines against the BS closed form at the leg's σ (1e-6 absolute; 1e-5·S for
+     PDE grids, whose error is the spatial truncation error), and Merton / Heston against forward intrinsic as a
+     negligibility assumption with typed kinds `arbitrage` / `negligibility` (§15 #5).
+  5. **`mark_structure` signature.** It takes a pricer object, not SPEC §5.2's `(valuation | T, spot, r, q,
+     marks)`, and defaults to `greeks=False` (AGENTS opt-in rule; SPEC says `greeks=True`; §15 #10).
+  6. **`cap_curve` scope.** It takes marks plus explicit spot / r / q / T and is BS-marks only, instead of SPEC
+     §5.2's `pricer_factory` (§15 #19).
+  7. **No default pricing spot (S1).** The pricing spot never defaults to the reference, whereas SPEC §6.1 says
+     "S0 — by default the reference".
+  8. **`variance_matched_sigma` raises on a binding floor** (`allow_floor=True` accepts it), whereas MC9's
+     `sqrt(max(·, ε))` floors silently.
+  9. **`PerLegMarks` inputs.** Strike and vol arrays plus a declared interpolator (and extrapolation), not SPEC
+     §5.2's `(mapping, interpolator)`.
+  10. **D6 through the terms.** D6's "solve_plug takes both reference and strike_setting_level" is realized as the
+      `BufferCapTerms` fields `reference` and `strike_setting_level`, not `solve_plug` arguments (§15 #20).
+  11. **D7's S0 is read as the reference** (S0 := ref), because S1 keeps the pricing spot separate.
+  12. **Typed exceptions subclass ValueError** (`StructureError` → `PlugExistenceError`, `DeepLegError`,
+      `MarksArbitrageError`, `ClockError`), so "invalid input raises ValueError" still holds (§15 #21).
+  13. **Plan wording.** The §3 card `structures.mark` read "DO-2 bounds"; it means ERRATA DO-04 and now says so.
+  14. **F6 plug zone computed.** The F6 figure shades the zone spanned by the solved plugs of the engine-table rows
+      (113.81%–116.22% of ref on the mock, all 7 rows), not the 112–122% band typed in SPEC §4 F6; the caption says
+      so (review R5-12; contract rule "no hand-typed numbers").
+  - **Module additions** (no behaviour deviation): `structures` also has `_schema.py` (constants, unit texts,
+    typed exceptions), `bridge.py` (the Book path) and `fixtures.py` (tickets, mock and pricer builders, mirroring
+    `data/fixtures/defined_outcome_tickets.json`); the §2.4 `StructureTerms` is `BufferCapTerms` / `SetStructure`.
 
 **Phase 5 — Model-free variance, Merton-73, BS-73 corporate.**
 - MC path engine: GBM/ABM with explicit μ, a Merton jump path simulator, Brownian-bridge barrier.

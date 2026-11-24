@@ -590,9 +590,12 @@ def test_snapshot_states_and_price_snapshot():
     st = snapshot_states(book, snap)
     assert set(st) >= {"S", "tau", "r", "sigma", "q", "tau_source", "vol_basis", "diagnostics"}
     assert_close(st["S"], [100.0, 100.0, 100.0], rtol=1e-15)
-    assert_close(st["tau"][:2], [0.5, 0.5], rtol=1e-15) and np.isnan(st["tau"][2])
-    assert_close(st["sigma"][:2], [0.20, 0.22], rtol=1e-15) and np.isnan(st["sigma"][2])
-    assert_close(st["q"][:2], [0.02, 0.02], rtol=1e-15) and np.isnan(st["q"][2])
+    assert_close(st["tau"][:2], [0.5, 0.5], rtol=1e-15)
+    assert np.isnan(st["tau"][2])
+    assert_close(st["sigma"][:2], [0.20, 0.22], rtol=1e-15)
+    assert np.isnan(st["sigma"][2])
+    assert_close(st["q"][:2], [0.02, 0.02], rtol=1e-15)
+    assert np.isnan(st["q"][2])
     assert_close(st["r"], 0.05, rtol=1e-15)
     assert list(st["tau_source"]) == ["expiry_at", "expiry_at", ""]
     assert list(st["vol_basis"]) == ["bs_iv", "bs_iv", ""]

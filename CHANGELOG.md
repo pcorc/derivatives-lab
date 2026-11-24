@@ -1,5 +1,340 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-11-24 — Spec integration, plan Phase 4: defined-outcome structures engine, v0.5.0 (branch `spec-integration/phase-4`)
+
+Phase 4 adds the defined-outcome (buffer / cap) structures engine `dlab.structures`: terms and clocks, strike
+marks, five pricer adapters with a deep-leg guard, the plug solve, the daily mark and payoff profile,
+sensitivities and engine comparison, the spot × vol grid, and a structure as a four-row `dlab.exposure` Book. It
+also adds `dlab.viz.structures`, the demo notebook, the ticket fixtures and the Ticket-B / custodian runbook. The
+work ran in five rounds:
+
+1. **Design with critics.** The lead wrote the interface contract from three readers (requirements, inventory,
+   golden verification) who re-measured every number read-only with an independent scipy-only oracle and the
+   repo's Lewis oracle. Two critics (completeness; feasibility and architecture) re-verified about 70 golden values
+   and raised 4 blockers (3 distinct), 10 majors and 27 minors, merged into 37 dispositions (contract Appendix B).
+   Revision 2 fixed the blockers: `solve_plug` validation rejected the default `buffer_start = 1.00`; the
+   forward-intrinsic deep-leg guard refused correct prices (now an exact BS reference for `bs_iv` engines); a
+   `t_elapsed`-only clock stamped the trade instant (F5 grid base off by −91,787.27 USD). The contract is archived
+   as `docs/contracts/phase4_contract.md`.
+2. **Wave 0 (lead).** `structures/_schema.py` (constants, unit texts, typed exceptions), the independent test
+   oracle `tests/_p4_oracle.py` (own BSM, CRR, LR, Crank-Nicolson PDE, Merton series, Lewis and Gil-Pelaez Heston;
+   never imports a dlab engine; a 59-test self-test), a docstring-only package skeleton, the structures hygiene
+   scan, and ERRATA DO-25, DO-26 plus clarifications. Porting the oracle removed a 1.08e-9 bias in the design
+   oracle's Gil-Pelaez Heston (first panel at u = 1e-12); no golden moved, since the goldens use Lewis.
+3. **Gated build.** Six builders, tests first, behind gates G1–G6: B1 definitions / bridge / fixtures, B2 marks /
+   pricing, B3 roll and the Ticket-B harness, B4 mark and the custodian harness, B5 scenarios and sensitivity, B6
+   viz and notebook. Goldens come only from `_p4_oracle`, `_p3_oracle`, the Lewis oracle, in-test scipy or
+   integer-day arithmetic; tests that compare a wrapper with what it wraps are labelled wiring tests. Integration
+   (G7) wired the exports in contract order, added the import-discipline test, the battery meta-test, the labels
+   test over 21 result and plot-data types plus Clock (units only) and an independent exit-criteria test written
+   from the contract text (`infra/test_p4_contract.py`; 3 of 3 library mutants killed), and made two minimal fixes
+   (a `deep_leg_ok` units entry on `RollResult` / `MarkResult`; the fixtures import test now stubs the package).
+4. **Independent review.** Five areas, each with its own scipy oracle, probes and mutation runs: R1 definitions /
+   bridge / fixtures, R2 marks / pricing, R3 roll, R4 mark / sensitivity / scenarios, R5 viz / notebook / tests.
+   **42 findings: 2 major** (R2-F1, R5-01), 40 minor, no blocker.
+5. **Fix round.** Every behaviour finding was fixed with a failing regression test first; documentation findings
+   (R2-F1, R2-F5, R4-05) were corrected and, where measurable, pinned by tests; coverage findings got tests that
+   kill the surviving mutants. An integration pass applied the cross-area items (the
+   `DeepLegError` wording, engine texts in the NaN error, ERRATA DO-27, DO-26 restated, the DO-12 clarification,
+   the runbook, the upstream `as_float_array` fix, a marker-registration guard) and re-ran every major
+   reproduction (all pass). Contract revision 3 records the changes.
+
+Traceability rows TR-P4-01 to TR-P4-20 are in `docs/TRACEABILITY.md`; the conventions are in
+`docs/conventions.md` §9.
+
+**Suite:** 7345 passed, 23 skipped on numpy 2.5.5 / scipy 1.18.1 / matplotlib 3.11.2 (215 s); 7267 passed, 27
+skipped on the floor numpy 1.26.4 / scipy 1.11.4 (no matplotlib; 190 s); both with `-p no:cacheprovider
+-W error::RuntimeWarning --strict-markers`. Phase 3 exited with 6140 passed, 20 skipped; Phase 4 adds 1208 test
+nodes (7368 collected). The skips are 19 pandas tests, catalog #15 (plan Phase 7) and three by design in Phase 4
+(the P6 quote-ladder placeholder, and the Ticket-B and custodian harnesses waiting for data); the floor also
+skips the four matplotlib-only viz modules. `tools/trace_check.py` checks 84 rows. `notebooks/defined_outcome.py`
+runs in about 6.4 s and rewrites its seven figures byte-identically (matplotlib 3.11.2).
+
+### Decisions in force
+- **Carried:** D1–D8; R1 return shapes, R2 Dirac Γ NaN, R3 default seed; lead defaults D-inf (for structures NaN
+  also raises on every contract term and market input; arrays passed to marks, pricers and payoff grids propagate
+  NaN cell by cell) and D-measure; Phase 3 rules L1 (ACT/365F, caller-supplied UTC), L4 / L4a (sticky-strike BS
+  IV; Merton and Heston vol states frozen from `PricerSpec.params`), L6, L7, L9, L10, L11 and L16. D2: numpy + scipy
+  core; the spec's `[viz]` / `[io]` extras do not exist (`[plot]`, `[data]`). D5: display theta per calendar day.
+- **D6 (cap basis).** Fixed strikes and the solver bracket come off the strike-setting level L; the budget is
+  m·ref; the cap is reported against both, L primary: `cap_vs_level` = K_c/L − 1, `cap_vs_reference` = K_c/ref − 1.
+- **D7 (cash sleeve).** sleeve_t = (1 − m)·ref·e^{(r_s − e)·t}; r_s is the structure's `sleeve_rate`, else the
+  pricing rate of the call (source recorded); e is an optional continuous expense drag (default 0).
+- **Phase 4 lead defaults** (contract §0.3; reported to the owner, changeable):
+  - **S1 three levels.** Pricing spot (held by the pricer, never inferred), budget reference and strike-setting
+    level are independent; the inception identity (package m·ref, NAV ref) holds at any pricing spot.
+  - **S2 sleeve** as D7, with S0 read as ref; cash is labelled `"traded"`.
+  - **S3 term clock.** `term_years` overrides the dated term (the T1 / T2 mock anchors pass `term_years=1.0`); every
+    solve and mark requires the pricer's T to match the clock within 1e-12 years.
+  - **S4 instants.** Dates are stamped 20:00Z (16:00 New York in EDT); instants pass unchanged; one classifier,
+    `structure_instant`.
+  - **S5 deep-leg guard** (ERRATA DO-26): BS closed form at the leg's σ for `bs_iv` engines (1e-6; PDE 1e-5·S),
+    forward intrinsic as a negligibility assumption for Merton / Heston; default `on_deep_leg="raise"`.
+  - **S6 uniqueness pre-check** (DO-06): a 400-point call-spread grid for strike-dependent marks, 3 probes
+    otherwise; refusal above 1e-12·L.
+  - **S7 blotter IV.** The deep leg's IV is None under every engine (`iv_code` "deep_leg_suppressed").
+  - **S8 Greeks** opt-in everywhere; dollar Greeks only from `exposure.aggregate`; never summed across engines.
+  - **S9 vol move** sticky-strike with F frozen; rate re-solves state `reanchor_forward`.
+  - **S10** structures as Books; **S11** battery item 10 = marks safety; **S12** deterministic (no MC, no RNG);
+    **S13** fixtures tagged OBSERVED / INFERRED / SPEC / PROPOSED; **S14** no `structures/io.py`; **S15** anchors
+    at 1e-8 in cap vs the oracle (4-dp strings are documentation); **S16** two term classes.
+- **Measure labels.** Leg prices, package values, Greeks and IVs carry the pricer's Q label (`"Q"`,
+  `"Q-model:merton"`, `"Q-model:heston"`); the sleeve is `"traded"`; forward intrinsic and the contractual payoff
+  are `"Q-model-free"`; mixed results carry a per-field `measures` mapping (NAV → (pricer, "traded"), expiry NAV →
+  ("Q-model-free", "traded")). P is never involved.
+
+**SPEC §7 Unresolved 1–8 → resolution / carried forward / owner question #** (contract §13.1):
+
+| SPEC §7 item | Resolution in Phase 4 | Owner question |
+|---|---|---|
+| 1 Execution-day market data for Ticket B | carried forward: skipped harness `test_ticket_b_reconciliation.py` plus runbook `docs/runbooks/ticket_b_reconciliation.md` (contract §11) | §15 #8 |
+| 2 Strike-setting level vs reference; budget basis | default budget m·ref, strikes and bracket off L, caps on both bases (D6, S1) | §15 #1 |
+| 3 Dividend treatment for the FLEX legs | continuous q; `DividendSchedule` not wired | §15 #17 |
+| 4 Fees / expenses inside (1 − m) | D7 expense drag: a continuous `expense_rate` on the sleeve, default 0 | §15 #4 |
+| 5 Day count and settlement | ACT/365F; dates at 20:00Z (settlement AM vs PM open) | §15 #9 |
+| 6 Marks data source; `io.py` | `io` not built (S14) | §15 #12 |
+| 7 Multi-fund rollup | `exposure.aggregate` on the structure Books only | §15 #18 |
+| 8 Bjerksund-Stensland 2002 primary-source check | inherited, non-blocking (European legs) | — |
+
+### Added
+- **`dlab.structures`** (67 public names; the constants stay in `_schema`):
+  - `_schema`: `CONTRACT_MULTIPLIER` (100.0, the only place the number appears), `BP`, `DEFAULT_BRACKET`,
+    `BRACKET_EXPANSION_CAP`, `DEFAULT_XTOL`, `BUDGET_RTOL`, `MONOTONICITY_POINTS`, `MONOTONICITY_RTOL`,
+    `DEEP_LEG_ATOL`, `DEEP_LEG_RTOL_GRID`, `DEEP_LEG_MIN_LOG_MONEYNESS`, `METHOD_CHECK_BP`, `CLOCK_ATOL`,
+    `T3_SPOT_SHOCKS`, `T3_VOL_SHOCKS`, `SMILE_RATIOS`, `STRUCTURE_TIME_OF_DAY`, `VOL_MOVE`, `DOLLAR_KEYS`, `UNITS`, `EMPTY`, the role
+    and kind vocabularies, and the typed exceptions `StructureError` (a ValueError), `PlugExistenceError` (`.case`
+    a–d, `.c_star`, `.threshold`), `DeepLegError` (`.kind`, `.check`), `MarksArbitrageError` (`.max_increase`,
+    `.at_K`, `.grid`) and `ClockError` (`.kind`, `.clock`, `.values`).
+  - `definitions`: `Leg`, `BufferCapTerms` (ratio terms; `fixed_legs`, `bracket_strikes`, `term`, `level`,
+    `budget`, `trade_instant`, `expiry_instant`), `SetStructure` (dollar terms; `from_terms`,
+    `from_dollar_strikes`, `ratios`, `elapsed`, `remaining_at`, `resolve_clock`, `sleeve_at`, both caps),
+    `Clock`, `structure_instant`, `sleeve_value`, and the results `LegRow`, `RollResult`, `MarkResult`.
+  - `marks`: `VolMarks` protocol, `FlatVol`, `LogMoneynessSkew` (`at_forward`, `with_forward`, `with_params`),
+    `PerLegMarks` (declared `linear_logk` / `pchip_logk` and extrapolation), `ShiftedMarks`,
+    `CalibratedSurfaceAdapter` (stub, P7).
+  - `pricing`: `PackagePricer` protocol, `BSMarksPricer` (role-keyed `leg_marks`), `LatticePricer`,
+    `FDMPricer` (one strike per call), `MertonPricer`, `HestonPricer` (adaptive quadrature; `feller`),
+    `DeepLegCheck`, `deep_leg_check`, `SmileResult`, `implied_smile`, `variance_matched_sigma`.
+  - `bridge`: `structure_book`, `structure_policy`, `structure_snapshot`, `price_structure`, `StructurePricing`.
+  - `fixtures`: `TICKET_A`, `TICKET_B`, `MOCK_MARKET`, `F5_MARK`, `F1_PARAMS`, `F2_PARAMS`, `ticket_a_terms`,
+    `ticket_b_structure`, `ticket_b_terms` (`observed_strikes=`), `mock_skew`, `f5_skew`, `mock_pricers`,
+    `f5_pricer`, `ticket_b_d6_pricer`.
+  - `roll`: `solve_plug`. `mark`: `mark_structure`, `payoff_profile`, `mark_curve`, `PayoffProfile`, `MarkCurve`.
+  - `sensitivity`: `cap_curve`, `leg_bump_jacobian`, `compare_engines`, `method_check`, `CapCurve`,
+    `LegJacobian`, `EngineRow`, `EngineTable`, `MethodCheck`. `scenarios`: `structure_scenario_grid`,
+    `StructureGrid`.
+  - This closes the Phase 3 deferrals DO.C10 / DO.C12 (package Δ 0.546303 at mock inception; the T3 grid on
+    Ticket B) and, for structures, Phase 3 L6 (S10).
+- **`dlab.viz.structures`** (lazy exports from `dlab.viz`; never imported by `dlab`): plot data
+  `binomial_convergence_data` / `ConvergenceData` (F1), `dynamics_smile_data` / `DynamicsSmiles` (F2),
+  `cost_curve_data` / `CostCurve` (F3), `payoff_figure_data` / `PayoffFigureData` (F4), `mark_walk_data` /
+  `MarkWalkData` (F5), `engine_smile_data` / `EngineSmileData` (F6), `cap_curve_panels` / `CapCurvePanels` (F7);
+  text tables `format_blotter`, `format_t1`, `format_t2`, `format_t3`; plots `plot_binomial_convergence`,
+  `plot_dynamics_smiles`, `plot_cost_curve`, `plot_payoff`, `plot_mark_walk`, `plot_engine_smiles`,
+  `plot_cap_curves`.
+- **Notebook and outputs** — `notebooks/defined_outcome.py` (headless `# %%` script: T1 with the corrected Heston
+  13.8086% and a DO-01 note, `method_check`, T2, the F1 / F2 anchors, the inception blotter and plateaus, the
+  Ticket-B D6 rows, the F5 mark, T3 with a computed DO-25 reading); `docs/figures/defined_outcome/`
+  `f1_binomial_convergence.png`, `f2_three_dynamics_iv.png`, `f3_cost_vs_plug.png`, `f4_defined_outcome_payoff.png`,
+  `f5_mark_walks_down.png`, `f6_engine_smiles.png`, `f7_cap_curves.png` (F8 not produced, DO-10);
+  `data/fixtures/defined_outcome_tickets.json` (Tickets A and B verbatim, tagged blocks, mirrored by
+  `structures.fixtures`).
+- **Runbook** — `docs/runbooks/ticket_b_reconciliation.md`: the Ticket-B plug reconciliation (targets on both cap
+  bases, every input with units and provenance, what is fixed, how to run and read it, what not to do, open
+  questions) and the custodian mark comparison. **Contract archive** — `docs/contracts/phase4_contract.md`.
+- **Tests** — `tests/_p4_oracle.py` and `tests/_p4_structures.py`; `tests/structures/` (28 test modules,
+  including the battery meta-test, the labels test and the structures hygiene scan); `infra/test_p4_oracle.py`,
+  `test_p4_imports.py`, `test_p4_contract.py`, `test_assertion_hygiene.py` (AST lints: no vacuous
+  `assert_close(...) and X`, no float-literal equality in Phase 4 tests); `viz/test_structures_plot_data.py`,
+  `test_structures_figures.py`, `test_defined_outcome_notebook.py`. pytest marker `performance` (reported timings
+  with a generous bound).
+- **ERRATA** — DO-25 (T3 is net short vega at every spot: up-vol loses in every row), DO-26 (deep-leg reference
+  and tolerance; restated in the review round: the PDE error is spatial, the lattice domain shrinks with S), DO-27
+  (the cap's sign rule under the floored skew, refining DO-16); clarifications to DO-02 (auto FDM grid; chain vs
+  per-strike errors), DO-04 / DO-18 / DO-19 under D7, DO-05 (flat-16% deltas), DO-06 (m thresholds), DO-11 / DO-24
+  under D6 (four-row table), DO-12 (tolerance scale) and the Phase-1 deep-leg IV claim (`at_lower_bound` under BS).
+
+### Changed behaviour (may change results or raise where v0.4.0 did not)
+- **`import dlab`** now imports `dlab.structures` (its ten submodules) and lists it in `dlab.__all__` (at most
+  about +0.2 s, measured under load). It still never imports `dlab.viz`, matplotlib or pandas. `dlab.viz` lazily
+  exports the 25 `viz.structures` names.
+- **`dlab._util.arrays.as_float_array`** builds its error text only when it refuses an input (new `_bad_numeric`
+  helper): about 0.5 µs per valid call instead of 28–300 µs, with identical messages. This closes the Phase-2 debt
+  listed in v0.4.0; a BS-marks `solve_plug` went from about 10–12 ms to 7–9 ms. New tests in `infra/test_arrays.py`.
+- **pyproject** registers the `performance` marker; `infra/test_repo_hygiene.py::
+  test_every_pytest_marker_used_is_registered` fails on any unregistered marker in tests, notebooks or tools.
+- **Legacy tests edited:** `infra/test_repo_hygiene.py::test_public_facade_exports` (the facade list adds
+  `structures`); `exposure/test_book.py` (two sites) and `exposure/test_pricing.py` (three sites): vacuous
+  `assert_close(...) and X` lines split into real assertions (review R5-04 to R5-08; every newly exposed assertion
+  passes, so no Phase 3 behaviour changed).
+- **ERRATA and plan register counts** (with the entries): the ERRATA summary row DO Additional 11 → 14 and the total
+  Additional 135 → 138; 275 → 278 numbered entries; IMPLEMENTATION_PLAN header 275 → 278 "as of Phase 4"; plan §1.4
+  "125 additional" → 138. §1.4 was already stale: it missed the Phase 1 additions (MS-26 to MS-30, ME-26) and the
+  Phase 3 additions (GP-24 to GP-27); 125 + 6 + 4 + 3 = 138.
+- **Plan text:** the §3 card `structures.mark` read "DO-2 bounds", now DO-04; the `structures.pricing` card notes
+  the DO-26 refinement; the §2.2 layout lists `_schema`, `bridge` and `fixtures`.
+- **Version.** 0.4.0 → 0.5.0.
+
+### Deviations from the plan and the spec
+Plan deviations 1–14 are listed in `IMPLEMENTATION_PLAN.md` §4 Phase 4: structures as Books (S10); battery item 10
+re-scoped (S11); two term classes without `strike_convention` (S16); the deep-leg reference and tolerance (DO-26);
+`mark_structure` takes a pricer object and defaults to `greeks=False`; `cap_curve` takes marks plus explicit spot /
+r / q / T (BS marks only); the pricing spot never defaults to the reference; `variance_matched_sigma` raises on a
+binding floor; `PerLegMarks` takes arrays and a declared interpolator; D6 through the terms fields; D7's S0 read as
+ref; typed exceptions subclass ValueError; "DO-2 bounds" → DO-04; the F6 plug zone computed from the table rows
+(113.81%–116.22% of ref on the mock, not 112–122%).
+- **Additive API beyond the contract** (no frozen signature changed): `_schema` vocabularies
+  (`DEEP_LEG_ASSUMPTIONS`, `DEEP_LEG_FAILURE_KINDS`, `ON_DEEP_LEG`, `PLUG_EXISTENCE_CASES`, `CLOCK_ERROR_KINDS`,
+  `CLOCKS`, `SLEEVE_RATE_SOURCES`, `IV_CODE_DEEP_SUPPRESSED`, `CLOCK_ATOL`); `ClockError.kind`;
+  `DeepLegError.pricer`; `DeepLegCheck.as_dict()`; `PayoffProfile.clock` / `.bounds`; extra
+  `MarkCurve` fields (sleeve, leg σ, clock, labels, `deep_leg_ok`); field-name `measures` keys on
+  `StructureGrid`; `EngineTable.measures["bs_flat_caps"]` (row keys may not equal `EngineTable` field names);
+  `mark.ENGINE_ERROR_KINDS`, `mark.OUTCOME_REGIONS` and `diagnostics["outcome_region"]`;
+  `diagnostics["leg_greeks"]` on `MarkResult`; `diagnostics["xtol_effective"]` on `RollResult`;
+  `oracle_solve_plug(budget=)` in the test oracle.
+- **Builder interpretations** (module docstrings carry the full lists): the 3-probe failure for engines without
+  marks raises `MarksArbitrageError` and compares C, not g (g rounds away far-wing values); NaN, non-convergence and
+  post-check failures raise `StructureError`; `BSMarksPricer.has_marks` treats `ShiftedMarks(FlatVol)` as flat;
+  LR with even steps raises; a NaN deep price is never ok, even when not applicable; the labels test counts bools
+  as numeric (so `deep_leg_ok` has a units entry); a dollar key missing in `aggregate` is NaN and listed; the F4
+  static curve sets both `sleeve_rate` and `expense_rate` to 0; the notebook prints the D6 m·L rows by scaling the
+  multiplier (illustration of §15 #1, not an API); the §12 "viz imports no fixtures" check is done with the
+  fixtures module purged first, because the package `__init__` imports `fixtures` since G7.
+
+### Fixed — integration and independent review (before → after)
+- **Integration:** `RollResult.units` had no entry for the bool field `deep_leg_ok` (the labels test failed first);
+  B1's fixtures import test could not hold once the package `__init__` imported `marks` and `pricing`, so its
+  subprocess now stubs the package (assertion unchanged).
+- **R2-F1 (major) FDM deep-leg domain.** The documented domain "1e-5·S holds for σ√T ≤ 0.5 at 301×200 (≤ 0.6 on the
+  auto grid)" was false both ways: T 2, σ .10 (σ√T 0.14) is refused at +1.015× the tolerance with a hint naming
+  σ√T, and T .25, σ .9 (σ√T .45) at −1.13×. The residual is the PDE's spatial truncation error
+  S·e^{−qT}·T·dx²·[(r − q)/6 − σ²/24] (within 0.3% of the oracle PDE; insensitive to `n_time`; about 4× smaller per
+  doubling of `n_space`). After: the domain is restated (301×200 at the mock carry for 0.05 ≤ σ ≤ 0.5, T ≤ 367/365;
+  auto grid σ√T ≤ 0.5 for 0.25 ≤ T ≤ 5) in the docstrings and DO-26, and `DeepLegError` names the PDE spatial error
+  and `n_space`. The guard's behaviour is unchanged (it fails safe); the tolerance is an owner question (§15 #5(b)).
+- **R5-01 (major) D6 untested in the viz layer.** Every F3–F7 plot-data test ran on the mock, where ref = L, so 8 of
+  13 basis mutations survived (F3 strikes off ref, F5 returns vs L, F6 ratios vs L, swapped cap bases). After: Part C
+  tests on Ticket-B terms (L 739.17 ≠ ref 734.53) against the G20 oracle row; 16 of 16 mutations killed. The viz code
+  was already correct.
+- **R1 minors:** R1-01 on the `term_years` clock `structure_book` / `price_structure` now check T against the
+  structure's clock (a pricer at T 1 marked 300 days after trade priced 737.1062820 silently → `ClockError`
+  mismatch, T_remaining 0.178082); R1-02 one end-of-clock rule per clock (mock `remaining_at("2027-07-17")` raised
+  "after expiry" → 0.0; 2027-07-18 raises on every path); R1-03 `Clock` enforces T_remaining = max(T_term − t, 0),
+  t ≤ T_term and valuation = as_of; R1-04 a bool inside `t` raises (`t=[True, 0.5]` gave 8.50301382 for True = 1
+  year); R1-05 `sleeve_at` validates `pricing_rate` even when `sleeve_rate` wins (NaN was accepted); R1-06 float
+  equality in tests, plus an `assert_same_fields` helper.
+- **R2 minors:** R2-F2 a NaN deep price records the engine's own cause in `DeepLegCheck.diagnostics` (`engine_nan`,
+  `engine_warnings`; a Heston quadrature miss at T 1e-7 was diagnosed with the BS / PDE hint); R2-F3 numpy masked
+  strikes raise (the skew pricer priced 34.2367 = BS(800, σ .16) while the marks honoured the mask; the oracle σ(800)
+  is 0.156434); R2-F4 float equality in tests; R2-F5 the lattice deep-leg domain is stated as proportional to S
+  (CRR-801 at S 6000, σ .95 is refused at −3.33e-6); R2-F6 test gaps (engine NaN, long-dated PDE, auto-grid σ .6
+  residual pinned, `with_forward` and PCHIP validation, Heston R1 tolerance 1e-9·S → 1e-11·S).
+- **R3 minors:** R3-01 brentq tolerance did not scale with the reference (ref 1: "budget identity failed",
+  residual 7.186e-8 > 1e-8 → plug 1.0599065729, cap 5.990657%; 34 of 225 planted small-reference cases failed, now
+  0; anchors at ref ≥ 200 unchanged); R3-02 the step-6, 9, 10 and 11 refusal paths are tested (5 surviving mutants
+  killed); R3-03 the S6 grid rerun after bracket expansion is tested with marks whose arbitrage lies only beyond
+  3·L; R3-04 the runbook exists and a test pins it; R3-05 the Ticket-B harness accepts prices-only inputs (fills
+  inverted with `implied_vol`), names only the missing keys and pins its dry run at 845.887897; R3-06 `solve_plug`
+  raises if the deep-leg check priced a different C(K_d) from the one in the credit; R3-07 float equality.
+- **R4 minors:** R4-01 `mark_curve` and `structure_scenario_grid` refuse the engine-error kinds before pricing (FDM
+  σ .6 on 301×200 returned the curve [624.5084, 643.9312] and a grid base of 13,264,983.74 USD with only a flag →
+  `DeepLegError`), and `StructureGrid` gains a top-level `deep_leg_ok`; R4-02 the DO-16 sign correction is ERRATA
+  DO-27; R4-03 nested diagnostics of `MarkResult`, `MarkCurve` and `StructureGrid` are read-only (lists became
+  tuples); R4-04 the mark-curve monotonicity check no longer hides behind the `performance` marker; R4-05 per-engine
+  `mark_curve` costs documented; R4-06 the scenarios `Sources:` line cites DO-26.
+- **R5 minors:** R5-02 to R5-08 seven vacuous `assert_close(...) and X` lines (two in Phase 4, five in Phase 3 test
+  files) split, plus an AST lint over the whole source tree; R5-09 the "viz imports no fixtures" test could not fail
+  after G7 (rewritten to purge first) plus a call-time `params` test; R5-10 full `measures` mappings asserted for
+  F4 / F5 (a mislabelled `today_return` survived); R5-11 a 7 s import test is marked slow; R5-12 the F6 caption says
+  the plug zone is computed (plan deviation 14); R5-13 T3 headers read "dv -3 vol pts" (was "dv -0.03"); R5-14 the
+  notebook prints each dollar Greek with its unit; R5-15 runbook test (with R3-04); R5-16 float-literal equality in
+  Phase 4 tests (13 → 0) plus a lint; R5-17 the notebook's DO-25 conclusion depends on the computed vegas.
+
+### Known limitations (documented in the module docstrings)
+- **Deep-leg guard:** the PDE tolerance 1e-5·S refuses correct-method 301×200 rows for long-dated or high-carry
+  terms (T 2 σ .10; T 5 σ .16; r − q .08 at T 1): raise `n_space` or flag. The absolute lattice tolerance shrinks
+  the lattice domain as S grows (CRR-801 at T 1 passes σ .95 at S0 but not at S 6000). Merton and Heston refuse
+  genuine fat-tail deep-put value by default (Heston ξ 1, ρ −.9, T 1: 1.47e-5; mock Heston at T 5: 1.80e-6).
+  `mark_curve` and the grid have no `"flag"` escape and check the deep leg at the base only; `engine_warnings`
+  re-prices once on the failure path (about 0.3 s for a non-converging Heston).
+- **Solve:** uniqueness is guaranteed only for call-spread-arbitrage-free marks (400-point grid on the bracket; 3
+  probes for engines without marks); C(K_d) is priced twice (checked equal); for an extremely out-of-the-money plug
+  (dC/dK ≈ 0) the cap is limited by price rounding, not the tolerance.
+- **Marks and models:** strike-only marks for one expiry; `LogMoneynessSkew` is a placeholder; PCHIP does not keep
+  call prices convex (DO-20); Merton and Heston parameters are uncalibrated (variance matching is a heuristic), so
+  the model rows are reported, not asserted beyond their anchors.
+- **Clock and carry:** the FLEX settlement instant is unstated (20:00Z default); on the `term_years` clock the dated
+  expiry is informational; `structure_snapshot` has no clock check and neither clock in `structure_book` refuses an
+  as_of before the trade; one constant sleeve rate (no curve), expense drag on the sleeve only, no fees or shares
+  outstanding; continuous q only.
+- **Scope:** `cap_curve` and `leg_bump_jacobian` are BS-marks only (each point a full solve; the F7 panels about
+  1.1–1.7 s); `compare_engines` lets solve failures propagate and computes no Greeks; grids are sticky-strike
+  with absolute parallel unfloored vol shocks, spot-only for Merton / Heston, r and q held, one underlying.
+- **Viz:** F6 draws model rows only; F7 needs BS skew marks; light theme; PNGs are byte-identical only for one
+  matplotlib version.
+- **Tests and tooling:** the float-equality lint covers float literals in Phase 4 tests only (about 120 older-phase
+  hits are not linted); `infra/test_traceability.py::test_traceability_matrix_is_consistent` (6.9 s, Phase 0) and
+  `infra/test_p4_imports.py::test_each_submodule_imports_with_the_package_init_bypassed` (3.7–4.2 s) are not
+  marked slow.
+- **Timings** (numpy 2.x, reported, not asserted except the generous bounds): `solve_plug` BS skew 7–9 ms, CRR-801
+  about 73 ms, FDM 301×200 about 88 ms, Merton about 14 ms, Heston about 50 ms (roughly double with Greeks);
+  `mark_curve` over 301 spots BS 6 ms, CRR-801 5.0 s, FDM 5.9 s, Heston 2.9 s; T3 7×3 grid BS about 10 ms,
+  CRR-801 0.6 s, FDM 0.8–0.9 s, Heston spot-only 0.34–0.39 s; `compare_engines` on the mock 0.9 s.
+
+### Deferred (contract §14, archived in `docs/contracts/phase4_contract.md`)
+- **Plan Phase 6:** QuoteLadder (PCHIP on call prices, dense convexity check, deep leg priced by parity),
+  LadderPricer and the `rational_bounds_report` ladder integration (DO.C03, DO.C07, DO.C14); battery item 10's
+  ladder variant ships skipped.
+- **Plan Phase 7:** `CalibratedSurfaceAdapter` beyond its stub; Heston / Merton / SABR calibration to marks.
+- **F8** American engines panel (DO-10: unverifiable until its parameters are specified).
+- **Data-gated:** the real Ticket-B reconciliation; the custodian or accountant mark comparison; Algorithm E (BL
+  density, MFIV, fear ratio) on the fund's own chain (DO.C19, plan P5).
+- **`structures/io.py`** ticket ingestion (DO.C17; blocked on SPEC §7 item 6; a future adapter goes in
+  `dlab/data/io.py` behind `[data]`).
+- **Carry and rates:** discrete dividends for the FLEX legs (`DividendSchedule` exists, not wired); a
+  `DiscountCurve` sleeve rate or curves in snapshots.
+- **Vol dynamics:** sticky-delta or smile-consistent Greeks; Heston four-way vega; vol shocks to model-parameter
+  vols; relative vol shocks; per-date recalibration (P7).
+- **Fund mechanics:** outcome-period reset machinery beyond a new `solve_plug`; multi-period roll calendars;
+  management fees beyond the sleeve drag; shares-outstanding NAV; multi-fund rollups beyond `exposure.aggregate`;
+  a generic per-object instrument path (structures do not need it).
+- **Other:** Monte Carlo cross-checks in the structures path (S12); SQL / Flask persistence and report export.
+
+### Open owner decisions (lead defaults in force until answered; contract §15)
+1. Budget basis when L ≠ ref: m·ref (alternative m·L; up to about 3.2 cap points on Ticket-B terms).
+2. Bracket (1.01, 3.0)·L with expansion to 10·L (alternative ·ref).
+3. D7 sleeve rate: the pricing rate of each call, constant over [0, t] (alternative: the roll-date rate, frozen).
+4. D7 expense drag: a continuous `expense_rate` on the sleeve (alternative: fund-level e·NAV·t).
+5. Deep-leg guard (DO-26): (a) `bs_iv` engines vs the BS closed form; (b) PDE tolerance 1e-5·S, which refuses some
+   correct long-dated or high-carry 301×200 rows (alternatives: price the FDM deep leg by forward intrinsic, or scale
+   the tolerance with the grid via the eps formula); (c) Merton / Heston vs forward intrinsic, refusing genuine
+   positive value unless flagged (alternative: accept up to the convexity bound); (d) `mark_curve` and the grid
+   refuse the engine-error kinds and record negligibility (alternative: a keyword-only `on_deep_leg` appended).
+   Also: keep the absolute 1e-6 lattice tolerance or make it relative to S.
+6. Battery item 10: marks safety now, QuoteLadder safety in P6 (alternative: bring QuoteLadder into P4).
+7. Rate sweeps: explicit `reanchor_forward`, no default (alternative: frozen by default; 11.0913% vs 11.2732% at
+   r 2%).
+8. Ticket-B tolerance when the data arrives: abs(ΔK) ≤ 0.05%·L ≈ 0.37 (about 5 bp of cap), on both bases, on the
+   observed-strike terms.
+9. FLEX settlement and valuation instant: 20:00Z for both; AM or PM settlement?
+10. `mark_structure` Greeks default `greeks=False` (the spec says True).
+11. Structures as Books, resets as a new `solve_plug`, no new Instrument type (closes Phase 3 question 11 for
+    structures).
+12. `io.py`: not built.
+13. Accept ERRATA DO-25, DO-26 and DO-27 as written?
+14. Merton σ_diff for T1: the unrounded `variance_matched_sigma` (15.756510%); the plan card's 0.1055936
+    (15.756512%) is asserted as the DO-02 identity.
+15. Ticket-B strike-setting level L = 739.17 is inferred (DO-11): prior close or inception NAV?
+16. `BufferCapTerms.strike_convention`: dropped (two classes).
+17. Dividends for the FLEX legs: continuous q; wire discrete dividends later (P5+)?
+18. Multi-fund rollup: `exposure.aggregate` on the structure Books only (alternative: a fund-level rollup API).
+19. `cap_curve` scope: BS marks with explicit spot / r / q / T (alternative: SPEC's `pricer_factory`).
+20. D6 via the terms fields, not `solve_plug` arguments: please confirm this reading.
+21. Typed exceptions subclass ValueError.
+- **From the build and review:** acknowledge the `term_years` clock rule (it ends at trade + T_term; a
+  clarification with no ERRATA id, review R1-02); whether the labels test should count bools as numeric (two unit
+  lines depend on it); whether to lint the older phases' float equality.
+
 ## 2026-11-24 — Spec integration, plan Phase 3: exposure & attribution engine, v0.4.0 (branch `spec-integration/phase-3`)
 
 Phase 3 adds the book layer (`dlab.exposure`: a columnar `Book`, one pricing adapter for every engine, Greek

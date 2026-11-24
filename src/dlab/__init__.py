@@ -7,9 +7,10 @@ every pricer — PricingResult.greeks is None otherwise (fast path).
 Plan of record: IMPLEMENTATION_PLAN.md; conventions: docs/conventions.md.
 
 Phase 3 subpackages: ``dlab.exposure`` (book exposure, translation, scenarios, parity quality) and
-``dlab.attribution`` (Taylor / revaluation P&L attribution). Only the subpackages are exported
-here, never the ``exposure()`` function. ``dlab.viz`` (figures; the optional [plot] extra) is
-never imported by this module.
+``dlab.attribution`` (Taylor / revaluation P&L attribution). Phase 4 subpackage:
+``dlab.structures`` (defined-outcome buffer / cap structures: plug solve, marks, sensitivities,
+scenario grids). Only the subpackages are exported here, never the ``exposure()`` function.
+``dlab.viz`` (figures; the optional [plot] extra) is never imported by this module.
 """
 from . import data, diagnostics, greeks, measures, models, statarb
 from ._version import __version__
@@ -18,10 +19,11 @@ from .core import GreekVector, Market, Option, Position, PricingResult
 from .core.market import scenario_grid
 from .vol.implied import implied_vol
 from . import exposure, attribution  # noqa: E402,I001  (after the core facade; scenarios -> taylor)
+from . import structures  # noqa: E402,I001  (after exposure and attribution; Phase 4 §13.1)
 
 __all__ = [
     "price", "implied_vol", "models", "statarb", "diagnostics", "measures", "greeks", "data",
-    "exposure", "attribution",
+    "exposure", "attribution", "structures",
     "Option", "Position", "Market", "GreekVector", "PricingResult",
     "scenario_grid", "__version__",
 ]

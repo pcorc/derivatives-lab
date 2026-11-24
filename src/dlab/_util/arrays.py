@@ -65,22 +65,27 @@ def as_float_array(x: Any, name: str) -> np.ndarray:
     Raises ValueError for None (or None inside a list / tuple / object array; pass NaN to mark a
     missing value), and for input that is not real-numeric (strings, bytes, complex, datetimes,
     ragged nested lists, arbitrary objects). Returns ``x`` itself when it is already a float64
-    ndarray (callers must not mutate it in place).
+    ndarray (callers must not mutate it in place). The error text (which shows ``repr(x)``) is
+    built only when the input is refused, so a valid call never pays for the repr.
     """
-    bad_numeric = (f"{name} must be real-numeric (a float or a rectangular array of floats), "
-                   f"got {_short(x)}")
     try:
         raw = np.asarray(x)
     except (TypeError, ValueError):
-        raise ValueError(bad_numeric) from None
+        raise ValueError(_bad_numeric(x, name)) from None
     if raw.dtype == object and any(e is None for e in raw.ravel()):
         raise ValueError(f"{name} must not be None (pass NaN to mark a missing value)")
     if raw.dtype.kind not in _NUMERIC_KINDS:
-        raise ValueError(bad_numeric)
+        raise ValueError(_bad_numeric(x, name))
     try:
         return raw.astype(np.float64, copy=False)
     except (TypeError, ValueError):
-        raise ValueError(bad_numeric) from None
+        raise ValueError(_bad_numeric(x, name)) from None
+
+
+def _bad_numeric(x: Any, name: str) -> str:
+    """The refusal text of ``as_float_array`` (error path only: it formats ``repr(x)``)."""
+    return (f"{name} must be real-numeric (a float or a rectangular array of floats), "
+            f"got {_short(x)}")
 
 
 def to_output(x: Any, scalar: bool, *, shape: tuple[int, ...] | None = None) -> Any:

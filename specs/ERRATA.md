@@ -12,7 +12,7 @@
 
 | Spec | Incorrect | Caveat | Confirmed concern | Unverifiable | Additional errors | Verified correct |
 |---|---|---|---|---|---|---|
-| DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 11 | 2 |
+| DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 14 | 2 |
 | GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 15 | 4 |
 | GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 8 | 2 |
 | BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 11 | 4 |
@@ -23,10 +23,11 @@
 | RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 10 | 3 |
 | BA Bachelier 1900 | 3 | 8 | 3 | 0 | 11 | 2 |
 | MK Markowitz 1952 | 2 | 9 | 0 | 0 | 13 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **135** | **29** |
+| **Total** | **34** | **89** | **12** | **5** | **138** | **29** |
 
-Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26) and "Phase 3 additions" (GP-24 to GP-27) sections
-below: 275 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
+Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27) and
+"Phase 4 additions" (DO-25 to DO-27) sections below: 278 numbered entries in all. Clarifications to existing
+entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2044,3 +2045,67 @@ Vanna·ΔSΔσ + ½Volga·Δσ² + Charm·ΔSΔt (§3.6, with charm).
 - **GP-08:** at the unrounded parameters Level A row 1 is 47.1080494399, i.e. 47.10805 at 5 dp and **47.1080** at 4 dp (GP-08's evidence prints 47.1081). The rest of GP-08 stands as recomputed: full 47.0335339505, 61.7295027542, 300.6585878377, −445.0997366269, −384.0103139020; Level A 47.1080494399, 61.8955529726, 301.5910963124, −449.3921558840, −375.4546382202; A + vanna + volga 47.1080494399, 61.9681041618, 301.9593975723, −449.3921558840, −379.1861723148; true Level B (with charm) 47.0686160971, 61.9286708191, 301.7622308585, −448.9978224565, −378.7918388872.
 - **MS-11:** the vendor '1% gamma' ΓS²/100 is **200×** (not 50×) the convexity P&L ½Γ(0.01S)², as BS-08 and DO-22 state: (S²/100)/(½·(0.01S)²) = 0.01/0.00005 = 200 for every S (checked numerically at S = 50, 100 and 4000).
 - **GP-19:** the floating-point scale of the telescoping / efficiency error is the largest subset (or step-wise chain) value max_A \|V(A)\|·\|N\|, as GP-19's *Issue* says, and it can exceed max(\|V0\|, \|V1\|) by many orders of magnitude, so the *Correction*'s 1e-12·max(\|V0\|, \|V1\|) is not attainable in general. Evidence (Phase 3 review R2-F3, re-measured with `_p3_oracle` and `dlab.attribution.revaluation.shapley_attribution`): deep-OTM short-dated put, K = 41.3, (τ, S, σ, r, q) = (.037, 100, .2864, −.005, .03) at t0 and (.037 − 3/365, 97, .3037, .002, .028) at t1 (`tau_source="roll"`), N = 1: V0 = 8.848e−59, V1 = 1.373e−62, while the subset {S, σ at t1; τ, r, q at t0} is worth 3.843e−49; the Shapley efficiency error is 4.710e−66, i.e. 5.3e−8 of max(\|V0\|, \|V1\|) but 1.2e−17 of max_A \|V(A)\|. Correction: assert \|Σ components − N(V1 − V0)\| ≤ 1e-12·max_A \|V(A)\|·\|N\| (all 2^k subset values for Shapley, the chain values for step-wise); 1e-12·max(\|V0\|, \|V1\|) remains a valid test bound only for positions whose subset values are of the order of their endpoint values.
+
+## Phase 4 additions (2026-11-24)
+
+Found while designing plan Phase 4 (defined-outcome structures engine). Each item was first measured by the
+Phase 4 interface contract's readers with their own scipy-only oracle; at wave 0 the lead **re-measured every
+number below** with the independent Phase 4 test oracle `src/dlab/tests/_p4_oracle.py` (own BSM, CRR,
+Leisen-Reimer, log-space Crank-Nicolson PDE, Merton series and Lewis-Merton, Lewis and Gil-Pelaez Heston;
+validated in `tests/infra/test_p4_oracle.py`; it never imports `dlab.greeks` or `dlab.models`). Values
+labelled "dlab" are dlab engine outputs measured against that oracle's references. DO-27, the DO-12
+clarification and the passages marked *review round* were found in the Phase 4 review (findings R2-F1,
+R2-F5, R3-01, R4-02) and measured with the same oracle. Notation: mock market
+S0 = 745.38, r = 0.042, q = 0.0118 (continuous), T = 1 (`term_years`), m = 0.9889, strike ratios 0.01 / 1.00 /
+0.90 of L = ref = S0 (K_d = 7.4538); skew marks σ(K) = max(atm − slope·ln(K/F)·atm, floor) with (atm, slope,
+floor) = (0.16, 0.55, 0.09) and F frozen at S0·e^{(r−q)T} = 768.2338319210; FI = forward intrinsic
+S·e^{−qT} − K_d·e^{−rT}; caps are decimal returns vs L unless stated.
+
+### New entries
+
+**DO-25** · ADDITIONAL (L) · §4 T3 reading ("down-spot/up-vol is where the long puts work")
+- *Issue:* Under the F5 sticky-strike marks the package is net short vega at every T3 spot, so up-vol loses in every spot row, including down-spot. Only "up-spot/up-vol is where the short cap fights the rally" holds as a sign statement.
+- *Evidence:* Ticket-B legs (7.39C+, 739.17P+, 665.25P−, 865.49C−) at 2026-07-18; spot 745.38; T = 307/365; r .042, q .0118; skew (.155, .55, .09) with F frozen at 745.38·e^{(r−q)T} = 764.5559833; 206 contracts (M·contracts = 20,600); independent closed form. At ds = −10% the P&L is −926,618.38 / −962,191.94 / −1,015,302.64 USD for dv = −3 / 0 / +3 vol points, and P&L(dv = −3) > P&L(0) > P&L(+3) in all 7 spot rows (ds = −10, −5, −2, 0, +2, +5, +10%). Package vega per share per 1.00 σ is −70.94 / −67.78 / −93.37 / −140.45 / −188.49 at ds = −10 / −5 / 0 / +5 / +10%. At −10% the short 90% put (665.25) is near the money and its vega outweighs that of the long 100% put (signed leg vegas −232.52 vs +222.31 per share).
+- *Correction:* Read the corners as "short vega throughout: up-vol hurts at every spot, most on the upside". Tests pin cell values and the row ordering, never corner signs from the prose.
+
+**DO-26** · ADDITIONAL (M) · refines DO-14 (correction "assertion \|C(K_d) − (S e^{−qT} − K_d e^{−rT})\| < 1e-6 in every pricer adapter"), DO-15 ("verify every engine's deep-leg price equals forward intrinsic") and the plan card `structures.pricing`
+- *Issue:* (1) C(K_d) = forward intrinsic (FI) is a **negligibility assumption**, not an identity. The implied deep put C(K_d) − FI ≥ 0 is genuine value whenever the deep leg's vol is high or the model has a fat left tail, so a two-sided 1e-6 test against FI refuses correct prices. (2) A 1e-6 absolute tolerance is infeasible for the PDE engine: its error on the 1%-strike call is about 3e-3 at the T1 grid and depends on the carry, σ, T and the grid (see the evidence).
+- *Evidence* (K_d = 0.01·S0; S0 745.38, r .042, q .0118; independent oracle and the repo Lewis oracle):
+  - Genuine deep put C − FI from correct prices: BS at T 1, σ .16 / .5 / .8: 0.0 / 0.0 / 3.02e-8; BS at T 1, σ .9: 1.4022e-6; BS at T 1, σ 1.0: 2.2928e-5; mock LogMoneynessSkew (.16, slope 1, .09), σ(K_d) 0.901659: 1.4794e-6; Heston mock parameters (κ 2, θ = v0 .0256, ξ .5, ρ −.7), T 5: 1.8007e-6; Heston κ 1, θ .04, ξ 1, ρ −.9, v0 .04, T 1: 1.4712e-5; the same Heston at T 2: 8.8806e-4. dlab's adaptive Heston agrees with the Lewis oracle to ≤ 1.3e-12 at these points, and its deep put equals the residual to one ulp (call − put − FI is 0.0 at the ξ 1 points and ±1.1e-13 at the mock parameters).
+  - T1 engine minus FI (all residual-vs-reference values are identical, because BS at σ .16 gives C − FI = 0.0 in float), dlab: BS 0; Merton 0.0; Heston adaptive 4.4e-12; CRR-801 4.06e-11; LR-801 5.17e-11; FDM CN 301×200, per strike, +3.3606e-3; FDM 401×200 +1.89e-3; FDM auto grid +1.89e-4; legacy Heston GL-160 −8.0345.
+  - FDM 301×200 residual vs the BS closed form / (1e-5·S) at T 1 is +0.49 / +0.45 / +0.17 / −0.88 / −4.66 for σ .10 / .16 / .30 / .50 / .80, and −1.80 at σ .6 (residual −1.338641e-2). At T 307/365: σ .5 gives −0.71 and σ .6 gives −1.44. On the auto grid: T 1 σ .6 gives −0.88 (429×200), T 1 σ .8 gives −2.62.
+  - *Review round (R2-F1; replaces the wave-0 reading "the error is scale-free in S and depends on σ, so 1e-5·S holds for σ√T ≤ 0.5 at 301×200 and σ√T ≤ 0.6 on the auto grid", which is wrong both ways):* the residual is the **spatial** truncation error of the log-space central differences on the deep (linear-in-S) call. To leading order eps = S·e^{−qT}·T·dx²·[(r − q)/6 − σ²/24], with dx = 2·max(5w, ln(S/K_d) + 3w)/(n_space − 1) and w = σ√T (the grid half-width rule), within 0.3% of the oracle PDE (worst \|residual − eps\| 7.5e-8·S over 8 points, r = q = 0 and q > r included). It is scale-free in S (T 2, σ .10: residual/S = +1.015085e-5 at S 100, 745.38 and 6000), does not move with n_time (301×200 +1.015, 301×1000 +1.014) and falls about 4× per doubling of n_space (601×200 +0.255, 1201×200 +0.065). Carry and T drive it, so σ√T alone does not bound it. At 301×200: T 2 σ .10 (σ√T 0.14) +1.015 (refused), T 2 σ .16 +0.96, T 3 σ .16 +1.51, T 5 σ .16 +2.69, T 1 σ .16 with r .08, q 0 +1.41, T 5 σ .16 with q 0 +4.25, T 5 σ .16 with r = q = 0 −0.76, and T .25 σ .9 (σ√T .45) −1.13 (refused). On the auto grid (dlab's grid size, oracle PDE on it): T .25 σ√T .6 −1.23 and T 7 σ√T .5 +1.43 (both refused), T 307/365 σ√T .8 −2.73. Validated domain at the mock carry (every point within 0.9 of the tolerance): 301×200 for 0.05 ≤ σ ≤ 0.5 and T ≤ 367/365 (worst −0.887 at σ .5, T 367/365); the auto grid for σ√T ≤ 0.5 with 0.25 ≤ T ≤ 5 (worst +0.871) and σ√T ≤ 0.6 with 1 ≤ T ≤ 5 (worst +0.899). Elsewhere, evaluate eps, raise n_space or flag.
+  - *Review round (R2-F5; replaces "CRR-801 stays within 3.8e-9 of the BS closed form at every σ", true only for σ ≤ .8 at S0):* the lattice error is proportional to S, residual/S = c(σ√T), identical at S 100, 745.38 and 6000. CRR-801 at T 1: −5.06e-12 / −1.49e-10 / −5.56e-10 / −1.418e-9 at σ .8 / .9 / .95 / 1.0; LR-801: +1.54e-12 / +3.10e-11 / +4.32e-10 at σ 1.0 / 1.2 / 1.56. Against the absolute 1e-6 tolerance, CRR-801 holds at S0 to σ .95 (−4.14e-7; σ 1.0 gives −1.057e-6) but at S 6000 only to σ .9 (σ .95: −3.33e-6); LR-801 holds to σ 1.56 at S0 (+3.22e-7) but not at S 6000 (+2.59e-6). So the lattice domain shrinks as the price level grows.
+  - With FDM's deep leg replaced by FI, the FDM cap is 16.222155% (+0.40 bp vs BS flat) instead of 16.219805% (+0.16 bp).
+- *Correction:* Check the deep leg against an exact reference where one exists. `bs_iv` engines (closed form, lattice, PDE): compare with the BS closed form at the leg's σ, which includes the genuine deep put; tolerance 1e-6 absolute for the closed form and lattices (domain proportional to S, above), 1e-5·S for PDE grids (validated domain above, set by the carry, T, σ and n_space; outside it, raise n_space or use `on_deep_leg="flag"`). Model-parameter engines (series, characteristic function): compare with FI at 1e-6, stated as a negligibility assumption; a negative residual beyond tol is an arbitrage violation (engine error; DO-01), while a positive residual may be genuine model put value, so refuse by default and allow an explicit flag that records it. Always report the residual and the implied deep put, and run the check before any cap comparison. Keep the FDM deep leg engine-priced, so the method-check row measures the method.
+
+**DO-27** · ADDITIONAL (M) · refines DO-16 (issue "the sign of dK/dσ equals sign(vega_C(K_plug) − [vega_P(K_a)σ_a − vega_P(K_b)σ_b]/σ_ATM)"); SPEC §3.9 bullet 1, §9 item 3
+- *Issue:* DO-16's sign rule counts the cap call's vega in full (dσ_c/dσ_ATM = 1). Under the log-moneyness skew σ(K) = max(atm − slope·ln(K/F)·atm, floor) with F frozen, each leg's vol moves by dσ(K_i)/dσ_ATM = σ(K_i)/σ_ATM above the floor and by 0 on it. The DO-16 form therefore has the wrong magnitude everywhere and the wrong **sign** exactly where DO-16's own counter-example lives (the floor binding at the cap strike). *Review round (R4-02).*
+- *Evidence* (mock market, T 1, skew (σ_ATM, .55, .09); oracle vegas per 1.00 σ per share; re-solve dK/dσ_ATM = central difference of oracle plugs, h = 1e-4):
+
+| σ_ATM | plug | σ(K_plug) | exact form | DO-16 form | re-solve dK/dσ_ATM |
+|---|---|---|---|---|---|
+| 0.09 | 833.208022 | 0.09 (floor) | −168.03 | +35.51 | −1020.05 |
+| 0.0925 | 830.757068 | 0.09 (floor) | −162.90 | +46.32 | −942.43 |
+| 0.16 | 862.223119 | 0.149843 | +143.27 | +157.92 | +668.36 |
+
+  The re-solve cap falls from 11.7830% to 11.3064% between σ_ATM 0.09 and 0.095 (DO-16's own grid), as the exact form predicts and the DO-16 form does not.
+- *Correction:* With g(K, σ_ATM) = fixed(σ_ATM) − C(K, σ(K)) − m·ref and ∂g/∂K = −dC/dK > 0 (implicit function theorem), sign(dK_plug/dσ_ATM) = sign(vega_C(K_c)·ds_c − vega_P(K_a)·ds_a + vega_P(K_b)·ds_b), ds_i = σ(K_i)/σ_ATM above the floor and 0 on it (the deep leg's vega, about 1e-13, is omitted). The direction stays empirical, as DO-13 and DO-16 say; only the sign formula changes.
+
+### Clarifications to existing entries (no new id)
+
+- **DO-12 (review round, R3-01):** the bound "an xtol of 1e-6 gives a budget residual ≤ \|dC/dK\|·xtol ≪ 1e-8·S0" holds at the spec's S0 (745.38) only. Since \|dC/dK\| ≤ e^{−rT}, the residual bound e^{−rT}·xtol exceeds the budget tolerance 1e-8·ref below ref ≈ 100·e^{−rT} ≈ 96 (mock r, T 1). Repro (oracle; ref = L = spot = 1, m .96, flat σ .16, mock r, q, T 1): brentq at xtol 1e-6 stops with residual −7.186e-8, above 1e-8; the converged plug is 1.0599065729 (cap 5.990657%). Over a grid of T 0.25 / 0.5 / 1 / 2, σ .12 / .16 / .25 and 12 values of m in [0.95, 1.005] (110 cases with a root in the bracket), xtol 1e-6 leaves a residual above 1e-8·ref in 30 / 20 / 4 / 0 / 0 cases at ref 1 / 2 / 5 / 10 / 20, and xtol_eff (below) in none. Correction: run brentq at xtol_eff = min(xtol, ½·1e-8·min(ref, L)), which bounds the residual by e^{−rT}·½·1e-8·ref and the cap error by ½·1e-8; above ref = L = 200 xtol_eff is the requested 1e-6, so every Phase 4 anchor is unchanged.
+- **DO-02:** since Phase 2 the FDM default grid is auto-sized (`n_space=None`) and gives plug 866.2904 / cap 16.221316% (+0.31 bp vs BS flat), so "default 401 gives 16.2202%" is stale; the T1 row needs `n_space=301, n_time=200` passed explicitly, one strike per call. Chain-vectorized error: puts at K = [K_d, S0, 0.9·S0, 866.0] in **one** `finite_difference.price` call at 301×200, minus the BS closed form, give 0.0 / −0.2547 / −0.0965 / +0.0815, while per-strike calls give ≈0 / −6.498e-3 / −9.371e-4 / −7.808e-4 (equal to the oracle PDE) and the chain on the auto grid gives −0.0 / −0.0143 / −0.0035 / +0.0018. The chain error depends on the K vector, because K_d widens the grid. Measured with dlab `finite_difference.price` against the oracle BS.
+- **Phase-1 stale claim (deep-leg IV):** under BS at K_d = 0.01·S the deep call price equals the lower bound exactly in float, so `implied_vol` returns code `at_lower_bound` with σ 0.0 (Ticket-A inception: K 7.4538, T 1, σ_leg 0.567913; F5: K 7.39, T 307/365, σ_leg 0.550489; Merton likewise). `low_vega` arises only when an engine's deep price sits above the bound (CRR, Heston); FDM, 3.36e-3 above the bound, gives `ok`. Structures report `iv=None` for the deep leg in all cases.
+- **DO-05:** the flat-16% variant in the evidence has per-leg deltas +0.988269 / −0.389438 / +0.174822 / −0.248284, total 0.525369 (plug 866.267118; d1 = −0.6706 at the plug, −0.670641 at K = 866.27), not −0.258 / 0.516. The skew correction (+0.988 / −0.390 / +0.189 / −0.241, Σ 0.546) stands (+0.988269 / −0.390106 / +0.188702 / −0.240562, Σ 0.546303).
+- **DO-04 / DO-18 / DO-19 under owner decision D7:** the general plateaus are upside = (K_c − K_d + sleeve_T)/ref − 1, buffer = (K_a − K_d + sleeve_T)/ref − 1 and shift below K_b = (K_a − K_b − K_d + sleeve_T)/ref, with sleeve_T = (1 − m)·ref·e^{(r_s − e)T}. Mock skew, r_s = r = 4.2%, T = 1: sleeve_T = 8.62861482 (= 0.0115761·S0), giving 15.833257% / +0.157613% / +10.157613%. DO-04's 15.785644% / +0.110000% / +10.110000% are the r_s = 0 case.
+- **DO-24 / DO-11 under owner decision D6:** Ticket-B terms: T 367/365; strikes 0.01 / 1.00 / 0.90 × 739.17; mock skew with F = spot·e^{(r−q)T}. Plug and caps by (pricing spot, budget) follow; the observed cap is 17.8291% vs ref and 17.0894% vs L (a 73.96 bp gap).
+
+| spot | budget | plug | cap vs L | cap vs ref |
+|---|---|---|---|---|
+| 734.53 | m·ref | 845.8980 | 14.4389% | 15.1618% |
+| 739.17 | m·ref | 836.4707 | 13.1635% | 13.8784% |
+| 739.17 | m·L | 855.8137 | 15.7804% | 16.5117% |
+| 734.53 | m·L | 869.1608 | 17.5861% | 18.3288% |
+
+- **DO-06:** under the mock skew, fixed 751.890344, S·e^{−qT} 736.6362058 and C(1.01·S0) 54.7662251. Regimes by m: c* ≤ 0 iff m ≥ 1.00873426; the required credit is unattainable iff m ≤ 0.02046491; the plug lies below 1.01·S0 iff m ≤ 0.93526003. C(3·S0) = 7.8e-32, so upper-bracket expansion cannot trigger under the floored mock skew. Far-wing differences of C(K, σ(K)) underflow, so the refusal threshold of the marks pre-check is an increase above 1e-12·L rather than strict negativity.

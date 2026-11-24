@@ -1,0 +1,106 @@
+{
+ "id": "defined_outcome_tickets",
+ "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §2.1 (the two trade tickets, verbatim), §3.4 and §4 (mock market, F1, F2, F5); Phase 4 interface contract §0.3 S13, §1.4, §3.2; ERRATA DO-09, DO-11; owner decision D6",
+ "tags": {
+  "OBSERVED": "ticket fields, verbatim, never altered",
+  "INFERRED": "not stated by the source; inferred from the observed numbers or chosen to reproduce the spec's anchors",
+  "SPEC": "parameters the spec states for a synthetic example",
+  "PROPOSED": "placeholder market and engine parameters (not market data)"
+ },
+ "ticket_a": {
+  "tag": "OBSERVED",
+  "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §2.1 Ticket A ('XFA / FJUL' roll)",
+  "fund": "XFA",
+  "series": "FJUL",
+  "underlying": "SPY",
+  "style": "European cash-settled FLEX",
+  "trade_date": "2026-07-17",
+  "expiry": "2027-07-16",
+  "reference": 745.38,
+  "multiplier": 0.9889,
+  "contracts": 15997,
+  "strike_convention": "ratio",
+  "legs": [
+   {"leg": 1, "role": "deep", "description": "BYO call, synthetic equity", "side": "BYO", "right": "call", "strike_ratio": 0.01},
+   {"leg": 2, "role": "buffer_start", "description": "BYO put, buffer start", "side": "BYO", "right": "put", "strike_ratio": 1.00},
+   {"leg": 3, "role": "buffer_end", "description": "SLO put, buffer end", "side": "SLO", "right": "put", "strike_ratio": 0.90},
+   {"leg": 4, "role": "cap", "description": "SLO call, the cap", "side": "SLO", "right": "call", "strike_ratio": "PLUG"}
+  ]
+ },
+ "ticket_b": {
+  "tag": "OBSERVED",
+  "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §2.1 Ticket B ('WEX / FMAY' set structure)",
+  "fund": "WEX",
+  "series": "FMAY",
+  "underlying": "SPY",
+  "style": "European cash-settled FLEX",
+  "trade_date": "2026-05-19",
+  "expiry": "2027-05-21",
+  "reference": 734.53,
+  "multiplier": 0.9889,
+  "contracts": 206,
+  "strike_convention": "dollar",
+  "legs": [
+   {"leg": 1, "role": "deep", "description": "BYO call, synthetic equity", "side": "BYO", "right": "call", "strike": 7.39},
+   {"leg": 2, "role": "buffer_start", "description": "BYO put, buffer start", "side": "BYO", "right": "put", "strike": 739.17},
+   {"leg": 3, "role": "buffer_end", "description": "SLO put, buffer end", "side": "SLO", "right": "put", "strike": 665.25},
+   {"leg": 4, "role": "cap", "description": "SLO call, the cap", "side": "SLO", "right": "call", "strike": 865.49}
+  ]
+ },
+ "ticket_b_strike_setting_level": {
+  "tag": "INFERRED",
+  "source": "ERRATA DO-11 (the fixed strikes 7.39 / 739.17 / 665.25 are 0.01 / 1.00 / 0.90 x 739.17 to the ticket's rounding); owner decision D6",
+  "value": 739.17,
+  "note": "Not on the ticket: which level the desk sets strikes off (prior close or inception NAV) is unconfirmed (contract §15 #15)."
+ },
+ "mock_market": {
+  "tag": "PROPOSED",
+  "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §3.4, §4 (prototype mock); Phase 4 interface contract §1.4",
+  "note": "Placeholder market and engine parameters, not market data. The mock terms are Ticket A with term_years 1.0 (S0 = reference = level = pricing spot).",
+  "spot": 745.38,
+  "r": 0.042,
+  "q": 0.0118,
+  "term_years": 1.0,
+  "skew": {"atm": 0.16, "slope": 0.55, "floor": 0.09, "forward": "frozen at spot * exp((r - q) * T)"},
+  "flat_sigma": 0.16,
+  "lattice": {"method": "crr", "steps": 801},
+  "lattice_control": {"method": "lr", "steps": 801},
+  "fdm": {"n_space": 301, "n_time": 200, "scheme": "crank_nicolson", "rannacher": true},
+  "merton": {"lam": 0.5, "mu_j": -0.08, "delta": 0.15, "sigma": "variance_matched", "sigma_atm": 0.16},
+  "heston": {"kappa": 2.0, "theta": 0.0256, "xi": 0.5, "rho": -0.7, "v0": 0.0256}
+ },
+ "f5_mark": {
+  "tag": "INFERRED",
+  "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §4 F5 (daily mark); ERRATA DO reader flag (F5 mixes tickets); Phase 4 interface contract §3.2",
+  "structure": "ticket_b",
+  "valuation": "2026-07-18",
+  "spot": 745.38,
+  "r": 0.042,
+  "q": 0.0118,
+  "skew": {"atm": 0.155, "slope": 0.55, "floor": 0.09},
+  "forward": "frozen at spot * exp((r - q) * T)",
+  "note": "Mixes the Ticket-B strikes with the Ticket-A spot (745.38) and a valuation 60 days after the Ticket-B trade (T = 307/365 remaining); r, q, slope, floor and the forward are inferred."
+ },
+ "f1": {
+  "tag": "SPEC",
+  "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §4 F1 (synthetic binomial-convergence example)",
+  "S": 100.0,
+  "K": 105.0,
+  "T": 0.5,
+  "r": 0.05,
+  "q": 0.01,
+  "sigma": 0.22
+ },
+ "f2": {
+  "tag": "INFERRED",
+  "source": "SPEC_DEFINED_OUTCOME_STRUCTURES.md §4 F2 (three dynamics); ERRATA DO-09 (F2 does not state S, K, T, r, q)",
+  "S": 100.0,
+  "K": 100.0,
+  "T": 0.5,
+  "r": 0.05,
+  "q": 0.01,
+  "bs": {"tag": "SPEC", "sigma": 0.22},
+  "merton": {"tag": "SPEC", "sigma": 0.22, "lam": 0.75, "mu_j": -0.10, "delta": 0.25},
+  "heston": {"tag": "SPEC", "kappa": 2.0, "theta": 0.05, "xi": 0.6, "rho": -0.7, "v0": 0.0484}
+ }
+}

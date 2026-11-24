@@ -9,7 +9,7 @@ lands in phase n). When a spec disagrees with this page, this page wins and the 
 
 | Quantity | Convention |
 |---|---|
-| Time to expiry `T`, `τ` | year fraction, **ACT/365F** calendar time. [in force] Dates → τ: `dlab.core.daycount.year_fraction` (keeps the time of day; ACT/360 on request), `at_time` (explicit expiry time of day), `busdays_between` (explicit holiday list, no built-in calendar; default counts sessions in (start, end], close-to-close) and `session_year_fraction` (÷252). Timestamps are UTC: aware datetimes and `Z` / `±HH:MM` strings are converted, and naive values are taken as UTC (`daycount.parse_iso_utc`, shared with `dlab.data`). [in force since P2] Instants (`Option.expiry_at`, `MarketSnapshot.as_of`, `BookRow.as_of`, `TradeRow.time`) go through the one parser `dlab.core.daycount.to_utc_instant` (re-exported by `dlab.data`); a date-only value or a NaT raises where an instant is required. [in force since P3] |
+| Time to expiry `T`, `τ` | year fraction, **ACT/365F** calendar time. [in force] Dates → τ: `dlab.core.daycount.year_fraction` (keeps the time of day; ACT/360 on request), `at_time` (explicit expiry time of day), `busdays_between` (explicit holiday list, no built-in calendar; default counts sessions in (start, end], close-to-close) and `session_year_fraction` (÷252). Timestamps are UTC: aware datetimes and `Z` / `±HH:MM` strings are converted, and naive values are taken as UTC (`daycount.parse_iso_utc`, shared with `dlab.data`). [in force since P2] Instants (`Option.expiry_at`, `MarketSnapshot.as_of`, `BookRow.as_of`, `TradeRow.time`) go through the one parser `dlab.core.daycount.to_utc_instant` (re-exported by `dlab.data`); a date-only value or a NaT raises where an instant is required. [in force since P3] Defined-outcome structures stamp date-only trade, expiry and valuation dates at 20:00Z and pass instants unchanged (§9). [in force since P4] |
 | Rates `r`, dividend yield `q` | continuously compounded annual decimals; carry `b = r − q`. Black-76: `q = r` (b = 0); FX: `q = r_f`. [in force] Other quotes convert through `dlab.core.curves.convert_rate` (continuous, simple ACT/360 and ACT/365, annual, semiannual/BEY); `DiscountCurve.zero` is continuous ACT/365F. [in force since P2] |
 | Volatility `σ` | annualized decimal (0.20 = 20%). Heston `v0`, `θ` are variances. [in force] |
 | Realized / forecast variance | annualized with an explicit `A` (default 252 sessions per year). Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2; the forecasts arrive in [P5/P6]. |
@@ -87,6 +87,11 @@ equity rows, cash lines, and actual or event rows valued from marks. A `MarketSn
 (`MARK_MEASURE = "traded"`), and an implied vol inherits the label of the price it inverts. Pricer outputs carry
 a Q label only, and a callable `PricerSpec` must declare one. Beta outputs carry the `BookRow` P label. P and Q
 are never summed. [in force since P3]
+
+Defined-outcome structures (full table in §9): leg prices, package values and Greeks carry the pricer's Q label,
+the cash sleeve is `"traded"`, the contractual expiry payoff and the forward intrinsic are `"Q-model-free"`, and a
+result that mixes labels carries a per-field `measures` mapping instead of `measure`. P never appears.
+[in force since P4]
 
 ## 5. Signatures, inputs, randomness
 
@@ -174,9 +179,10 @@ are listed in `CHANGELOG.md` (v0.4.0).
   `fund_id`, `structure_id`, snapshot keys) are non-empty, have no leading or trailing whitespace and never start
   with "<", which is reserved for `"<unstructured>"`, `"<no fund>"` and `"<cash>"`. `resolved_position_id` defaults to
   `fund|structure|instrument` ("-" for a missing fund or structure id, not the sentinels). Exposure and
-  attribution read the columnar `dlab.exposure.book.Book`, built once: Option and Equity rows only (other
-  instruments: P4), one set of terms per `instrument_id`, and a stored `expiry` that agrees with `expiry_at`
-  (`EXPIRY_TOL` = 1e−9 years). `core.Position` carries no ids.
+  attribution read the columnar `dlab.exposure.book.Book`, built once: Option and Equity rows only, one set of
+  terms per `instrument_id`, and a stored `expiry` that agrees with `expiry_at` (`EXPIRY_TOL` = 1e−9 years).
+  `core.Position` carries no ids. A defined-outcome structure enters as four Option rows sharing `structure_id`;
+  there is no new Instrument type and no generic per-object path (§9). [in force since P4]
 - **Time and expiry (L1, L7).** EOD close-to-close; Δt = `year_fraction(t0, t1)` in ACT/365F calendar years
   (Fri → Mon = 3/365); t1 ≤ t0 raises. `as_of` and `Option.expiry_at` are caller-supplied UTC instants (16:00
   New York is 21:00Z in EST, 20:00Z in EDT); dlab never converts time zones. τ(t) = `year_fraction(t,
@@ -286,3 +292,128 @@ are listed in `CHANGELOG.md` (v0.4.0).
   Greek not computed → that term NaN with its flag. No route returns a plausible-looking number silently.
 - **Explain diagnostics.** No default thresholds: `ExplainThresholds(abs_floor, rel)` is the owner's call;
   `ExplainThresholds.provisional(abs_floor)` uses rel 5% and is labelled provisional.
+
+## 9. Defined-outcome structures (`dlab.structures`) [in force since P4]
+
+Owner decisions D6 and D7 and the lead defaults S1–S16 of the Phase 4 contract
+(`docs/contracts/phase4_contract.md` §0.3); the open owner questions are listed in `CHANGELOG.md` (v0.5.0). The
+four-leg FLEX package of a buffer fund is, in role order (deep, buffer_start, buffer_end, cap): a long call at K_d,
+a long put at K_a, a short put at K_b and a short call at K_c (the "plug").
+
+- **Units.** Strikes, spots and leg values are currency per share; "per share" means per reference share of the
+  fund (one share-equivalent of each leg). Caps and returns are decimal (0.157 = 15.7%); cap differences are decimal
+  or bp (`_schema.BP` = 1e−4). Vols and vol shocks are absolute decimals (0.01 = 1 vol point). T and t are ACT/365F
+  years. USD amounts apply N = side·contracts·`CONTRACT_MULTIPLIER` (100, the only place the number appears); the
+  ticket "Multiplier" m is the budget fraction, not the contract multiplier. Per-leg arrays are (4,) in role order;
+  result scalars are Python floats; marks, pricers, `leg_sigma` and `sleeve_value` follow R1.
+- **Three levels (S1, D6).** A structure has three independent levels: the pricing (execution) spot, held by the
+  pricer and never inferred; the budget reference `ref`; and the strike-setting level L (`strike_setting_level`,
+  None → `ref`).
+
+  | Quantity | Defined on |
+  |---|---|
+  | Budget | m·ref (SPEC §7 item 2 default; §15 #1) |
+  | Fixed strikes K_d, K_a, K_b | ratio·L (default ratios 0.01 / 1.00 / 0.90) |
+  | Solver bracket and its 10× expansion cap | ratios of L (default (1.01, 3.0)·L, doubling up to 10·L) |
+  | Cap, primary | `cap_vs_level` = K_c/L − 1 |
+  | Cap, secondary | `cap_vs_reference` = K_c/ref − 1 |
+
+  Always quote the basis: on Ticket B the two caps differ by 73.96 bp (17.0894% vs L, 17.8291% vs ref; DO-11).
+  The inception identity holds at any pricing spot: package = m·ref and NAV per reference share = ref, both to
+  1e−8·ref. D6 is realized through the terms fields, not `solve_plug` arguments (§15 #20). Ratio terms are
+  `BufferCapTerms` (plug solved); dollar terms are `SetStructure` (all four strikes set); there is no
+  `strike_convention` field (S16).
+- **Cash sleeve (D7, S2).** sleeve_t = (1 − m)·ref·e^{(r_s − e)·t} per reference share, with D7's S0 read as ref.
+  r_s is the structure's `sleeve_rate` or, when that is None, the pricing rate r of the call that values the
+  sleeve, held constant over [0, t]; the source is recorded as `"terms"` or `"pricing_rate"`. e = `expense_rate`
+  is a continuous drag on the sleeve only (≥ 0, default 0). Fund NAV per reference share = package + sleeve(t).
+  DO-04's static plateaus are the case r_s = e = 0 (`sleeve_rate=0.0`). No curve, no fund-level fees, no shares
+  outstanding.
+- **Clocks (S3, S4).** Date-only inputs (`datetime.date`, `"YYYY-MM-DD"`, a day-unit `datetime64`) are stamped
+  at `STRUCTURE_TIME_OF_DAY` = 20:00 UTC (16:00 New York in EDT) by `structure_instant`, the one classifier;
+  instants (datetimes, timed ISO strings, sub-day `datetime64`) pass through `to_utc_instant` unchanged, so a
+  midnight-UTC datetime stays midnight. Valuation and expiry share the time of day, so date-based τ is whole
+  days/365. T_term = `term_years` if given (clock `"term_years"`), else `year_fraction(trade, expiry)` (clock
+  `"dates"`: Ticket A 364/365, Ticket B 367/365). Every solve, mark and grid requires the pricer's T to equal
+  the clock's T_remaining within 1e−12 years (`ClockError` naming both). A valuation before the trade raises;
+  past the end raises "after expiry", where the end is the expiry instant on the dates clock and trade + T_term
+  on the term_years clock (whose dated expiry is then informational). A `t_elapsed`-only clock stamps
+  as_of = trade instant + t (µs-rounded), never the trade instant, so a Book built from it re-derives the right τ.
+  The FLEX settlement instant (AM vs PM) is open (§15 #9).
+- **Structures as Books (S10).** A structure is four European Option rows sharing `structure_id` in a
+  `dlab.exposure` Book (`structures.bridge`): quantity side·contracts, multiplier 100, `expiry_at` the expiry
+  instant on the dates clock and `expiry` = T on the term_years clock. Blotter values, IVs and Greeks come from
+  `price_positions` on that Book; a buffer-fund reset is a new `solve_plug` on the next period's terms.
+- **Marks (S9).** Marks see the strike only, never spot: a spot bump cannot move σ(K) (sticky-strike, results
+  carry `vol_move="sticky_strike"`). `LogMoneynessSkew` σ(K) = max(atm − slope·ln(K/F)·atm, floor) holds F as a
+  frozen constructor argument (DO-17); `LogMoneynessSkew.at_forward` computes F = S·e^{(r−q)T} once, visibly, and
+  `with_market` on a pricer keeps the marks object. A rate re-solve must state `reanchor_forward` (no default).
+  `PerLegMarks` interpolates σ in ln K by a declared rule (`linear_logk` or `pchip_logk`) and refuses strikes
+  outside its nodes unless `extrapolation="flat"` is declared; PCHIP keeps vols monotone, not prices convex
+  (DO-20). A leg bump is keyed by role (`leg_marks`; DO-03): the cap bump moves every trial strike of the short
+  call and never the deep call. Masked-array strikes raise; NaN strikes propagate.
+- **Pricers.** A `PackagePricer` holds spot, r, q, T, `measure`, `model_id`, `vega_kind` and `vol_basis`, which
+  equal what `price_positions` reports for its `pricer_spec()`. Engines: BS marks (`bs_iv`), CRR/LR lattice and
+  Crank-Nicolson PDE (`bs_iv`, method-check rows; the PDE is priced one strike per call), Merton
+  (`model:merton:sigma`) and Heston (`model:heston:sqrt_v0`, adaptive quadrature only). Model parameters are
+  risk-neutral and uncalibrated; Merton's diffusion σ for the T1 row is `variance_matched_sigma`, which raises on
+  a binding floor.
+- **Deep-leg guard (S5; ERRATA DO-26).** Every solve and mark checks the engine's deep call C(K_d) against a
+  reference before any cap is computed, when ln(F/K_d) ≥ 3, and always records the forward intrinsic
+  FI = S·e^{−qT} − K_d·e^{−rT} and the implied deep put C(K_d) − FI (genuine value, not error).
+
+  | Engines (`vol_basis`) | Reference | Tolerance (per share) | Nature |
+  |---|---|---|---|
+  | BS marks, lattice (`bs_iv`) | BS closed form at the leg's σ | 1e−6 absolute | exact reference; the lattice error ∝ S, so its domain shrinks as S grows |
+  | PDE grid (`bs_iv`) | BS closed form at the leg's σ | 1e−5·S | exact reference; the error is spatial, S·e^{−qT}·T·dx²·[(r − q)/6 − σ²/24], validated at the mock carry for 301×200 with 0.05 ≤ σ ≤ 0.5, T ≤ 367/365 (outside it raise `n_space` or flag) |
+  | Merton, Heston (model parameters) | forward intrinsic | 1e−6 absolute | negligibility assumption, not an identity |
+
+  Failure kinds: `"vs_reference"` (a `bs_iv` engine misses the closed form, or any engine returns NaN, with the
+  engine's own texts in `diagnostics`), `"arbitrage"` (a model engine below FI − tol; DO-01) and
+  `"negligibility"` (a model engine above FI + tol, possibly genuine fat-tail value). `solve_plug`,
+  `mark_structure` and `compare_engines` take `on_deep_leg="raise"` (default) or `"flag"` (records the check,
+  sets `deep_leg_ok=False`, reports the cap, which is never pinned). `mark_curve` and `structure_scenario_grid`
+  have no `on_deep_leg`: they refuse `"vs_reference"` and `"arbitrage"` before pricing and record
+  `"negligibility"` (§15 #5(d)). The deep leg's blotter IV is always None (`iv_code` "deep_leg_suppressed",
+  `iv_engine_code` keeps the raw code; S7).
+- **Solve (`solve_plug`).** g(K) = fixed − C(K) − m·ref with the fixed legs priced once; existence diagnoses
+  a–d (DO-06: c* ≤ 0, c* ≥ S·e^{−qT}, plug below K_lo, plug above 10·L); a uniqueness pre-check (400-point
+  call-spread grid for strike-dependent marks, rerun after expansion, refusing an increase above 1e−12·L; 3
+  probes otherwise); brentq at xtol_eff = min(xtol, ½·1e−8·min(ref, L)) (DO-12 clarification); and two NaN-safe
+  budget post-checks at 1e−8·ref (adapter and Book path). A solve never returns a root it could not verify;
+  sweeps (`cap_curve`) record typed per-point failures as NaN plus a diagnostic.
+- **Greeks and dollarization (S8).** Greeks are opt-in everywhere (`greeks=False`, including `mark_structure`).
+  Raw package Greeks are Σ side_i·g_i per share with the engine's `vega_kind` and `vol_basis` (Heston vega is per
+  1.00 of √v0). Dollar Greeks come only from `dlab.exposure.aggregation.aggregate` on the structure Book
+  (default `ConventionSet()`), with the keys `DOLLAR_KEYS` = delta_dollars, gamma_pnl_1pct, cash_gamma_1pct
+  (only under `ConventionSet(gamma="cash_1pct")`), vega, theta, rho, rho_b, epsilon; a missing key stays NaN and
+  is listed. No field or key is named `gamma_usd`. Greeks are never summed across engines. No `/365`, `/252`,
+  `*100`, `/100` or `*0.01` appears in `dlab/structures` (tokenize scan); one calendar day is
+  `1.0 / daycount.DAYS_PER_YEAR`.
+- **Measure labels.** Single-label results carry `measure`; results that mix labels carry `measures` (field or
+  series → labels) and no `measure`. Input grids (`S_T`, `spots`, strikes) get units only.
+
+  | Quantity | Label |
+  |---|---|
+  | Leg prices, package values, Greeks, IVs inverted from them | the pricer's label: `Q` (BS, lattice, PDE), `Q-model:merton`, `Q-model:heston` |
+  | Cash sleeve | `traded` |
+  | Forward intrinsic; the contractual expiry payoff | `Q-model-free` |
+  | Fund NAV and returns (package + sleeve) | (pricer label, `traded`) |
+  | Expiry NAV and plateaus (payoff + sleeve) | (`Q-model-free`, `traded`) |
+
+  P is never involved. `EngineTable.measures` maps each row name to that row's label, plus `bs_flat_caps` →
+  ("Q",) for the cached BS-flat baseline caps.
+- **Typed exceptions.** All subclass `StructureError(ValueError)`, so "invalid input raises ValueError" still
+  holds; callers and tests read attributes, never message text: `PlugExistenceError` (`.case` a–d, `.c_star`,
+  `.threshold`, `.detail`), `DeepLegError` (`.kind`, `.check`, `.pricer`), `MarksArbitrageError`
+  (`.max_increase`, `.at_K`, `.grid`) and `ClockError` (`.kind`, `.clock`, `.values`). `deep_leg_check` itself
+  never raises.
+- **Inputs and results.** Contract terms and market inputs refuse NaN, ±inf and bools, naming the argument;
+  arrays passed to marks, pricers and payoff grids propagate NaN cell by cell. Result types are frozen,
+  keyword-only dataclasses with `eq=False` (compare fields, never objects); value types (Leg, the terms
+  classes, Clock, FlatVol, LogMoneynessSkew, ShiftedMarks, the pricers) keep `eq=True`. Mapping fields,
+  including nested diagnostics, are read-only, and array fields are read-only copies. Every numeric field has a
+  units entry.
+- **Deterministic (S12).** No Monte Carlo pricer and no RNG anywhere in `dlab/structures`; no structures
+  function takes `seed`. numpy + scipy only; matplotlib lives in `dlab.viz.structures`, loaded lazily inside
+  each plot function.
