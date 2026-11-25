@@ -19,9 +19,25 @@ structures   — defined-outcome figures F1-F7 (binomial convergence, three-dyna
                numpy plot data plus lazy ``plot_*`` functions, and the T1-T3 / blotter text tables
                (Phase 4 interface contract §12; catalog DO.C18).
 
+Submodules (Phase 5):
+
+varswaps     — variance-swap figures F1-F4 (payoff vs tangent and convexity gap, strip weights with
+               the aggregate dollar gamma e^{-rT}, hedge P&L histograms with the E[acc] benchmark,
+               log-contract and strip replication error); F5 is deferred to P7 (catalog VS.C16).
+merton1973   — Merton (1973) Figures 1-4 (Eq. 21 call bounds, Eq. 46 perpetual call with a dollar
+               dividend, Eq. 52 perpetual put with CRR boundary markers, Eq. 57 perpetual
+               down-and-out call; catalog ME.C20).
+bs1973       — Black-Scholes (1973) Figure 1 (chosen parameters, footnote 4), the hedging
+               illustration table (ERRATA BS-24) and the discrete-hedge convergence study
+               (catalog BS.C17, BS.C18).
+
+Export names are unique across ``dlab.viz`` (prefixes ``vs_``, ``me73_``, ``bs73_``; Phase 5 contract
+§10).
+
 ``dlab/__init__`` never imports this package.
 
-Sources: Phase 3 interface contract §11, §12.1; Phase 4 interface contract §12, §13.1;
+Sources: Phase 3 interface contract §11, §12.1; Phase 4 interface contract §12, §13.1; Phase 5
+interface contract §10, §11;
 IMPLEMENTATION_PLAN.md §4 Phase 3 bullet 3, §4 Phase 4 bullet 2, §8; SPEC_GREEK_PNL_ATTRIBUTION
 §4.3–§4.5; SPEC_DEFINED_OUTCOME_STRUCTURES §4; specs/COMPONENT_CATALOG.md GP.C18, DO.C18; ERRATA
 GP-05, GP-06, DO-08, DO-09, DO-10, DO-25.
@@ -35,7 +51,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-#: exported name -> defining submodule (Phase 3 contract §11; Phase 4 contract §12)
+#: exported name -> defining submodule (Phase 3 contract §11; Phase 4 contract §12; Phase 5 §10)
 _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("COMPONENT_COLORS", "SignTable", "SignCell", "sign_table_data", "ValueCurve",
                      "value_curve_data", "Waterfall", "waterfall_data", "plot_sign_table",
@@ -49,6 +65,19 @@ _EXPORTS: dict[str, str] = {
                      "format_t1", "format_t2", "format_t3", "plot_binomial_convergence",
                      "plot_dynamics_smiles", "plot_cost_curve", "plot_payoff", "plot_mark_walk",
                      "plot_engine_smiles", "plot_cap_curves"), "structures"),
+    **dict.fromkeys(("VsPayoffData", "vs_payoff_data", "VsStripWeightsData",
+                     "vs_strip_weights_data", "VsGammaPnLData", "vs_gamma_pnl_data",
+                     "VsReplicationErrorData", "vs_replication_error_data", "plot_vs_payoff",
+                     "plot_vs_strip_weights", "plot_vs_gamma_pnl", "plot_vs_replication_error"),
+                    "varswaps"),
+    **dict.fromkeys(("Me73Figure1Data", "me73_figure1_data", "Me73Figure2Data", "me73_figure2_data",
+                     "Me73Figure3Data", "me73_figure3_data", "Me73Figure4Data", "me73_figure4_data",
+                     "plot_me73_figure1", "plot_me73_figure2", "plot_me73_figure3",
+                     "plot_me73_figure4"), "merton1973"),
+    **dict.fromkeys(("Bs73Figure1Data", "bs73_figure1_data", "Bs73HedgingIllustration",
+                     "bs73_hedging_illustration", "Bs73HedgingConvergenceData",
+                     "bs73_hedging_convergence_data", "format_bs73_hedging_table",
+                     "plot_bs73_figure1", "plot_bs73_hedging_convergence"), "bs1973"),
 }
 
 __all__ = list(_EXPORTS)

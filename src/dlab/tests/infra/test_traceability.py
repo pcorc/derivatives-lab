@@ -23,6 +23,7 @@ def _load_tool():
     return mod
 
 
+@pytest.mark.slow  # ~17 s since Phase 5 (it imports every listed function and collects every test id)
 @pytest.mark.skipif(not TOOL.is_file(), reason="repository checkout (tools/, docs/) not available")
 def test_traceability_matrix_is_consistent():
     tool = _load_tool()

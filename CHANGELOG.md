@@ -1,5 +1,588 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-11-24 — Spec integration, plan Phase 5: model-free variance, Merton-73, BS-73 corporate, v0.6.0 (branch `spec-integration/phase-5`)
+
+Phase 5 adds model-free variance and variance swaps (`dlab.measures` MFIV extension, `dlab.varswaps`), a Monte Carlo
+path engine with explicit drift and Brownian-bridge barriers (`dlab.models.paths`), the Merton (1973) closed forms,
+exercise router and rational-bounds battery (`price_generalized`, `dlab.models.perpetuals`, `barriers`,
+`exercise`, the `dlab.diagnostics` package), the Black-Scholes (1973) corporate-liabilities layer
+(`dlab.structural`), with figures and notebooks for variance swaps, Merton (1973) and Black-Scholes (1973) and a
+variance-swaps reference doc. The work ran in five rounds:
+
+1. **Design with critics.** Four readers (variance swaps, MFIV and the path engine; Merton 1973; Black-Scholes 1973
+   corporate liabilities; inventory of the existing APIs) wrote Revision 1 of the interface contract and recomputed
+   every golden with independent scipy-only scripts; `dlab` was imported read-only only to measure existing
+   behaviour (the MFIV K0 defect, the CRR 100-year value, the P3 ledger, the bsm σ = 0 warning, the FDM auto grid).
+   Two critics (completeness; feasibility) raised 1 blocker, 17 majors and 38 minors; every blocker and major was
+   verified and applied, none rejected (contract Appendix C). The blocker: the CBOE zero-bid rule could never fire,
+   because `filter_quotes`' relative-spread rule deletes every zero-bid row first (at bid 0 it reads ask > 0.25·ask).
+   The contract is archived as `docs/contracts/phase5_contract.md`.
+2. **Wave 0 (lead, gate G0).** `diagnostics.py` became the package `diagnostics/` (`git mv`, body verbatim); new
+   package and test-package `__init__` files; hygiene scans (varswaps and structural unit literals, the Eq. 46
+   Kummer / `hyperu` ban); the independent test oracle `tests/_p5_oracle.py` (own BSM, CBOE strip, Merton (1976)
+   series, hedging-accumulator closed form, discrete-hedge ledger, Merton (1973) Eqs. 46 / 52 / 55 / 57 / 62, CRR
+   with exercise-boundary capture, escrowed CRR, Kim integral-equation boundary, BS-73 structural values and
+   warrants; a GOLDENS index with provenance labels; it imports no `dlab` library code) and its self-test; ERRATA
+   BS-24, BS-25 and 13 clarifications; the data-gated runbook; and the bsm σ = 0 warning fix (regression test first).
+3. **Gated build.** Nine builders, tests first, behind gates G1–G9: B1 paths, B2 MFIV and Algorithm E, B3
+   varswaps core (two parts), B4 hedging simulations and jump bias (two parts), B5 `price_generalized`, perpetuals
+   and barriers, B6 exercise router, escrowed lattice and boundary diagnostics, B7 bounds battery (two parts), B8
+   structural and warrants, B9 figures, notebooks and the reference doc (two parts). Goldens come only from
+   `_p5_oracle`, in-test scipy or decimal arithmetic, never from the code under test. B6 landed its engine edits in
+   one step after a 666-case bit-identity check of `binomial` and `finite_difference` (0 price, Greek or diagnostic
+   differences on both numpy versions). Integration (G10) wired the exports in contract order, added
+   `infra/test_p5_imports.py` (import discipline), `test_p5_labels.py` (every result type: labels, units,
+   `eq=False`, read-only fields) and `test_p5_contract.py` (an exit test written from the contract text, including
+   the two deferred wiring tests), made one fix (`BoundsReport.units` lacked `n_warnings` / `n_errors`; the labels
+   test failed first) and regenerated the figures.
+4. **Independent review.** Five areas, each with its own scipy (and mpmath) references, probes and mutation runs
+   (33 of 35 mutants killed; the two survivors became findings): R1 paths and MFIV, R2 varswaps, R3 Merton-73 and
+   exercise, R4 bounds battery and structural, R5 viz, notebooks and infra tests. **40 findings: 4 major**
+   (R1-PM-01, R1-PM-02, R2-VS-01, R3-F1), 36 minor, no blocker.
+5. **Fix round.** Per-area fixers, each behaviour change with a failing regression test first; documentation
+   findings corrected and, where measurable, pinned by tests. An integration pass applied the cross-area items (the
+   Phase 3 ledger's dividend credit, the BS-73 figure's Derman-Kamal basis, the fair-strike status hint, CRR
+   censoring in the oracle, the stale 4.2e-4 bound, a skip-hygiene scan, a tighter truncation-cost test), re-ran
+   every major reproduction (all fixed) and both full suites. The close-out added ERRATA ME-27, ME-28 and MS-31
+   (review R4-02).
+
+Traceability rows TR-P5-* are in `docs/TRACEABILITY.md`; the conventions are in `docs/conventions.md` §10.
+
+**Suite:** 10293 passed, 25 skipped on numpy 2.5.5 / scipy 1.18.1 / matplotlib 3.11.2 (550 s); 10161 passed, 35
+skipped on the floor numpy 1.26.4 / scipy 1.11.4 (no matplotlib; 458 s); both with `-p no:cacheprovider
+-W error::RuntimeWarning --strict-markers`, slow tests included. Phase 4 exited with 7345 passed, 23 skipped; Phase 5
+adds 2950 test nodes (10318 collected). The skips are 19 pandas tests, catalog #15 (plan Phase 7), three Phase 4
+tests by design and two Phase 5 data-gated tests (the CBOE VIX white-paper worked example; Algorithm E on a fund's
+own chain); the floor also skips the ten matplotlib-only viz modules (six of them new). `tools/trace_check.py`
+passes. The three new notebooks (`variance_swaps`, `merton1973`, `bs1973`) run in about 10 / 6 / 21 s unloaded (up
+to about 25 / 20 / 50 s under load) and rewrite their 11 files byte-identically (matplotlib 3.11.2); the Phase 3 and
+Phase 4 figures are unchanged byte for byte.
+
+### Decisions in force
+- **Carried:** D1–D8 (D2 numpy + scipy core, matplotlib only in `dlab/viz` and `notebooks/`, pandas only in
+  `data/io.py`, `mpmath` never needed; D5 display theta per calendar day; D8 specs immutable); R1 return shapes, R2
+  Dirac Γ NaN (a smooth-pasting kink is a Γ jump, not a Dirac), R3 default seed and `seed=None` replay; lead
+  defaults D-inf (±inf raises naming the argument; contract terms, simulation parameters and realized prices also
+  refuse NaN; vectorized closed forms propagate NaN cell by cell) and D-measure; Phase 3 rules L1, L5, L8, L10, L11
+  and L16; Phase 4 rules S8 (Greeks opt-in), S15 (4-dp spec strings are documentation), the single-or-mixed
+  measure rule, `eq=False` result types and typed exceptions that subclass ValueError.
+- **Phase 5 lead defaults** (contract §0.3; reported to the owner, changeable; open questions below):
+  - **Path engine and variance swaps (V1–V15).** V1 new module `models/paths` (monte_carlo, merton, heston and
+    `data/synthetic` untouched). V2 explicit drift: `mu` is required for every path model; `measure` defaults to
+    `"P"`; a Q label needs `r`, `q` and |μ − (r − q)| ≤ 1e-15·max(1, |r − q|) (overrides ERRATA VS-15's default
+    μ = r − q). V3 normative draw order, batch-invariant (one `spawn(3)` per call). V4 the bridge is exact for GBM
+    and ABM, approximate with Merton jumps (flagged). V5 one MFIV implementation in `dlab.measures`. V6 wings
+    `"none"` by default; truncation (flat edge vol) and discretization (Richardson) estimates always reported
+    separately; edge IV codes `ok`, `low_vega`, `at_lower_bound` usable. V7 normative chain order (quote filters
+    without the spread and zero-bid rules, parity gate, forward, K0, CBOE zero-bid walk, optional spread filter on
+    bid > 0 rows, strip). V8 contract units inside `varswaps` (vol pts, var pts; the 1e4 / 100 factors live only in
+    `varswaps/conventions.py`; strike < 1 vol pt refused). V9 log close-to-close returns, no mean subtraction,
+    A = 252, divisor A/N_exp (A/N flagged). V10 fair strike on the realized basis 1e4·σ²_MF·τ_cal·A/N_rem with N_rem
+    from `busdays_between(..., inclusive="end")`. V11 MTM: realized-to-date is a `"traded"` fixing, value labelled
+    `("traded", "Q-model-free")`. V12 `vol_vega` raw per 1.00 decimal fair vol, display per vol pt only through
+    `greeks.units`. V13 cap in the expiry payoff only; a capped swap before expiry marks NaN. V14 one hedging
+    ledger (the P3 `hedged_pnl_ledger`), no near-expiry gamma cap, ABM refused by the wrappers. V15 jump-bias
+    results are `"Q-model:merton"`.
+  - **Merton (1973) (M1–M12).** M1 layout `perpetuals`, `barriers`, `exercise`, `diagnostics/rational_bounds`. M2
+    replication before innovation (Eq. 52 and the [X] q-put are separate functions). M3 `price_generalized`
+    single-owned by `greeks.bsm`. M4 one pure router; flat gates reuse `approximations._call_gate` (ME-26 supersedes
+    the catalog ME.C10 wording); curve gate max_t P(t, T) ≤ 1. M5 Eq. 46 via `gammaincc` (Kummer and `hyperu`
+    banned). M6 barrier = the paper's q = 0 formula with B(τ) = b·K·e^{−ητ}. M7 perpetual put: r ≤ 0 raises, no γ
+    floor. M8 boundary diagnostics on single-option calls only, prices bit-identical. M9 escrowed lattice as a library
+    function. M10 bounds battery: tol = max(floor, band), pass ≤ tol < WARNING ≤ 10·tol < ERROR, Bonferroni z for MC
+    bands; the checker produces no prices. M11 FDM auto grid at long maturity made non-silent, prices unchanged.
+    M12 B15 optional, one curve, B14 not on data.
+  - **Black-Scholes (1973) (C1–C8).** C1 layout `structural/{bs1973, warrants}`. C2 structural numerics: discount =
+    BS put computed directly, D as a sum of non-negative terms, log1p credit spread (BS-25). C3 limits (V = 0, T =
+    0, σ_V = 0; negative r allowed). C4 coupons refused (`CompoundOptionError`). C5 general-dilution warrants by
+    Newton from λ·BS(S, K), residual stop 1e-12·S, 50 iterations, non-converged cells NaN (since the review a cell
+    is accepted only with a verified error bound). C6 Figure 1 parameters chosen (paper footnote 4); line B drawn
+    as printed. C7 discrete-hedge study: short-option hedger, P&L future value at T, rebalancing at every path time,
+    μ explicit, costs 0 flagged; the asserted invariant is E^Q[P&L] = 0 at μ = r − q (for any q since the fix
+    round). C8 hedging illustration at σ with Δ = ½ at S 15, K 20 (σ
+    0.6894665655); the paper's $5 / $4.25 are not targets (BS-24).
+  - **Signature departures from the AGENTS functional head** (contract §0.3 table, recorded in conventions §10):
+    `price_generalized(S, K, discount_factor, total_variance, right, carry_factor, greeks, *, tau)`;
+    `perpetual_american_put(S, K, r, sigma, greeks)`; `perpetual_american_put_q(S, K, r, sigma, q, greeks)`;
+    `perpetual_call_constant_dividend(S, K, r, sigma, d, greeks)`; `callable_warrant_perpetual(S, K, call_price)`;
+    `down_and_out_call(S, K, T, r, sigma, *, b, eta, greeks)`; `perpetual_down_and_out_call(S, K, r, sigma, *, b)`;
+    `escrowed_binomial_price(S, K, T, r, sigma, right, style, *, dividends, steps)`; `knock_out_call_mc(S, K, T, r,
+    sigma, q, *, H, ...)`; `structural_value(V, F, T, r, sigma, *, coupons, greeks)`; `warrant_price*(S or A, K, T,
+    r, sigma, *, n_shares, n_warrants)`. Each departure has a stated reason (perpetual, q = 0 paper formula, call
+    only, discrete dividends, firm value and debt face); nothing existing is reordered.
+- **Measure labels and model ids.** MFIV and the fair strike `"Q-model-free"` (`"Q-model:bs_flat_edge"` with the
+  flat-edge wing and for the truncation estimate); realized variance `"P"` (a `"P-forecast:<m>"` series passes
+  through, Q series are refused); the MTM value `("traded", "Q-model-free")`, `("traded",)` at expiry; paths `"P"`
+  by default (`knock_out_call_mc` `"Q"`); jump bias `"Q-model:merton"`; Algorithm E `"Q"` for the BL density,
+  `"P-forecast:lognormal"` for the P density, mixed for the fear ratio and SDF; every Merton-73 and BS-73 closed form
+  `"Q"`; `BoundsReport.measure` is the input marks' label. Model ids `black_scholes:generalized`, `merton73:*`,
+  `binomial:crr_escrowed`, `paths:*` (e.g. `paths:knock_out_call:bridge:weighted`), `bs1973:structural`,
+  `bs1973:warrant*`.
+
+### Added
+- **`dlab.models.paths`** (V1–V4): `simulate_paths` (exact GBM, ABM and Merton jump-diffusion paths with explicit μ
+  and optional barrier monitoring), `path_expectation` (streamed estimator; results independent of `batch_size`;
+  antithetic SE on pair averages), `knock_out_call_mc` (Brownian-bridge or discrete monitoring, weighted or
+  sampled estimator, up or down barrier with growth); types `SimulatedPaths`, `BarrierPaths`, `BarrierSpec`,
+  `PathEstimate`; constants `PATH_MODELS`, `BARRIER_SIDES`, `DEFAULT_BATCH_CELLS`, `ESTIMATORS`, `STREAMS`.
+- **`dlab.measures`** MFIV extension (V5–V7; plan §1.5): `mfiv_from_prices` / `MFIVResult` (CBOE strip with
+  per-strike ΔK, weights and contributions, K0 and coverage, the truncation and discretization estimates, wing
+  extrapolation), `mfiv_term_structure` / `MFIVTermStructure` (the V7 chain path with `parity_gate` in
+  {"flag", "drop", "raise"} through `exposure.quality.parity_quality`, the CBOE zero-bid walk, an American-snapshot
+  guard; a failed expiry is NaN plus a status code), `interpolate_total_variance` [X] (linear in total variance;
+  extrapolation raises), `log_contract_variance` / `QuadratureVariance` (model cross-check by quadrature),
+  `algorithm_e` / `AlgorithmEResult` (DO.C19 on synthetic chains: BL density, MFIV, fear ratio, SDF; the fund-chain
+  run is data-gated). Status codes `MFIV_STATUS` (two appended: `forward_unavailable`, `truncation_unavailable`).
+- **`dlab.varswaps`** (30 public names, in the order conventions, notional, realized, fair_strike, mtm, hedging_sim,
+  jumps): `VarSwapTerms` (notional, strike, N_exp from dates and holidays, cap), `to_var_points`,
+  `from_var_points`, `to_vol_points`, `from_vol_points`, `expected_observations`; `vega_to_variance_notional`,
+  `variance_to_vega_notional`, `payoff`, `tangent_payoff`, `linearization_gap`; `realized_variance`,
+  `RealizedVariance`; `fair_strike_from_mfiv`, `fair_strike_from_prices`, `fair_strike_from_chain`, `FairStrike`
+  (×1e4 adapter, realized-basis reconciliation, American guard, flag `basis_ratio_unusual`);
+  `mark_variance_swap`, `VarSwapMark` (seasoned MTM, `vol_vega`, `variance_vega`, curve or flat DF);
+  `expected_accumulator`, `continuous_accumulator`, `AccumulatorExpectation` (closed-form E^P of the hedging
+  accumulator; VS-15), `option_hedge_sim`, `HedgeSimResult` (GBM or Merton P paths on the P3 ledger, optional
+  gamma / allowance decomposition), `hedge_error_study`, `HedgeErrorStudy` (BS-73 discrete-hedge study, BS.C18;
+  Derman-Kamal reference), `log_contract_replication`, `LogContractReplication` (VS-07, VS-17), `jump_bias`,
+  `JumpBias` (analytic, numerical strip and simulated realized variance; VS-09). Submodule constants: `UNITS`,
+  `VAR_POINTS_PER_UNIT`, `VOL_POINTS_PER_UNIT`, `DEFAULT_ANNUALIZATION`, `CAP_MULTIPLE`, `DIVISORS`,
+  `REALIZED_FLAGS`, `FAIR_STRIKE_FLAGS`, `CAP_REASON`, `FAIR_MISSING_REASON`, `HEDGE_MODELS`, `JUMP_BIAS_MEASURE`.
+- **Merton (1973) closed forms:** `black_scholes.price_generalized` (Eq. 38 / 40 on a discount factor and total
+  variance; Greeks with respect to DF, T_eff and the carry factor in extras, flat-equivalent standard Greeks with
+  `tau`); `dlab.models.perpetuals`: `perpetual_american_put` (Eq. 52), `perpetual_american_put_q` [X] (generalized
+  root), `perpetual_exponent`, `perpetual_call_constant_dividend` (Eq. 46), `callable_warrant_perpetual` (Eq. 62,
+  ME-05 domain); `dlab.models.barriers`: `down_and_out_call` (Eq. 55; b = 0 branch, b > 1 and η < 0 raise, flag
+  `knocked_out`), `perpetual_down_and_out_call` (Eq. 57).
+- **`dlab.models.exercise`:** `route`, `RouteResult`, `RouteCheck`, `ROUTES` (Theorem 2 router: flat gates ME-26,
+  curve gate ME-08 / ME-16, Eq. 12 before every ex-date and at every pillar ME-06, Eq. 11 strike schedules ME-07,
+  Eq. 13, perpetual routes), `ConstantDollarDividend`, `StrikeSchedule`, `FreeBoundaryConditions` (Eqs. 44a / 44b /
+  45), `escrowed_binomial_price` [M] (escrowed-dividend CRR; closes TR-P2-14 and the Phase 5 promise in
+  `core/curves.py`).
+- **`dlab.diagnostics` bounds battery** (in `diagnostics/rational_bounds.py`, below the frozen legacy report):
+  `check_chain` (B1–B21 on marks: European or American, lognormal or normal family, bid / ask bands, Monte Carlo SE
+  bands; the dividend-adjusted American bracket; B8 through the router; B18 gate), `check_snapshot`,
+  `check_model` (grid evaluation plus comparative statics B12, B12′, B13, B20, B21, B9, B17 Cor. 2; per-engine
+  tolerance policies), `check_portfolio` (B15, Theorem 7), `BoundsReport` (JSON round trip), `Finding`,
+  `TolerancePolicy`, `CHECK_IDS`; submodule constants `SEVERITIES`, `MODEL_FAMILIES`, `POLICY_MODES`,
+  `FINDING_UNITS`.
+- **`dlab.structural`:** `structural_value`, `StructuralResult` (equity, debt, discount, riskless debt, credit
+  spread; opt-in Greeks dE_dV, dD_dV, dD_dF, gamma_E, q_default (the Q default probability N(−d2)) and
+  elasticity_D_F),
+  `CompoundOptionError`; `warrant_price` [X] (general dilution fixed point), `warrant_price_doubling` (the paper's
+  m = n case), `warrant_price_from_equity` (observed-equity closed form), `WarrantResult`.
+- **`dlab.viz`** (33 names, lazy; never imported by `dlab`): `vs_payoff_data` / `VsPayoffData` /
+  `plot_vs_payoff` (VS F1), `vs_strip_weights_data` / `VsStripWeightsData` / `plot_vs_strip_weights` (F2),
+  `vs_gamma_pnl_data` / `VsGammaPnLData` / `plot_vs_gamma_pnl` (F3), `vs_replication_error_data` /
+  `VsReplicationErrorData` / `plot_vs_replication_error` (F4); `me73_figure1_data` … `me73_figure4_data`,
+  `Me73Figure1Data` … `Me73Figure4Data`, `plot_me73_figure1` … `plot_me73_figure4`; `bs73_figure1_data` /
+  `Bs73Figure1Data` / `plot_bs73_figure1`, `bs73_hedging_illustration` / `Bs73HedgingIllustration` /
+  `format_bs73_hedging_table`, `bs73_hedging_convergence_data` / `Bs73HedgingConvergenceData` /
+  `plot_bs73_hedging_convergence`.
+- **Notebooks and outputs** — `notebooks/variance_swaps.py` (the hand-checkable worked example: N_var 2,500,
+  realized 504.0378029962 var pts, payoff 260,094.507491, MTM 186,250 / 181,651.471115; F1–F4),
+  `notebooks/merton1973.py` (F1–F4), `notebooks/bs1973.py` (Figure 1, the hedging illustration, the convergence
+  study); `docs/figures/variance_swaps/` `vs_f1_payoff_convexity.png`, `vs_f2_strip_weights.png`,
+  `vs_f3_gamma_pnl.png`, `vs_f4_replication_error.png`; `docs/figures/merton1973/` `me73_f1_warrant_bounds.png`,
+  `me73_f2_constant_dividend.png`, `me73_f3_american_put.png`, `me73_f4_down_and_out.png`; `docs/figures/bs1973/`
+  `bs73_f1_option_value.png`, `bs73_hedging_convergence.png`, `bs73_hedging_illustration.txt`.
+- **Docs** — `docs/variance-swaps-reference.md` (VS.C17: plain-English layer, math, where it lives in `dlab`,
+  worked example, failure modes); runbook `docs/runbooks/phase5_data_gated.md` (CBOE VIX white-paper worked example,
+  Algorithm E on a fund's own chain, the bounds battery on live snapshots; the G0 ERRATA id map); contract archive
+  `docs/contracts/phase5_contract.md`; conventions §10; "dlab implementation" cross-link sections in
+  `docs/papers/1973-black-scholes-pricing-of-options.md` (BS.C19) and
+  `docs/papers/1973-merton-rational-option-pricing.md` (with the §2.7 mapping table, SPEC_MERTON §10.5);
+  `docs/audits/bs1973_audit.md` §6 Phase 5 rows; `README.md` (tree, version, test line) and `ROADMAP.md` (the
+  variance-swap entry for VS.C17 and a paper-implementations entry).
+- **Tests** — `tests/_p5_oracle.py`; test packages `paths/`, `measures/`, `varswaps/`, `merton73/`, `exercise/`,
+  `structural/` and new modules in `diagnostics/`, `greeks/` (`test_bsm_sigma0_warning.py`), `attribution/`
+  (`test_ledger_dividend_credit.py`) and `viz/` (plot data, figures and notebooks for the three papers);
+  `infra/test_p5_oracle.py`, `test_p5_oracle_exact.py`, `test_p5_imports.py`, `test_p5_labels.py`,
+  `test_p5_contract.py`, `test_p5_test_hygiene.py`; the varswaps, structural and Eq. 46 hygiene scans.
+- **ERRATA** — Phase 5 additions BS-24 (the paper's $5 / $4.25 illustration cannot come from Black-Scholes with
+  K = 20 and r ≥ 0; supersedes the M14 "verified correct" status) and BS-25 (credit-spread and debt numerics,
+  extends BS-15), with clarifications to M14, BS-07, BS-15 / BS-12, VS-03, VS-15, VS-17, VS-11, VS-09, HP-09, ME-04,
+  ME-10, ME-13 and ME-02; review-round additions ME-27 (the American weak strike-slope bound is max_t P(0, t), not
+  1), ME-28 (the B18 American-put-premium test needs S < K·min(1, r/q) and no ex-date at expiry) and MS-31
+  (`monte_carlo.price` fails silently at large σ√T).
+
+### Changed behaviour (may change results or raise where v0.5.0 did not)
+**Released APIs (v0.5.0 → v0.6.0)**
+- **`measures.model_free_implied_variance`** (now a wrapper of `mfiv_from_prices`; positional signature and every
+  dict key kept; regression tests first):
+  - label `"Q"` → `"Q-model-free"` (`"Q-model:bs_flat_edge"` with `wing_extrapolation="flat_edge_vol"`);
+  - a strike grid that does not bracket the forward (K[0] ≤ F ≤ K[-1]) raises ValueError naming F. Before, K0
+    silently became K[0]: −0.0032150 labelled "Q" on arange(110, 300, 1) for BS S 100, T 0.5, r 5%, q 2%, σ 20%
+    (HP-09 clarification). A grid entirely below F used to return a K0 = K[-1] strip (0.018426 on arange(40, 101,
+    1)) and now raises too (review R1-PM-04);
+  - `implied_variance`, `implied_vol`, `forward`, `K0` and the coverage values are Python floats (were numpy
+    float64);
+  - the docstring and `note` no longer claim the strip biases low: truncation biases low, coarse spacing biases
+    high, at O(ΔK²) (VS-14);
+  - new keyword-only `F`, `DF` and `wing_extrapolation`, and a new `result` key holding the `MFIVResult`; default
+    numerics unchanged (0 ulp on numpy 2.x, 1 ulp on 1.26);
+  - inputs are validated: S > 0, finite r and q, finite strikes > 0; an inf price raises; a negative finite price is
+    used and flagged `negative_otm_price` (a correct Heston chain has a round-off call of −3.2e-13);
+  - fix round (R1-PM-02): with `DF` given and `F` None the parity puts are C − DF·(F_carry − K), F_carry =
+    S·e^{(r−q)T}, instead of C − S·e^{−qT} + K·e^{−rT}, which mixed e^{−rT} with the supplied DF in the strip: DF
+    0.9745 on [50, 200) ΔK 0.5: 0.038920 → 0.0400080880 (expected 0.04000808798); DF 0.97 on [20, 400): −0.014789 →
+    0.0400080906. With F and DF both None the pre-Phase-5 arithmetic is kept;
+  - fix round (R1-PM-04): column vectors (n, 1) for K, call_prices and put_prices are ravelled again, as before
+    Phase 5 (the build had made them raise); `mfiv_from_prices` stays strict;
+  - cost: every call also computes the always-reported truncation and discretization estimates, about 1.3–7 ms on
+    numpy 2.x and 2–10 ms on 1.26 per call, against about 0.05 ms before Phase 5.
+- **`attribution.variance.hedged_pnl_ledger`** (Phase 3; fix round, review R2-VS-01; regression test
+  `attribution/test_ledger_dividend_credit.py` first, 23 cases, 14 of which failed before the fix, with an exact
+  tensor Gauss-Hermite E^Q[P&L]): the
+  dividend owed on the short hedge is booked at the step-end price, −N·Δ_i·S_{i+1}·(e^{qΔt} − 1) (paid in kind and
+  bought back at S_{i+1}), instead of the step-start price S_i. The ledger is now exactly self-financing: with
+  σ_real = σ_I, μ = r − q and no costs, E^Q[P&L] = 0 at every Δt for any r and q. The left-point credit differed in
+  expectation from the continuous-yield credit by S_i·(e^{qΔt} − 1)(e^{(r−q)Δt} − 1) per step, an O(Δt) mean P&L
+  whenever q ≠ 0 and r ≠ q. Short call S = K = 100, T 2, r 10%, q 5%, σ 20%, μ = r − q, 2e5 paths (via
+  `hedge_error_study`): mean P&L −0.3627 ± 0.0143 (n 2, z −25) and −0.1765 ± 0.0103 (n 4, z −17), against the
+  closed-form left-point bias −0.362602 / −0.185861 → −0.0033 ± 0.0138 (z −0.24) and +0.0096 ± 0.0101 (z 0.95).
+  Pathwise the P&L moves by −N·Δ_i·(S_{i+1} − S_i)·(e^{qΔt} − 1) per step, carried to T; at q = 0 nothing changes,
+  and the gamma accumulator is unchanged. `attribution.gamma_theta`'s one-period `hedged_pnl` (GV.C07) keeps its
+  left-point term (documented). The two independent reference ledgers in `attribution/test_variance.py` and
+  `_p5_oracle.delta_hedge_ledger` now credit at S_{i+1}. Contract §12.1 had frozen `attribution/*`: owner
+  confirmation requested (open question R-1 below).
+- **`dlab.diagnostics` is a package** (`diagnostics/__init__.py` re-exports; `diagnostics/rational_bounds.py`
+  holds the code). `dlab.diagnostics.rational_bounds_report` and `from dlab.diagnostics import
+  rational_bounds_report` are unchanged; the function body and its 11 check names are verbatim (only the relative
+  import changed) and it stays frozen (§14 #20). The package does not import `dlab.models` at module level.
+- **`binomial.price` / `finite_difference.price`, American, all inputs 0-d:** diagnostics gain
+  `exercise_boundary_curve` (t, τ, S*, node_spacing as read-only arrays) and `boundary_at_valuation` (S*, τ,
+  distance, step, tau_gap), or None plus `boundary_note`; American array calls gain
+  `exercise_boundary_note = "single-option calls only"`; European calls are unchanged. A node counts as exercised
+  only if intrinsic > continuation + 64·eps·max(K, S) and intrinsic > 0 (ties are indifference); inside the ME-26
+  no-early-exercise gate no boundary is reported. Prices, Greeks and every existing diagnostic are bit-identical
+  (666 cases on both numpy versions; re-checked on 288 FDM and 160 CRR cells after the review). Fix round: on
+  CRR / LR a step whose every node is exercised is censored (S* NaN), `boundary_at_valuation` comes from the
+  earliest bracketed step and `boundary_note` says so (R3-F1, see Fixed); the scan is windowed around the previous
+  S* (same output; R3-F3). Capture overhead after the fix: FDM +10% to +19%, CRR / LR +20% to +24% at 501 steps and
+  +2% to +14% at 2000–5000 steps.
+- **`finite_difference.price` auto grid** (M11, regression test first): when `n_space` or `n_time` was auto-sized
+  and T > 10 or σ√T > 2, `diagnostics["warnings"]` gains `auto_grid_long_maturity: ...` and
+  `diagnostics["auto_grid_long_maturity"] = True`. Prices are unchanged: the 100-year American put stays 22.895229
+  (−1.376% vs Eq. 52) and the 1000-year call 113.636074 > S, now flagged. Fix round: the warning states a measured
+  worst error of 1.1e-3·S inside the domain for r, q in [−1%, 15%] (was 4.2e-4·S; R3-F2); for elementwise array
+  calls the flag is True when any element is flagged and `auto_grid_long_maturity_elements` holds the per-element
+  mask (was the list [None, True]; R3-F8); the warnings stay nested per element. Downstream, `exposure`'s
+  per-position warning collection now counts this warning for long-dated or high-vol FDM positions on the auto grid.
+- **`dlab.greeks.bsm`** (and so `black_scholes.price` and `bsm.black76`): σ = 0 cells with S/K below about 1.1e-16
+  no longer emit a spurious divide-by-zero RuntimeWarning from the unselected log1p branch of `_forward_side`;
+  values unchanged (regression test `greeks/test_bsm_sigma0_warning.py`, 12 cases, failed first).
+- **Facade and exports:** `import dlab` now imports `dlab.varswaps` and `dlab.structural` and lists them after
+  `structures` in `dlab.__all__`; `dlab.models` imports and exports `paths`, `perpetuals`, `barriers` and
+  `exercise`; `black_scholes.__all__` gains `price_generalized`; `dlab.diagnostics` exports the battery names;
+  `dlab.viz` resolves the 33 Phase 5 names lazily. `import dlab` still never imports `dlab.viz`, matplotlib or
+  pandas. `binomial` now imports `approximations._call_gate` at module level (no cycle).
+- **Legacy tests edited:** `infra/test_repo_hygiene.py::test_public_facade_exports` (the facade list adds
+  `varswaps` and `structural`); `attribution/test_variance.py` (both reference ledgers credit dividends at S_{i+1}).
+- **ERRATA and plan register counts** (with the entries): ERRATA summary BS Additional 11 → 13, ME 13 → 15, MS
+  17 → 18, total Additional 138 → 143; 278 → 283 numbered entries; IMPLEMENTATION_PLAN header 278 → 283 "as of
+  Phase 5" and §1.4 138 → 143 additional (the plan had not followed the G0 step to 280 / 140).
+- **Plan text:** the §2.2 layout moves the path engine from `monte_carlo.py` to `paths.py` [N P5]; §4 Phase 5 gains
+  its Done note and deviations; §8 lists the Phase 5 demos.
+- **Version.** 0.5.0 → 0.6.0.
+
+**Phase 5 code changed in the fix round** (never released; listed so that the v0.6.0 behaviour is complete)
+- **MFIV.** Discretization estimate: a missing K0 leg in the Richardson pair is filled by parity at (F, DF) and the
+  exact one-sided K0 offset is added back; new key `diagnostics["discretization_parity_legs"]`; reason
+  `"nan_in_strip"` only for a NaN strip. Truncation estimate: vectorized Gauss-Legendre in log-strike with a scipy
+  quad fallback (`diagnostics["truncation_quad"]["method"]`): 258 scalar pricer calls → 4 vectorized, a 12-expiry
+  term structure 0.75 s → 0.06–0.08 s; values move by ≤ 1e-12 relative except on tiny low-vega wings, where the new
+  value is the accurate one. New status `"truncation_unavailable"`: a NaN extrapolated total is never `"ok"`. The
+  Richardson estimate's phase bound is documented (up to about 21% high at ΔK/F 5%, 4% at 1%).
+- **paths.** A Q label on ABM paths raises unless r = q (μ = 0, a forward or futures price).
+- **varswaps.** `realized_variance`: `"traded"` and `"P"` give `"P"`, `"P-forecast:<m>"` passes through, Q,
+  Q-model and Q-model-free series raise naming `prices`; `RealizedVariance` refuses non-P labels.
+  `mark_variance_swap` refuses a `RealizedVariance` with divisor `"actual"` and n_obs < N_exp (settle with
+  `payoff`) or with a forecast label, naming `realized_elapsed`; new diagnostics `realized_flags` and
+  `realized_divisor`; `measures["value"]` is `("traded",)` at expiry. `payoff` raises on a cap below K² (naming
+  `cap_level_var_pts`; a cap of exactly K² is accepted). `jump_bias` validates `S` whenever it is given.
+  `option_hedge_sim`: `accumulator_z` is NaN with `z_reason="standard_error_at_rounding_level"` when the SE is at
+  rounding level (deterministic paths gave z 14.1 and 31.6), new diagnostic `accumulator_rounding_level`, and
+  `.ledger` is a read-only copy of the P3 `LedgerResult`. `hedge_error_study`: new diagnostics
+  `derman_kamal_basis` (`"pv"`) and `derman_kamal_on_sd_basis` (× e^{rT} in the default `"fv"` mode); the
+  `derman_kamal` units text says PV basis; the note states C7 for any q. Every varswaps diagnostics mapping is
+  read-only at every level. `fair_strike_from_chain` names the failed edge for `"truncation_unavailable"`.
+- **Merton (1973) and exercise.** CRR / LR boundary censoring, `boundary_note` and the windowed scan; the FDM flag
+  collapse and the 1.1e-3·S text (above). `down_and_out_call`: new per-cell flag `negative_rate_european_only` on
+  live r < 0 cells, and the docstring states that the American equivalence needs r ≥ 0 (S 200, K 100, T 1, r −2%,
+  σ 30%, b 0.9: Eq. 55 gives 98.1455 < intrinsic 100). `price_generalized` prices on the unit clock, so the price
+  no longer depends on `tau`: (S 95, K 100, DF 0.95, T_eff 1e-20, τ 1e6) 0.0 → 3.789956792843e-09; the clock
+  Greeks change only by rounding. The Eq. 46 refusal message points to `exercise.escrowed_binomial_price` as an
+  approximation (it named binomial / FDM "with discrete dividends", which take none); the Eq. 46 low-σ
+  relative-accuracy limitation is documented.
+- **Structural and bounds.** Warrants accept a cell only with a verified error bound |W − W*| ≤ 1e-12·S (the
+  put-parity residual deep in the money); values change materially from m/n ≈ 1e7 up (m/n 1e11, S = K = 10:
+  7.5977e-07 coded "ok" → 0.48770575499286 = S − K e^{−rT}; m/n 1e12, T 30, σ 2: 8.9708 → 9.99257509652) and by
+  ≤ 1e-11·S elsewhere; new key `n_rounding_floor` plus a warning. Warrants and `structural_value` raise no
+  RuntimeWarning when K e^{−rT} or F e^{−rT} overflows (values and codes unchanged). `structural_value`: cells
+  with D below the normal float range get a finite log-space spread and elasticity (V 100, F 80, T 5, r 5%, σ 50:
+  spread +inf → 313.302628610), new keys `n_spread_log_space` and `n_debt_subnormal`, +inf only at the exact limits
+  (V = 0; T = 0 with V ≤ F). `check_chain`: per-right B8 skip reasons (`no_european_<right>_marks`), the B4 detail
+  names both expiries and the `strike_indices` units text is corrected.
+- **Figures and docs.** Merton-73 Figure 2's caption reads S ∈ [0.4, 400] (PNG regenerated). The BS-73
+  hedging-convergence figure plots Derman-Kamal on the sd's future-value basis (× e^{rT}; new diagnostics
+  `derman_kamal_pv` and `derman_kamal_basis`; PNG regenerated); every other figure is byte-identical.
+  `docs/variance-swaps-reference.md` states the market of its strip-error numbers (r 5%, q 2%) and that 0.996 /
+  0.959 / 0.923 are E[accumulator] at σ_real 0.25 (R5-03, R5-04).
+- **Test oracle and hygiene.** The G01–G03 and G06 / G07 goldens are exact 60-digit decimal values and
+  `_p5_oracle.log_returns` uses log1p (docstrings print 504.0378029962; the exact value is 504.03780299624972);
+  new `basket_call_2` and the exact B15 golden 11.113794258511016 (the MC value 11.1086 kept as documentation);
+  `flat_edge_truncation` uses a relative-only tolerance and the G17 (20, 400, 0.5) flat-edge golden is corrected
+  (−6.582864e-26 → −6.582656e-26, 3.2e-5 relative); `delta_hedge_ledger` credits at S_{i+1}; `crr(...,
+  boundary=True)` censors like dlab; the FDM-auto `worst_inside` golden is 1.1e-3; `infra/test_p5_test_hygiene.py`
+  flags an `importorskip` of a `dlab` module, a skip reason that does not say data-gated or "installed", and a
+  bare skip decorator.
+
+### Deviations from the plan and the spec
+Plan deviations 1–18 are listed in `IMPLEMENTATION_PLAN.md` §4 Phase 5: the path engine in `models/paths.py` (V1);
+`data.synthetic.gbm_paths` not delegated (wiring equality instead); `price_generalized` delegates to bsm at flat
+equivalents with the spec's argument order and keyword `tau`; the boundary keys, single-option calls only (M8);
+`api.py` unchanged; new MFIV functions with a legacy superset dict; the BS-73 discrete-hedge study in
+`varswaps.hedging_sim`; the escrowed lattice in `exercise.py` (M9); VS Figure 5 deferred to P7; barrier Greeks delta
+and gamma only; figure folders `variance_swaps`, `merton1973`, `bs1973`; ERRATA VS-15's default μ = r − q
+overridden (μ required, V2); the parity gate ships as `parity_gate="flag"`; the signature departures above; the
+hedge P&L gamma / allowance split opt-in (`decompose=True`); no VS.C06 minimum open-interest filter (no OI field);
+the BS v1 §3.5 payout-yield comparative static deferred; and (18, fix round) the edit to the Phase 3 ledger.
+- **Additive API beyond the contract** (no frozen signature changed): status codes `forward_unavailable` and
+  `truncation_unavailable`; `BarrierPaths.measure` / `.units`; the notional kernels' keyword-only
+  `allow_small_strike`; `StructuralResult.greeks["elasticity_D_F"]`; flag `basis_ratio_unusual` on `FairStrike`;
+  `vs_gamma_pnl_data`'s appended keyword-only `S0`, `K`, `T`, `n_steps`; `check_model` grid keys `S`, `k`,
+  `tau_long`; `diagnostics["router"]` on `check_chain`; the submodule constants listed under Added.
+- **Builder interpretations** (module docstrings carry the full lists): negative finite OTM prices accepted and
+  flagged, inf refused; one-sided K0 legs record the leg used; the legacy-forward identity tested at rtol 1e-13
+  (1 ulp of F moves the strip by 4.5e-14); `realized_variance` refuses more returns than N_exp; a capped swap marks
+  NaN from n_t = 0 (its inception value is model-dependent too); `VarSwapMark.strike_leg` is `"traded"`; a NaN
+  remaining fair variance propagates (L10) and P labels are refused for it; a negative strip keeps its sign in var
+  points with NaN vol points; the Derman-Kamal reference is scaled by |N|; n_paths ≥ 2 wherever an SE is
+  reported; `log_contract_replication` requires T to equal the path span; the strike-schedule router also checks
+  max P(t, t_{j+1}) ≤ 1 inside each interval and Eq. 12 only up to the last ex-date (Theorem 2 after it);
+  `escrowed_binomial_price` computes S~ inline (no NegativeForwardWarning at r < 0); FDM `node_spacing` is S*·dx;
+  B3 / B1 and B6 / B11 report disjoint sides of each two-sided bound; the American bracket is gated on
+  non-negative forwards and carry; B20 is disabled in the normal family (a correct Bachelier call can fall as r
+  rises: S 100, K −20, T 1, σ_n 40: 119.4202180369 at r 3% > 119.4182656321 at 3.01%); B13 is smoke-only for Monte
+  Carlo pricers; per-engine bands FDM American 5e-4 on the full grid (measured 4.1e-4·S at T 3; the contract's 1e-4
+  was measured at T 1), LR American 2e-4 / 5e-4, BAW 1e-9; the warrant solver polishes up to two verified Newton
+  steps after the residual test (17 of 432 stress cells missed rtol 1e-10 without it); the VS F1 payoff is labelled
+  `"Q-model-free"`.
+
+### Fixed — integration and independent review (before → after)
+- **Integration:** `BoundsReport.units` had no entries for `n_warnings` and `n_errors` (the labels test failed
+  first); values unchanged.
+- **R1-PM-01 (major) MFIV discretization estimate on OTM-only chains.** When the snapshot had no ITM call at the
+  coarse Richardson sub-grid's K0, the coarse strip used the put alone and the estimate came out wrong in sign and
+  magnitude with no flag. BS chain S 100, T 0.5, r 5%, q 2%, σ 20%, K = arange(55, 201, 5): −3.835e-3 → +9.749e-4
+  (true +8.533e-4; the same value as with both legs); the same strikes as arrays: NaN with reason "nan_in_strip" →
+  finite; a put-only K0 on [50, 200] ΔK 5: +3.516e-4 → −6.559e-4 (true −6.580e-4).
+- **R1-PM-02 (major) legacy MFIV mixed discount factors.** `model_free_implied_variance(K, C, S, T, r, q, DF=0.9745)`
+  with F omitted built parity puts with e^{−rT} but divided by DF: 0.038920 → 0.0400080880 (expected
+  0.04000808798, the strip of prices consistent with (F, DF)).
+- **R2-VS-01 (major) the C7 invariant failed for dividend-paying underlyings.** `hedge_error_study` stated
+  E^Q[P&L] = 0 at μ = r − q, but with q ≠ 0 and r ≠ q the wrapped P3 ledger's left-point dividend credit left an
+  O(Δt) mean: −0.3627 / −0.1765 (z −25 / −17) → −0.0033 / +0.0096 (z −0.24 / 0.95) after the ledger fix (Changed
+  behaviour above). The pin test now asserts mean 0 at q ≠ 0 and that the old bias would be more than 10 SE away.
+- **R3-F1 (major) exercise boundary with the spot inside the exercise region.** At step 0 the CRR tree has one node,
+  the spot; when it is exercised the old capture reported the spot as the boundary, and the first steps' readings
+  were the top (put) or bottom (call) node rather than a boundary. Put S 50, K 100, T 1, r 5%, σ 30%, 501 steps:
+  `boundary_at_valuation` S* 50.0, distance 0, step 0 → S* 68.9716, τ 0.9481, distance −0.3217, step 26 (Kim
+  integral equation 69.5086 at that τ; node spacing 1.85); put S 60, 500 steps: S* 60.0 → 68.615; call S 200,
+  r 3%, q 8%, σ 25%, 500 steps: S* 200.0 → 132.243 at τ 0.922, step 39 (FDM on an explicit 801 × 2000 grid:
+  S*(τ = T) 131.60); a put deep inside a coarse tree (S 10, 50 steps):
+  censored readings → None plus the note. Prices unchanged; FDM needed no change.
+- **R1 minors:** R1-PM-03 the Richardson phase bound is documented and pinned (estimate / true in [0.997, 1.206]
+  at ΔK 5 over a full grid-offset cycle, ≤ 1.019 at ΔK 0.5); R1-PM-04 ravel restored, the below-F raise recorded;
+  R1-PM-05 ABM under a Q label; R1-PM-06 legacy MFIV cost 17–73 ms → 1.3–7 ms per call; R1-PM-07 up-and-out and
+  growth-with-q knock-out MC cross-validated against Haug closed forms (tests only; e.g. 4.329550); R1-PM-08 the
+  `"truncation_unavailable"` status (status "ok" with a NaN implied variance → non-"ok").
+- **R2 minors:** R2-VS-02 a disrupted `RealizedVariance` (divisor "actual", n_obs 3 < N_exp 4) was marked at the
+  A/N_exp settlement −54,929.119 with no flags → refused (the "actual" settlement is 260,094.507 through
+  `payoff`); R2-VS-03 Q and forecast series were relabelled "P" → refused or passed through; R2-VS-04 the
+  Derman-Kamal basis recorded; R2-VS-05 tests for every NaN-plus-reason branch, which found the rounding-level z
+  defect (fixed); R2-VS-06 nested diagnostics and the ledger arrays were writable → deeply read-only; R2-VS-07
+  (a) `("traded",)` at expiry, (b) a cap below K² gave −750,000 → ValueError, (c) `jump_bias` recorded an
+  unvalidated S → validated; R2-VS-08 module-level Generators made draws depend on test order → one fresh stream
+  per test cell.
+- **R3 minors:** R3-F2 the auto-grid warning claimed 4.2e-4·S inside its domain, but the American put at r 10%,
+  σ 0.6, T 10 is 34.433715 vs 34.5058 (7.2e-4·S, no warning) → stated bound 1.1e-3·S after re-measuring 1222
+  European and 752 American cells (threshold unchanged); R3-F3 boundary capture overhead on FDM 1601×8000 +37% →
+  +10% to +15%; R3-F4 the barrier docstring's unconditional American claim; R3-F5 `price_generalized` depended on
+  τ for tiny T_eff; R3-F6 Eq. 46 low-σ relative accuracy documented (relative error 1.4e-8 at σ 0.5%, 7.9e-10 at
+  1%; absolute error at rounding level); R3-F7 the refusal message named engines without a dividends argument;
+  R3-F8 the elementwise flag `[None, True]` → True plus a mask.
+- **R4 minors:** R4-01 warrants at very large dilution were coded "ok" far from the root → verified bound; R4-02
+  "ERRATA candidate" without ids → ME-27, ME-28, MS-31 (close-out; cited in `rational_bounds` and its tests);
+  R4-03 an underflowing D gave a +inf spread misattributed to the exact limits → log-space spread; R4-04 overflow
+  RuntimeWarnings (31 structural cells and 18 warrant cells on probe grids) → 0; R4-05 a misleading B8 skip reason;
+  R4-06 the B4 `strike_indices` units text.
+- **R5 minors:** R5-01 the VS F3 per-σ stream wiring was untested (a shared-stream mutant survived) → killed; R5-02
+  the unordered-marker caption branch → tested by monkeypatch; R5-03 / R5-04 reference-doc numbers without their
+  market; R5-05 conventions §10 and the ROADMAP variance-swap entry (close-out); R5-06 the Figure 2 caption said (0.4,
+  400]; R5-07 build-time silent-skip hazards (a hygiene scan that skipped when its target was missing, `importorskip`
+  of internal modules) → assertions plus a new hygiene scan; R5-08 the B15 test compared MC with MC and one warrant
+  test made two comparisons at n_tests = 1 → an exact quadrature golden for B15, one MC comparison against the oracle
+  golden for the warrant; R5-09 an ad-hoc `5·SE + 0.02` band → `assert_mc_within` against the exact E[P&L] at μ = r =
+  q = 0 (a +0.05 bias mutant now killed); R5-10 the G07 mid-life golden was off by 6.6e-13 relative through oracle
+  cancellation → exact goldens (library vs golden 1.0e-15); EXTRA-1 the G17 flat-edge golden was 3.2e-5 off (quad's
+  absolute tolerance on a 1e-26 integral).
+- **Decided, no change:** R3-F8's warnings flattening (it would change the Phase 2 `_merge_diagnostics` behaviour
+  for every binomial / FDM warning; the documented detection works through the collapsed flag; question R-4).
+
+### Known limitations (documented in the module docstrings)
+- **FDM auto grid at long maturity:** flagged, not fixed (§14 #18). Inside the unflagged domain (T ≤ 10, σ√T ≤ 2)
+  the error reaches 1.1e-3·S for r, q in [−1%, 15%] and keeps growing with carry (1.4e-3·S at r 30%, T 10) without a
+  warning; tests pin explicit grids (1601 × 8000). Elementwise warnings stay nested per element.
+- **Path engine:** the Brownian bridge ignores jump timing inside a step on Merton paths (flag
+  `bridge_approximate_with_jumps`, never tested as exact); ABM under Q only as a zero-drift forward; no control
+  variates, LSM or stochastic-volatility paths; `simulate_paths` stores the full array (202 MB at 1e5 × 252; use
+  `path_expectation`); no built-in MC Greeks (use `numerical_greeks` with a fixed seed); MC bump checks in the
+  battery (B13, B20, B21) are smoke values only.
+- **MFIV:** the truncation estimate assumes a flat Black vol beyond each edge (exact under flat vol; −5.373e-3 vs a
+  true −6.124e-3 on the tested skew); the discretization estimate overstates by up to 21% at ΔK/F 5% on
+  phase-unfavourable grids (4% at 1%) and is a heuristic on non-uniform grids; parity completion assumes quotes
+  consistent with (F, DF); no CBOE min |C − P| forward, minute-based T or 30-day interpolation; no minimum
+  open-interest filter; a legacy call costs 1.3–10 ms.
+- **Variance swaps:** a capped swap marks NaN before expiry (`cap_requires_vol_of_vol_model (P7)`); swap vega is not
+  fed to `exposure` (P7; it is a derivative with respect to the model-free fair vol, not a BS σ); close-to-close
+  returns only, a Mon–Fri calendar by default, one swap and one DF per mark; the mark refuses a short window under
+  divisor "actual"; the `derman_kamal` field stays on the PV basis (an sd-basis copy is in diagnostics);
+  `hedge_error_study` does not gate a rounding-level sd; no near-expiry gamma cap (the pathwise ledger −
+  accumulator gap converges like Δt^≈0.75); Merton hedge simulations have no E[accumulator] benchmark.
+- **Merton (1973):** barrier vega, theta, rho and epsilon are None, and there are no rebates, up or put barriers or
+  q ≠ 0 barrier; the [X] q-put raises at σ = 0; Eq. 46 has no vega, rho or epsilon and its relative accuracy
+  degrades at low σ far below d/r; a CRR / LR tree cannot resolve S*(τ = T) (`tau_gap` > 0), and a spot deep inside
+  the exercise region on a coarse tree may have no bracketed step (None plus the note); the FDM boundary is first
+  order in Δt; router conditions are sufficient, not necessary, and curve gates are exact only for log-linear
+  discount factors; the escrowed lattice is flat-rate, scalar and has no Greeks; boundary capture costs +20% to
+  +24% at 501 CRR steps.
+- **Bounds battery:** engine bands are the caller's budget; B18 is a heuristic WARNING; B4 pairs strikes by exact
+  equality; per-expiry factor arrays assume monotonicity between expiries; B14 is not checkable on data and B16 with
+  a borrowing curve P′ is deferred.
+- **Structural:** pure-discount debt, one debt class, no payout yield; V and σ_V are inputs (no inversion);
+  dD_dV and dD_dF flush to 0 in the subnormal range; warrants are q = 0 European calls with 1:1 conversion and no
+  Greeks; the warrant floor branch has a loose bound at m/n ≳ 1e13 with σ√T in the hundreds (counted and warned).
+- **Pre-existing engine defects found, pinned and not fixed** (the engines are frozen in Phase 5):
+  `monte_carlo.price` fails silently at large σ√T (ERRATA MS-31; the battery's Monte Carlo policy keeps τ_long ≤ 10);
+  the BAW American call falls as r rises in deep-OTM, short-dated cells with q ≥ r and sits up to 11.7× above the
+  converged value there (K 150, T 1, σ 10%, r 0, q 2%), contradicting Theorem 14 (pinned by
+  `test_baw_rate_sensitivity_defect`; question R-5).
+- **Tests and tooling:** the R5-02 unordered-marker branch is reachable only through a monkeypatch; the
+  float-equality lint still covers Phase 4 globs only;
+  `infra/test_traceability.py::test_traceability_matrix_is_consistent` (about 17–18 s on numpy 2.5.5 at close-out)
+  is now marked `slow` (AGENTS 5 s rule; it still runs in the full suite, and `tools/trace_check.py` also runs as its
+  own command);
+  `pricing/test_p2_fix_engines.py`'s 8 s bound is marginal on numpy 1.26 under load.
+- **Timings** (numpy 2.x, reported, not asserted except generous bounds; the close-out best-of-5 values quoted in
+  `docs/TRACEABILITY.md`): `price_generalized` 1e4 rows about 1 ms; `check_chain` on a 10 × 100 European chain about
+  4.7 ms (American with the router about 27–36 ms); `structural_value` 1e4 cells with Greeks about 5.6 ms;
+  `warrant_price` 1e4 cells (m/n 0.3) about 17 ms (the builder's 41 ms and 91 ms were measured under concurrent
+  load); `simulate_paths` GBM 1e5 × 252 1.2 s (peak 337 MB);
+  `option_hedge_sim` 2e4 × 252 1.7 s (3.9 s with `decompose=True`); `mfiv_term_structure` on 12 expiries 0.06–0.08 s.
+
+### Deferred (contract §13, archived in `docs/contracts/phase5_contract.md`)
+- **Data-gated** (skipped tests plus `docs/runbooks/phase5_data_gated.md`): the CBOE VIX white-paper worked example
+  and the 30-day VIX print; MFIV term structures and the bounds battery on real index or single-stock chains;
+  Algorithm E on a fund's own chain (DO.C19).
+- **Plan Phase 6:** the VRP monitor, `PForecastProvider` and matched-total-variance VRP series (HP.C11, VS.C15,
+  HP-21); QuoteLadder / LadderPricer and their bounds integration (DO.C03, DO.C07, DO.C14).
+- **Plan Phase 7:** the vol-swap convexity adjustment (VS.C11; exact CIR Laplace benchmark; VS-08, VS-19) and VS
+  Figure 5; capped-swap pricing (VS.C13); Heston paths exposing ∫v dt; smile interpolation of market quotes for the
+  quadrature cross-check (needs `vol.surface`); swap vega into `exposure` (VS.C14; a new `vega_kind` / `vol_basis`);
+  MC control variates with an SE ladder (MS.C09, MS-05).
+- **Plan Phase 8:** ABM consumers (Bachelier first passage, take-profit, BA.C12 beyond the engine), the Bachelier
+  pricer and normal IV (the battery's normal mode uses an oracle).
+- **Merton (1973):** BoundsReport HTML / Flask rendering (ME.C21); B16 inequalities (15)–(16) with a borrowing curve
+  P′; B14 on data; up-and-out, rebate and put barriers; a generalized-carry barrier; the [X] perpetual call with q;
+  the constant-dollar-dividend router condition under a non-flat curve; a curve-roll theta for `price_generalized`;
+  PSOR / LCP and LSM consumers of `FreeBoundaryConditions`; routing American Black-Scholes through `dlab.api`;
+  fixing the FDM auto grid at long maturities.
+- **Black-Scholes (1973):** the (E, σ_E) → (V, σ_V) inversion (Merton 1974); coupon bonds as compound options
+  (refused); multiple debt classes; a payout yield q_V on firm assets (this drops the stated paper comparative
+  static BS v1 §3.5; goldens exist: D 57.5330727969 / 56.1059147955 / 53.4857230139 at q_V 0 / 0.02 / 0.05);
+  warrant Greeks, non-1:1 conversion and American warrants; Leland cost-adjusted vol; the 1972 empirical work.
+- **Other:** LSM American MC, Andersen QE, Bates, Kou; a minimum open-interest filter (needs an OI field on
+  `OptionChainSnapshot`); day counts other than ACT/365F; SQL / Flask persistence of marks, MFIV series and
+  reports.
+
+### Open owner decisions (lead defaults in force until answered; contract §14)
+1. Path engine location: `dlab.models.paths` (alternative: extend `monte_carlo.py`).
+2. Variance-swap units: contract units inside `varswaps`; `vol_vega` raw per 1.00 decimal fair vol (9,512,294.2450
+   at inception, r 5%), per-vol-pt display (95,122.94) only through `greeks.units` (alternative: per-vol-pt primary).
+3. Disruption policy: divisor A/N_exp, A/N flagged (N_exp 4 vs N 3: 378.03 vs 504.04 var pts); which ISDA
+   convention does the desk use?
+4. MTM measure mixing: realized-to-date is a "traded" fixing; value `("traded", "Q-model-free")` (alternative:
+   label it P and refuse to sum).
+5. Basis: A = 252, N_rem from `busdays_between(inclusive="end")` with an explicit holiday list, weekend variance
+   carried by the next close-to-close return.
+6. MFIV behaviour changes: the label "Q-model-free" and raising on non-bracketing grids (alternative: NaN plus a
+   diagnostic in the array function).
+7. Forward source: `"snapshot"` (supplied F, else S e^{(r−q)τ}); should real index chains default to the OLS
+   parity forward? CBOE's min |C − P| forward is not implemented.
+8. Wing policy: `"none"`, with the flat-edge truncation estimate always reported (exact under flat vol, about 12%
+   low on the tested skew).
+9. Term-structure interpolation: shipped as optional [X] (linear in total variance; extrapolation raises); keep, or
+   defer with the CBOE fixture?
+10. Swap vega in `exposure`: deferred to P7 with a new `vega_kind` / `vol_basis`.
+11. Capped swaps: MTM NaN before expiry (the builder extended this to n_t = 0).
+12. Near-expiry gamma: no capping (alternative: an opt-in `exclude_last_steps`).
+13. `price_generalized`: the spec's argument order with keyword `tau`; theta = the flat-equivalent constant-zero-rate
+    roll; is a curve-roll theta needed?
+14. Perpetual put domain: r ≤ 0 raises; Eq. 52 at σ = 0 gives (K − S)+; the [X] q-put raises at σ = 0.
+15. Barrier signature: q = 0 only, S ≤ B(T) → 0 flagged (alternative: an [X] Reiner-Rubinstein generalization with
+    q, ValueError below the barrier).
+16. `dlab.api` routing: unchanged (alternative: route American Black-Scholes through `exercise.route`; a behaviour
+    change).
+17. Escrowed lattice: a library function in `exercise.py` (alternatives: test oracle only, or a
+    `binomial.price(dividends=...)` mode).
+18. FDM auto grid at long maturity: prices unchanged plus the `auto_grid_long_maturity` warning (alternatives: fix
+    the auto grid, a price change for long-dated FDM runs, or NaN plus the diagnostic outside the validated domain).
+    See also R-3.
+19. Bounds tolerance floors: model mode 1e-10·S, market mode max(1e-6·S, half-spread band); add an absolute tick
+    floor?
+20. Legacy `rational_bounds_report`: frozen verbatim (alternative: delegate to `check_chain`).
+21. Normal-model check list: B7, B17 Cor. 1, B9, B12′ and the American S / K upper bounds disabled; the build also
+    disabled B20 and B8 there (Theorem 14 and the router are lognormal).
+22. B15 shipped as the optional `check_portfolio` (single expiry, European).
+23. Structural spread limits: +inf flagged at V = 0 and at T = 0 with V ≤ F (alternative: NaN with
+    `spread_undefined`).
+24. Warrant API names: `warrant_price` [X], `warrant_price_doubling`, `warrant_price_from_equity`.
+25. Figure parameters (chosen): BS-73 Figure 1 K 20, r 5%, σ 30%, T 1.5 / 0.75 / 0.25; Merton-73 E 100, r 5%, σ 30%,
+    τ 0.25 / 1 / 5, d 3, b 0.7 (F3 on 500 CRR steps); variance swaps K 20, N_vega 100,000, S 100, T 0.5, σ 0.2 (F3
+    at μ = r = q = 0; F4 on the G30 and G11 / G13 markets).
+26. BS-73 hedging convention: short call (N = −1), P&L future value at T.
+27. Algorithm E: synthetic pipeline shipped, the fund-chain run data-gated.
+28. ERRATA: accept BS-24, BS-25, the Phase 5 clarifications and the review-round ME-27, ME-28 and MS-31 as written?
+29. Model ids: `black_scholes:generalized`, `merton73:*`, `binomial:crr_escrowed`, `paths:*`, `bs1973:*`.
+30. Parity gate default: `parity_gate="flag"` (alternatives: `"drop"` or `"raise"`); recorded as plan deviation 13.
+31. Credit spread: always shipped as an [X] output of `structural_value` (alternative: behind a flag).
+32. Discount source for fair strike and MTM: the snapshot's flat r for the strip; a supplied DF or a
+    `DiscountCurve` observed at the mark date for the MTM (no box-implied or OIS curve in P5).
+33. Structural module purpose: a reference implementation of the paper (V, σ_V as inputs); the payout yield q_V
+    waits for a definition of equity with payouts (E + D = V or V·e^{−q_V T}).
+34. Minimum open interest: out of scope (adding an OI field is a P2 schema change).
+35. Hedge P&L decomposition: `option_hedge_sim(decompose=False)` by default (alternative: on by default).
+- **From the build and review:**
+  - **R-1. Phase 3 ledger change.** Confirm the step-end dividend credit in the public `hedged_pnl_ledger`
+    (contract §12.1 froze `attribution/*`; done under the integrator brief). Default: kept. Also: align
+    `gamma_theta.hedged_pnl` (GV.C07, left point)? Default: unchanged. Add an ERRATA BS-07 clarification or a P3
+    note? Default: this CHANGELOG entry only.
+  - **R-2. Discretization estimator (R1-PM-03).** An exact ATM-remainder correction plus a sub-grid that keeps K0
+    would bring the error under about 1%, but it changes values pinned at rtol 1e-9. Default: the contract's
+    Richardson estimate with its documented phase bound.
+  - **R-3. FDM auto-grid domain (R3-F2, with §14 #18).** Tighten the unflagged domain with an |r|T / |q|T bound?
+    Default: threshold unchanged (T > 10 or σ√T > 2), stated bound 1.1e-3·S for r, q in [−1%, 15%].
+  - **R-4. Elementwise FDM warnings (R3-F8).** Default: they stay nested per element; the flag collapses to True
+    with a per-element mask.
+  - **R-5. BAW B20 defect.** An ERRATA entry, a documented limitation in `approximations.py` (frozen in P5), or a
+    fix? Default: pinned by a test, BAW band 1e-9 in the battery's policy, no ERRATA id yet.
+  - **Also:** schedule a fix for MS-31 (`monte_carlo.py` was frozen in P5); the VS F1 payoff label
+    `"Q-model-free"` (alternative `"traded"`); the FDM American full-grid band 5e-4 instead of the contract's 1e-4;
+    whether the American check set should also run B3; allocate the runbook §3 live-snapshot test (proposed
+    `diagnostics/test_check_snapshot_live.py::test_bounds_battery_on_live_snapshot`); whether to extend the
+    float-equality lint to the Phase 5 tests.
+
 ## 2026-11-24 — Spec integration, plan Phase 4: defined-outcome structures engine, v0.5.0 (branch `spec-integration/phase-4`)
 
 Phase 4 adds the defined-outcome (buffer / cap) structures engine `dlab.structures`: terms and clocks, strike

@@ -12,7 +12,7 @@ lands in phase n). When a spec disagrees with this page, this page wins and the 
 | Time to expiry `T`, `τ` | year fraction, **ACT/365F** calendar time. [in force] Dates → τ: `dlab.core.daycount.year_fraction` (keeps the time of day; ACT/360 on request), `at_time` (explicit expiry time of day), `busdays_between` (explicit holiday list, no built-in calendar; default counts sessions in (start, end], close-to-close) and `session_year_fraction` (÷252). Timestamps are UTC: aware datetimes and `Z` / `±HH:MM` strings are converted, and naive values are taken as UTC (`daycount.parse_iso_utc`, shared with `dlab.data`). [in force since P2] Instants (`Option.expiry_at`, `MarketSnapshot.as_of`, `BookRow.as_of`, `TradeRow.time`) go through the one parser `dlab.core.daycount.to_utc_instant` (re-exported by `dlab.data`); a date-only value or a NaT raises where an instant is required. [in force since P3] Defined-outcome structures stamp date-only trade, expiry and valuation dates at 20:00Z and pass instants unchanged (§9). [in force since P4] |
 | Rates `r`, dividend yield `q` | continuously compounded annual decimals; carry `b = r − q`. Black-76: `q = r` (b = 0); FX: `q = r_f`. [in force] Other quotes convert through `dlab.core.curves.convert_rate` (continuous, simple ACT/360 and ACT/365, annual, semiannual/BEY); `DiscountCurve.zero` is continuous ACT/365F. [in force since P2] |
 | Volatility `σ` | annualized decimal (0.20 = 20%). Heston `v0`, `θ` are variances. [in force] |
-| Realized / forecast variance | annualized with an explicit `A` (default 252 sessions per year). Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2; the forecasts arrive in [P5/P6]. |
+| Realized / forecast variance | annualized with an explicit `A` (default 252 sessions per year). Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2. Realized variance (`dlab.varswaps.realized_variance`: log close-to-close returns, A/N_exp, P label) and the variance-swap realized-basis conversion are in force since P5 (§10); the forecasts arrive in [P6]. |
 | Box-spread / curve rates | converted to continuous ACT/365F before comparison. [P7] |
 
 ## 2. Greeks (library layer)
@@ -93,6 +93,14 @@ the cash sleeve is `"traded"`, the contractual expiry payoff and the forward int
 result that mixes labels carries a per-field `measures` mapping instead of `measure`. P never appears.
 [in force since P4]
 
+Model-free variance, variance swaps, Merton (1973) and the structural models (full table in §10): the MFIV strip
+and the fair strike are `"Q-model-free"` (`"Q"` before P5), or `"Q-model:bs_flat_edge"` once the wing is
+extrapolated; realized variance is `"P"` (a `"P-forecast:<m>"` series keeps its label, Q-labelled series are
+refused); a variance-swap mark mixes `"traded"` (the realized-to-date fixing) with the fair-variance label;
+simulated paths and hedging studies carry the caller's P label with the Q Greeks recorded; the jump bias is
+`"Q-model:merton"`; the new closed forms and the escrowed lattice are `"Q"` with their own `model_id`; a
+`BoundsReport` passes its input marks' label through. [in force since P5]
+
 ## 5. Signatures, inputs, randomness
 
 - **Functional model signature (frozen):** `price(S, K, T, r, sigma, q=0.0, right="call", [style], <model kwargs>,
@@ -160,6 +168,8 @@ result that mixes labels carries a per-field `measures` mapping instead of `meas
   `gbm_paths`] Attribution: Taylor avg mode uses t1 Greeks and is labelled `point_in_time=False`;
   `hedged_pnl_ledger` rebalances on S_i only, books financing and dividends on the hedge, takes costs as an
   input (default 0, flagged) and requires P-labelled paths; book entry points refuse a stale τ (§8). [since P3]
+  The ledger's dividend on the hedge is credited in kind at the step-end price S_{i+1}, known at t_{i+1} (§10).
+  [since P5] Every Phase 5 path model takes μ as a required argument (`dlab.models.paths`, §10). [since P5]
 - **Signals use predicted states.** A trading signal at bar t uses quantities known before bar t's data (e.g.
   `KalmanHedgeRatio` `beta_pred`, the one-step-predicted state), never the filtered state β_{t|t}, which already
   contains y_t. [in force since P1]
@@ -417,3 +427,258 @@ a long put at K_a, a short put at K_b and a short call at K_c (the "plug").
 - **Deterministic (S12).** No Monte Carlo pricer and no RNG anywhere in `dlab/structures`; no structures
   function takes `seed`. numpy + scipy only; matplotlib lives in `dlab.viz.structures`, loaded lazily inside
   each plot function.
+
+## 10. Variance swaps, MFIV, path engine, Merton-73, structural [in force since P5]
+
+Modules: `dlab.models.paths`, the MFIV / quadrature / Algorithm E functions of `dlab.measures`, `dlab.varswaps`,
+`dlab.models.black_scholes.price_generalized`, `dlab.models.perpetuals`, `dlab.models.barriers`,
+`dlab.models.exercise`, the American boundary diagnostics of `binomial` / `finite_difference`, the `dlab.diagnostics`
+bounds battery and `dlab.structural`. The rules are the lead defaults V1–V15, M1–M12 and C1–C8 of the Phase 5
+contract (`docs/contracts/phase5_contract.md` §0.3 and §0.5, with the "Amendments after review" at its end); the
+open owner questions are listed in `CHANGELOG.md` (v0.6.0). R1 shapes, D-inf, D-measure, R3 seeds, opt-in Greeks and
+the single-or-mixed measure rule of §9 apply to every new function: closed forms (`price_generalized`, perpetuals,
+barriers, structural, warrants, the varswaps kernels and unit helpers) follow R1 and propagate NaN cell by cell;
+Monte Carlo entry points take scalars only; contract terms, simulation parameters and realized prices refuse NaN.
+Result types are frozen keyword-only dataclasses with `eq=False`; the value and specification types `BarrierSpec`,
+`VarSwapTerms`, `ConstantDollarDividend`, `StrikeSchedule`, `RouteCheck`, `RouteResult`, `FreeBoundaryConditions`,
+`Finding` and `TolerancePolicy` keep `eq=True`. Mapping fields (nested diagnostics included) are read-only, array
+fields read-only copies, result scalars Python floats, and every numeric field has a units entry. Unreachable
+numerics give NaN plus a reason code; sweeps (term structures, grids) record per-point failures as NaN plus a status.
+
+- **Units.**
+  - Prices, strikes, spots, firm value V and debt face F are currency. Rates, yields, vols and variances are decimal
+    annualized, τ in ACT/365F years. A credit spread is decimal per year, continuously compounded.
+  - **Variance-swap contract quantities** (strike, realized and fair variance, notionals, payoff, MTM) are in
+    contract units inside `dlab.varswaps` (V8): vol pts = 100 × decimal vol, var pts = 1e4 × decimal annualized
+    variance. `notional_vega` is currency per vol pt, `notional_variance` currency per var pt, N_vega = 2·K·N_var.
+    The ×1e4 and ×100 factors and A = 252 exist only in `dlab.varswaps.conventions` (`VAR_POINTS_PER_UNIT`,
+    `VOL_POINTS_PER_UNIT`, `DEFAULT_ANNUALIZATION`, `CAP_MULTIPLE` = 2.5, and the `to_/from_var_points`,
+    `to_/from_vol_points` helpers); the one decimal → var-pt adapter is `fair_strike` (ERRATA VS-13). A tokenize scan
+    of `dlab/varswaps` (except `conventions.py`) and of `dlab/structural` refuses the number tokens 1e4, 1e-4, 10000,
+    100, 0.01, 252 and 365 and the operators `/365`, `/252`, `*100`, `/100`, `*0.01`. A strike below 1 vol pt raises
+    unless `allow_small_strike=True` (a decimal vol passed by mistake).
+  - **MFIV** `implied_variance` is decimal variance per year of the T passed (σ²_MF); contributions and the error
+    estimates are in the same unit (ERRATA VS-13).
+  - **Paths:** GBM and Merton paths in currency; ABM paths in the caller's absolute units (σ in units per √year).
+  - **New Greek extras** state their unit in `units`: `dV_dDF` price per 1.00 of discount factor, `dV_dTeff` price
+    per 1.00 of total variance (decimal²), `dV_dcarry` price per 1.00 of carry factor.
+  - **Swap vega (V12):** `vol_vega` is raw, ∂V/∂(decimal fair vol) = 100 × the per-vol-pt value; `variance_vega` is
+    currency per var pt (linear). The per-vol-pt display goes only through
+    `dlab.greeks.units.to_display(GreekVector(vega=vol_vega), spot=1.0)["vega"]` (9,512,294.2450 → 95,122.94245 at
+    inception, r 5%). It is a derivative with respect to the model-free fair vol, not a BS σ, and never enters
+    `exposure.aggregate` (VS.C14 is P7).
+- **Measure labels and model ids.** P and Q are never summed. Input grids (strikes, spots, times, `otm_price` as
+  supplied) get units only.
+
+  | Quantity | Label |
+  |---|---|
+  | `SimulatedPaths`, `BarrierPaths`, `PathEstimate` | the caller's `measure` (default `"P"`); `"traded"` and `"Q-model-free"` raise (simulated paths are neither quotes nor model-free) |
+  | `knock_out_call_mc` | `"Q"`, model_id `paths:knock_out_call:<bridge\|discrete>:<weighted\|sampled>` |
+  | `MFIVResult` (mixed) | strip_variance, contributions, atm_correction, wing totals, edge shares, discretization_estimate → (`Q-model-free`); truncation_estimate → (`Q-model:bs_flat_edge`); implied_variance, implied_vol → (`Q-model-free`), or (`Q-model:bs_flat_edge`) under `wing_extrapolation="flat_edge_vol"` (a model-dependent component makes the sum model-dependent) |
+  | legacy `model_free_implied_variance` dict | `"Q-model-free"` (it was `"Q"` before P5), or `"Q-model:bs_flat_edge"` when extrapolated |
+  | `MFIVTermStructure` (mixed) | implied_variance, total_variance and `interpolate_total_variance` output → the per-expiry implied_variance label (one wing policy per call) |
+  | `QuadratureVariance` | the caller-declared Q label of the price callable (validated) |
+  | `AlgorithmEResult` (mixed) | q_density, bl_mass, bl_mean → (`Q`); MFIV fields → the MFIV rule; p_density → (`P-forecast:lognormal`) (user-supplied μ_p, σ_p); fear_ratio, sdf → (`Q`, `P-forecast:lognormal`) (a ratio, never a sum) |
+  | `RealizedVariance` | `"P"` for raw arrays and `"traded"` / `"P"` price series; a `"P-forecast:<m>"` series keeps its label; `"Q"`, `"Q-model:<id>"` and `"Q-model-free"` series raise ValueError naming `prices` |
+  | `FairStrike` | the MFIV implied_variance label (`"Q-model-free"`, or `"Q-model:bs_flat_edge"` when extrapolated) |
+  | `VarSwapMark` (mixed) | value → (`traded`, fair label) before expiry and (`traded`) at expiry; realized_leg → (`traded`); remaining_leg, variance_vega, vol_vega → (fair label) |
+  | `HedgeSimResult`, `HedgeErrorStudy`, `AccumulatorExpectation` | the paths' P label (`"P"` or `"P-forecast:<m>"`); the Greeks used are Q, recorded as `diagnostics["greeks_measure"] = "Q"` |
+  | `LogContractReplication` | the paths' validated label, P or Q (the identity is pathwise and holds under any drift; ERRATA VS-17) |
+  | `JumpBias` | `"Q-model:merton"` (the bias is r-independent; ERRATA VS-09) |
+  | `price_generalized` | `"Q"`, model_id `black_scholes:generalized` |
+  | perpetuals, barriers | `"Q"`, model_ids `merton73:perpetual_put`, `merton73:perpetual_put_q`, `merton73:perpetual_call_const_div`, `merton73:callable_warrant`, `merton73:down_and_out`, `merton73:perpetual_down_and_out` |
+  | `escrowed_binomial_price` | `"Q"`, model_id `binomial:crr_escrowed` |
+  | `RouteResult`, `FreeBoundaryConditions` | none (a decision, a specification): units only |
+  | `BoundsReport` | the input marks' label passed through (`"traded"` for market marks, `"Q"` / `"Q-model:<id>"` for model output); the checker produces no prices |
+  | `StructuralResult`, `WarrantResult` | `"Q"`, model_ids `bs1973:structural`, `bs1973:warrant` ([X] general dilution), `bs1973:warrant_doubling`, `bs1973:warrant_equity` |
+  | BS-73 Figure 1 and hedging-illustration data; Merton-73 figure data | `"Q"` |
+  | Variance-swap figure data | per series, as its source (strip weights and gamma `"Q"`; hedge P&L `"P"`) |
+
+  Inside `mark_variance_swap` the realized-to-date leg is a fixing of traded closes (`"traded"`), while
+  `realized_variance()` itself is `"P"` (V11). The mark refuses a forecast-labelled `RealizedVariance` and one built
+  with `divisor="actual"` before the last observation (both naming `realized_elapsed`), and records
+  `diagnostics["realized_flags"]` and `["realized_divisor"]`.
+- **Path engine (`dlab.models.paths`; V1–V4).** A new module, not `monte_carlo.py` (plan deviation): `monte_carlo`,
+  `merton`, `heston` and `data.synthetic` are unchanged and `paths` imports none of them; `data.synthetic.gbm_paths`
+  is not delegated (a wiring test asserts equal paths from equal draws).
+  - **Explicit drift (V2).** `mu` is required (no default) for every model and `measure` defaults to `"P"`. With
+    a `"Q"` or `"Q-model:<id>"` label the keyword-only `r` and `q` are required and
+    |μ − (r − q)| ≤ 1e-15·max(1, |r − q|) is checked (ValueError naming `mu`); for ABM a Q label also needs r = q
+    (μ = 0: a forward or futures price; review amendment). With a P label `r` / `q` are optional and only
+    recorded. `knock_out_call_mc` sets μ = r − q itself. ERRATA VS-15's "default μ = r − q" is overridden: μ is
+    required everywhere in P5 (plan deviation).
+  - **Streams (V3, normative).** `rng, info = make_rng(seed)`, then one `rng.spawn(3)` per call (Poisson counts,
+    jump normals, bridge uniforms). Diffusion normals come from `rng` in path order exactly as
+    `data.synthetic.gbm_paths` draws them (antithetic: first-half rows, partners negated); the child streams draw
+    shape (b, n_steps), or (b_pairs, 2, n_steps) under antithetic sampling, so every result is independent of
+    `batch_size`. Default batch rows max(2, 2**22 // (n_steps + 1)), rounded down to an even number under
+    antithetic sampling.
+  - **Brownian bridge (V4).** Exact for GBM (barrier log-linear in t) and ABM (linear in t). On Merton paths jumps
+    inside a step are not monitored: flag `bridge_approximate_with_jumps`, never tested as exact.
+  - No Monte Carlo Greeks are built in: `dlab.greeks.numerical.numerical_greeks` with a callable wrapper, a fixed
+    seed and h_S ≈ 1e-2·S (ERRATA MS-10).
+- **MFIV (`dlab.measures`; V5–V7).**
+  - **One implementation** (`mfiv_from_prices`, plan §1.5): the legacy `model_free_implied_variance` delegates to
+    it with its positional signature, keys and default numerics; `varswaps`, Algorithm E and (P6) the VRP wrap it.
+    F and DF are exogenous and required in `mfiv_from_prices` (ERRATA VS-18). The legacy wrapper's parity puts are
+    the verbatim pre-P5 C − S·e^{−qT} + K·e^{−rT} only when F and DF are both None, else C − DF·(F − K) (review
+    amendment); it ravels column vectors as before P5.
+  - **Strip (CBOE; ERRATA VS-03, VS-16).** K strictly ascending, at least 5 strikes, and `K[0] ≤ F ≤ K[-1]` or a
+    ValueError naming the forward (before P5 a non-bracketing grid silently used K0 = K[0]); K0 = the largest strike
+    ≤ F, Q(K0) = ½(C + P); ΔK central inside, the full one-sided gap at both ends;
+    σ²_strip = Σ (2/T)·ΔK_i·Q_i/(K_i²·DF) − (1/T)(F/K0 − 1)².
+  - **Error estimates, always reported separately (V6; ERRATA HP-20, VS-14).** Truncation: flat edge implied vol,
+    labelled `"Q-model:bs_flat_edge"` [H], integrated by composite Gauss-Legendre in log-strike with a scipy quad
+    fallback (`diagnostics["truncation_quad"]["method"]`). Edge IV codes `ok`, `low_vega` (flag
+    `edge_iv_low_vega`) and `at_lower_bound` (that wing 0, flag `edge_price_at_bound`) are usable; only the NaN codes
+    of `implied_vol` make it NaN, with `diagnostics["truncation_reason"]`. Discretization: the edge-consistent
+    Richardson estimate [X] on the odd sub-grid; a missing K0 leg of the pair is filled by parity at (F, DF)
+    (`diagnostics["discretization_parity_legs"]`) and a one-sided K0 offset is added back; depending on the grid
+    phase it over-states the true error by up to about 21% at ΔK/F ≈ 5% (about 4% at 1%). Truncation biases the
+    strip low, coarse spacing biases it high, O(ΔK²).
+  - **Wing policy.** `wing_extrapolation="none"` (default) keeps the estimate model-free; `"flat_edge_vol"` adds the
+    truncation estimate and relabels. A NaN extrapolated total has status `"truncation_unavailable"`, never `"ok"`.
+  - **Chain path (V7, normative order).** American snapshots raise unless `allow_american=True` (flag
+    `american_quotes_european_strip`); (1) `filter_quotes` with the zero-bid and spread rules forced off (passing
+    either in `filters` raises); (2) the put-call parity gate per expiry through
+    `dlab.exposure.quality.parity_quality` (tol = max(1e-6·S, k·Σ half-spreads)), `parity_gate` `"flag"` (default:
+    report only), `"drop"` or `"raise"` (status `parity_breach`); (3) the forward: `"snapshot"` (default),
+    `"parity"` (OLS fit) or a float; (4) K0 and OTM selection (`k0_one_sided` with the available mid); (5) the CBOE
+    zero-bid walk (`zero_bid_stop` = 2 consecutive zero bids); (6) the optional relative-spread filter on bid > 0
+    rows only (`max_rel_spread=None`); (7) the strip. `MFIV_STATUS` = ok, forward_not_bracketed, too_few_strikes,
+    nan_in_strip, no_quotes, parity_breach, forward_unavailable, truncation_unavailable; a term structure records a
+    failed expiry as NaN plus its status, and `fair_strike_from_chain` raises naming it. There is no open-interest
+    filter (`OptionChainSnapshot` has no OI field).
+- **Variance swaps (`dlab.varswaps`; V8–V15).**
+  - **Realized variance (V9).** Log close-to-close returns (computed as log1p of the simple return), no mean
+    subtraction, A = 252. Default divisor `"expected"` (A/N_exp); `"actual"` (A/N) sets `divisor_actual_n`;
+    N < N_exp sets `n_obs_lt_expected`; N > N_exp raises. The elapsed basis σ²_{0,t} uses A/n_t (ERRATA VS-04).
+    Non-positive, NaN or fewer than 2 prices raise: holidays and disruptions are handled upstream.
+  - **Basis (V10; ERRATA VS-04, VS-12).** Fair strike on the realized basis = 1e4·σ²_MF·τ_cal·A/N_rem, with N_rem
+    from `core.daycount.busdays_between(start, end, holidays, inclusive="end")` and an explicit holiday list;
+    weekend and holiday variance is assumed carried by the next close-to-close return. A ratio τ_cal·A/N_rem
+    outside [0.5, 5] sets the heuristic flag `basis_ratio_unusual`.
+  - **MTM (V11, V13).** Value = DF·N_var·[(n_t/N_exp)·σ²_{0,t} + ((N_exp − n_t)/N_exp)·K²_{t,T} − K²] with a
+    curve-safe discount (a DF, or a `DiscountCurve` observed at the mark date with `tau_remaining`). The cap
+    ((2.5·K)² var pts by default; a cap below K² raises) applies in the expiry payoff only; a mid-life MTM of a
+    capped swap is NaN with reason `cap_requires_vol_of_vol_model (P7)`.
+  - **One hedging ledger (V14).** Every hedging simulation wraps `dlab.attribution.variance.hedged_pnl_ledger`
+    (P-labelled paths with an explicit μ, financing at r, dividends q on the hedge, `cost_rate` default 0 flagged
+    `transaction_costs_zero`, no near-expiry gamma capping). The varswaps wrappers refuse ABM paths themselves (the
+    ledger would accept strictly positive ABM paths). The per-path gamma / allowance split is opt-in
+    (`option_hedge_sim(decompose=True)`). The Black-Scholes (1973) discrete-hedge study `hedge_error_study` (C7) is
+    the short-option hedger (`N = −1`), P&L future value at T, rebalancing at every path time including t0; it
+    never asserts μ-invariance at finite Δt (ERRATA BS-07) and asserts E^Q[P&L] = 0 at μ = r − q instead (for any
+    q, since the ledger change below). Its Derman-Kamal reference is on the PV basis, with the sd-basis copy in
+    `diagnostics["derman_kamal_on_sd_basis"]`.
+  - **Jump bias (V15).** `"Q-model:merton"`; the analytic, numerical-strip and simulated parts are reported
+    separately.
+- **P3 ledger dividend convention (changed in P5; owner confirmation requested).** `hedged_pnl_ledger` credits the
+  dividend on the hedge in kind at the step-end price: cash_{i+1} = cash_i·e^{rΔt} − N·Δ_i·S_{i+1}·(e^{qΔt} − 1)
+  (known at t_{i+1}, so still point-in-time). The ledger is exactly self-financing and E^Q[P&L] = 0 at μ = r − q for
+  any q (before: S_i, an O(Δt) bias of −0.3626 at r 10%, q 5%, T 2, n 2). The accumulator, q = 0 runs and
+  `gamma_theta.hedged_pnl` (GV.C07, left point) are unchanged.
+- **Merton (1973) closed forms (M1–M7).** Layout: `perpetuals` (Eq. 46, 52, 62 and the [X] q-put), `barriers`
+  (Eq. 55, 57), `exercise` (router, `FreeBoundaryConditions`, escrowed lattice). Paper-faithful functions are
+  separate from the [X] ones (`perpetual_american_put` vs `perpetual_american_put_q`, equal at q = 0 to 1e-14).
+  - `price_generalized` (Eq. 38/40) maps to the flat equivalents and calls `dlab.greeks.bsm` on the unit clock
+    (T = 1, r1 = −ln DF, σ1 = √T_eff, q1 = −ln c), so the price does not depend on `tau`; `tau` only rescales the
+    clock Greeks (theta is the flat-equivalent constant-zero-rate roll, labelled; a curve-roll theta is deferred).
+    T_eff is the variance of ln(S/P) (ERRATA ME-23); Merton's footnote-62 proportional-dividend formula is the
+    carry factor c = e^{−qτ} with the yield inside d1 (ERRATA ME-18).
+  - Eq. 46 is `S·Q(γ+1, x) − (d/r)·Q(γ, x)` with `scipy.special.gammaincc`; the hyp1f1 / Kummer / `hyperu` forms are
+    banned in library code by a code-token scan (ERRATA ME-01, ME-12). Its relative accuracy degrades at very low σ
+    far below d/r (1.4e-8 at σ 0.5%), with the absolute error at rounding level.
+  - Perpetual put: r ≤ 0 raises (no finite optimal boundary); no γ floor (ERRATA ME-25); σ = 0 → (K − S)+ with flag
+    `sigma_zero_limit` (Eq. 52 only; the [X] q-put raises at σ = 0); at S = C* gamma is the continuation-side limit,
+    flag `gamma_one_sided_at_boundary`.
+  - Barriers: the paper's q = 0 formula with B(τ) = b·K·e^{−ητ} (η is Merton's barrier growth rate, not the Eq. 29
+    coefficient η_h; ERRATA ME-24); b = 0 is an explicit vanilla branch (ME-03, ME-22); b > 1 and η < 0 raise
+    (ME-19); S ≤ B(T) → 0 with flag `knocked_out`; concavity is a property of the perpetual Eq. 57 only (ME-04).
+    Greeks are delta and gamma only (vega, theta, rho None). Eq. 55 equals the American down-and-out only for
+    r ≥ 0: r < 0 cells carry the per-cell flag `negative_rate_european_only` (prices unchanged).
+  - Homogeneity holds when every currency input scales (d in Eq. 46, the call price in Eq. 62; ERRATA ME-10).
+- **Exercise router (M4) and escrowed lattice (M9).** `exercise.route` is a pure function; `dlab.api` is unchanged.
+  Flat gates reuse `approximations._call_gate` / `_call_band` (ERRATA ME-26 supersedes the catalog ME.C10 wording:
+  a call is exact iff q ≤ min(r, 0)); the curve gate is max_t P(t,T) ≤ 1 (ME-08, ME-16); Eq. 12 is checked just
+  before every ex-date and at every curve pillar (ME-06); Eq. 11 uses calendar strikes, each in force on
+  [t_{j+1}, t_{j+2}) (ME-07). Merton's t is time to expiry. `escrowed_binomial_price` builds the CRR tree on
+  S̃ = S − PV of the dividends going ex in (0, T] (discounted to their pay times); node times are t_i = i·dt, and
+  a node on an ex-date is ex-dividend (remaining dividends are those with ex-date > t_i + 1e-15).
+- **American boundary diagnostics (M8; `binomial` CRR / LR and `finite_difference`).** Only American runs whose
+  numeric inputs are all 0-d, from the base solve only (Greek bump legs never record; prices bit-identical):
+  - `diagnostics["exercise_boundary_curve"] = {"t", "tau", "S_star", "node_spacing"}` (read-only arrays over steps
+    0 … n − 1) and `diagnostics["boundary_at_valuation"] = {"S_star", "tau", "distance" = ln(S/S*), "step",
+    "tau_gap" = T − tau}` from the earliest step with a finite S* (a CRR tree cannot read S* at τ = T; FDM resolves
+    τ = T, tau_gap 0). A node counts as exercised only if intrinsic > 0 and intrinsic > continuation +
+    64·eps·max(K, S_node) (a tie is indifference). The raw CRR S* is monotone in τ within each step parity only.
+  - **Censoring (CRR / LR).** A step's S* is recorded only when the step brackets the boundary (put: the top node is
+    not exercised; call: the bottom node is not); a step whose whole tree is exercised is NaN. `boundary_note` starts
+    with "spot inside the exercise region" when the spot node is exercised and counts the censored steps; it can
+    sit beside a non-None `boundary_at_valuation`, and when no step brackets the boundary the value is None plus
+    the note. Other notes: "no exercise region", "no early exercise (ME-26 gate)" (inside the ME-26 gate nothing
+    is scanned), "no lattice solve (...)", "no boundary (NaN input)".
+  - Array calls omit both keys and set `diagnostics["exercise_boundary_note"] = "single-option calls only"`. The
+    BAW / BjS scalar key `exercise_boundary` keeps its meaning and is not reused.
+- **FDM auto-grid long-maturity warning (M11).** The automatic grid is validated for T ≤ 10 and σ√T ≤ 2 (both
+  inclusive). When `n_space` or `n_time` was auto-sized outside that domain, `diagnostics["warnings"]` gains the
+  `auto_grid_long_maturity: …` text and `diagnostics["auto_grid_long_maturity"] = True`; prices are unchanged
+  (European and American, scalar and array). The stated worst error inside the domain is 1.1e-3·S for r, q in
+  [−1%, 15%] (`finite_difference._AUTO_INSIDE_WORST`; it grows with T and the carry, 1.4e-3·S at r 30%); outside
+  it reaches 6.7e-2·S, and the European call reaches C > S at T = 1000. Elementwise (mixed-input) array calls: the
+  flag collapses to True when any element is flagged and the per-element mask is
+  `diagnostics["auto_grid_long_maturity_elements"]` (present only when the elements differ); the
+  `diagnostics["warnings"]` entry keeps the nested per-element structure of the Phase 2 diagnostics merge (a
+  flagged element's own list carries the text). Explicit grids never warn; fixing the grid is owner question #18
+  of the Phase 5 contract (§14).
+- **Bounds battery (`dlab.diagnostics`; M10, M12).** `rational_bounds_report` stays importable from
+  `dlab.diagnostics` and frozen (its 11 check names are pinned). The battery (`check_chain`, `check_snapshot`,
+  `check_model`, `check_portfolio`) returns a JSON-serializable `BoundsReport`; `CHECK_IDS` maps each check id to its
+  theorem. Tolerance tol = max(floor, band) in each check's own unit: floor = 1e-10·S (`mode="model"`) or 1e-6·S
+  (`"market"`, as `parity_quality`), band = spread_k·Σ|w|·half-spread + engine_rel_error·S·Σ|w| + z·Σ|w|·SE, with z
+  the Bonferroni quantile over the report's Monte Carlo comparisons (ERRATA ME-21). Severity: pass ≤ tol <
+  WARNING ≤ `warn_factor` (10)·tol < ERROR [H]. American weak strike slopes use P* = max_{t ≤ τ} P(0, t) (ERRATA
+  ME-27); B18 is WARNING-only and gated on S < K·min(1, r/q), skipping an expiry with an ex-date at expiry (ERRATA
+  ME-28). The normal family (`model_family="normal"`) allows K ≤ 0 and S ≤ 0 and skips the limited-liability
+  bounds. `check_portfolio` (B15) is single-expiry and European; B16 uses one curve; B14 is not checkable on data.
+- **Structural (`dlab.structural`; C1–C5).**
+  - E = BS_call(V, F); discount = BS_put(V, F) computed directly (≥ 0); D = F·e^{−rT}·N(d2) + V·N(−d1) (a sum of
+    non-negative terms); spread s = −log1p(−discount/(F·e^{−rT}))/T when discount ≤ F·e^{−rT}/2, else
+    −ln(D/(F·e^{−rT}))/T, evaluated in log space when D is subnormal (`n_spread_log_space`, `n_debt_subnormal`).
+    Never F·e^{−rT} − (V − E) and never −ln(D/F)/T − r (ERRATA BS-15, BS-25). E + D = V is a tested identity.
+  - Limits: V = 0 → E 0, D 0, discount F·e^{−rT}, spread +inf (flagged, `n_spread_infinite`); T = 0 → E (V − F)+,
+    D min(V, F), spread 0 if V > F else +inf; σ_V = 0 → forward-moneyness limits. +inf only at these exact limits.
+    Negative r is allowed. Values beyond the float range are NaN with `n_overflow` and no RuntimeWarning.
+  - Coupons are refused: anything other than `coupons=None` or empty raises `CompoundOptionError` (a ValueError: a
+    coupon bond makes equity a compound option, Merton 1974 / Geske 1979, out of scope). A payout yield on firm
+    assets and the (E, σ_E) → (V, σ_V) inversion are deferred.
+  - Warrants [X]: W = λ·BS(S + (m/n)·W, K), λ = n/(n + m), σ the volatility of total equity; vectorized Newton from
+    λ·BS(S, K), accepted only when |W − f(W)| ≤ 1e-12·S and a verified error bound |W − W*| ≤ max(1e-12·S, the
+    rounding floor) both hold (`n_rounding_floor` counts cells accepted on the floor, with a warning); at most 50
+    iterations; a non-converged cell is NaN with code `no_convergence`. The paper's doubling case (m = n) and the
+    observed-equity closed form are separate [R-exact] functions (ERRATA BS-01, BS-02, BS-13).
+  - BS-73 Figure 1 uses r 5%, σ 30%, T (1.5, 0.75, 0.25), K 20, labelled "chosen, not stated in the paper
+    (footnote 4)"; line B is drawn as printed, (S − K)+, with the tighter bound (S − K·e^{−rT})+ dashed (ERRATA
+    BS-20). The hedging illustration uses σ = 0.6894665655 (Δ = ½ at S = 15, K = 20, r 5%, T 1); the paper's
+    $5 / $4.25 are not targets (ERRATA BS-24).
+- **Signature departures from the functional head** `(S, K, T, r, sigma, q=0.0, right="call", [style], <kwargs>,
+  greeks=False)`. Nothing existing was reordered; every new public pricer follows the head or departs for the
+  reason below.
+
+  | Function | Departure | Reason |
+  |---|---|---|
+  | `price_generalized(S, K, discount_factor, total_variance, right="call", carry_factor=1.0, greeks=False, *, tau=None)` | DF and T_eff replace T, r, σ; carry after right | spec Eq. 38/40 argument order (M3) |
+  | `perpetual_american_put(S, K, r, sigma, greeks=False)` | no T, q, right | perpetual; Eq. 52 is q = 0; put only |
+  | `perpetual_american_put_q(S, K, r, sigma, q=0.0, greeks=False)` | no T, right | perpetual; put only |
+  | `perpetual_call_constant_dividend(S, K, r, sigma, d, greeks=False)` | no T, q, right; `d` positional | perpetual; a dollar dividend rate replaces q; call only |
+  | `callable_warrant_perpetual(S, K, call_price)` | no T, r, σ, greeks | Eq. 62 needs none of them |
+  | `down_and_out_call(S, K, T, r, sigma, *, b, eta=0.0, greeks=False)` | no q, right | the paper formula is q = 0, call only (M6) |
+  | `perpetual_down_and_out_call(S, K, r, sigma, *, b)` | no T, q, right, greeks | perpetual, q = 0, call only |
+  | `escrowed_binomial_price(S, K, T, r, sigma, right="call", style="american", *, dividends, steps=2001)` | no q, no greeks | discrete dividends replace q; Greeks via `numerical_greeks` |
+  | `knock_out_call_mc(S, K, T, r, sigma, q=0.0, *, H, ...)` | no right, no greeks | call only; Monte Carlo Greeks via `numerical_greeks` with a fixed seed |
+  | `structural_value(V, F, T, r, sigma, *, coupons=None, greeks=False)` | V, F in the S, K slots; no q, right | firm value and debt face; payout yield deferred |
+  | `warrant_price(S, K, T, r, sigma, *, n_shares, n_warrants)`, `warrant_price_doubling(S, K, T, r, sigma)`, `warrant_price_from_equity(A, K, T, r, sigma, *, n_shares, n_warrants)` | no q, right, greeks | the BS-73 warrant rules are q = 0 calls; warrant Greeks deferred |
+
+  The path generators `simulate_paths(S0, T, n_steps, n_paths, *, model, mu, sigma, ...)` and
+  `path_expectation(payoff, S0, T, n_steps, n_paths, *, ...)` are simulators, not pricers; the drift is a required
+  keyword.

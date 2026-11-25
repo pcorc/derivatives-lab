@@ -21,11 +21,19 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - Merton jump-diffusion: closed-form series + path simulator.
 - Heston: characteristic-function pricer + full-truncation Euler MC (QE later).
 - Implied vol solver.
-- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6160 after plan Phase 3, v0.4.0; 7368 after plan Phase 4, v0.5.0.)*
+- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6160 after plan Phase 3, v0.4.0; 7368 after plan Phase 4, v0.5.0; 10318 after plan Phase 5, v0.6.0.)*
 - **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only; *correction 2026-11-23: the original initialization used full-sample data (look-ahead); fixed in plan Phase 1 — burn-in initialization from the first `n_init` bars and a one-step-predicted `beta_pred` for signals*), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
 - **New standalone docs:** `docs/core-concepts.md` (P vs Q et al. extracted from under model docs), `docs/model-selection-guide.md` (per-model assumptions/ELI5/competitor guide).
 
-## Phase 2 — Volatility & calibration
+## Phase 2 — Volatility & calibration — model-free variance ✅ 2026-11-24 (plan P5, v0.6.0)
+- Model-free implied variance and variance swaps. ✅ 2026-11-24 (plan P5, v0.6.0): `dlab.measures` MFIV (CBOE
+  strip with separate truncation and discretization diagnostics, chain term structure with a parity flag,
+  log-contract quadrature, Algorithm E on synthetic chains) and `dlab.varswaps` (contract units in vol and var
+  points, notional, realized variance, fair strike on the realized basis, seasoned MTM, hedging simulations, jump
+  bias). Reference: `docs/variance-swaps-reference.md` (plain-English layer, math, where it lives in `dlab`,
+  failure modes; catalog VS.C17); figures in `docs/figures/variance_swaps/`. Still to come: the vol-swap convexity
+  adjustment, capped-swap pricing and the Jensen-gap figure under Heston (plan P7); the CBOE VIX worked example and
+  real-chain term structures wait for data (runbook `docs/runbooks/phase5_data_gated.md`).
 - Smile/surface construction from chains; IV-space calibration objectives with vega weighting.
 - Merton and Heston calibration harnesses; parameter identifiability diagnostics.
 - Bates (Heston + jumps) capstone; Kou double-exponential jumps.
@@ -57,4 +65,11 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 
 ## Phase 5 — Research layer
 - `docs/papers/`: ✅ consolidated 2026-07-13 — seven foundational papers reviewed, one file each, registry + cross-paper concept index in `docs/papers/INDEX.md`. Continuing queue: Merton (1974), Cox-Ross-Rubinstein (1979), rough Bergomi / rough Heston, Avellaneda-Lee (2010).
+- Paper implementations. ✅ 2026-11-24 (plan P5, v0.6.0): Merton (1973) — generalized Black-Scholes on a discount
+  curve and total variance, the perpetual put and constant-dividend call, down-and-out calls, the callable warrant,
+  the Theorem-2 exercise router, exercise-boundary diagnostics and the rational-bounds battery
+  (`dlab.diagnostics`); Black-Scholes (1973) corporate liabilities — equity, debt, discount and credit spread,
+  dilution-adjusted warrants (`dlab.structural`), Figure 1 and the discrete-hedge study. Figures in
+  `docs/figures/merton1973/` and `docs/figures/bs1973/`. The (E, σ_E) → (V, σ_V) inversion is Merton (1974) and
+  waits for that paper.
 - ML-driven extensions (regime detection feeding model selection) — exploratory.

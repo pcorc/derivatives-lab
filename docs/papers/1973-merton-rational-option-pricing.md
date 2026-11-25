@@ -231,6 +231,19 @@ Ranked by how directly each result touches open design decisions:
 7. **Corporate-liability lens.** The conclusion's firm-as-options program is Merton (1974) — already the next flagged paper. When we get there, the machinery is literally this paper's Section 6 PDE with firm value as the underlying.
 8. **P/Q architecture confirmation.** The disappearance of α and μ from PDE (34) is the cleanest statement in the early literature of *why* our exposure engine can compute Greeks on the Q-side without any return forecasts, then hand them to P-side scenarios — the seam our whole two-pillar design sits on.
 
+**Where each item lives in `dlab` (Phase 5, v0.6.0, 2026-11-24).** Row ids refer to [`../TRACEABILITY.md`](../TRACEABILITY.md).
+
+| # | Item above | Shipped module (or deferred phase) | TRACEABILITY |
+|---|---|---|---|
+| 1 | Theorem 2 (no early exercise of American calls) | `dlab.models.exercise.route`: a pure router returning EUROPEAN_EXACT, NUMERICAL_REQUIRED or PERPETUAL_CLOSED_FORM with the checks it ran (Theorem 2, Eqs. 11–13; ERRATA ME-06, ME-07, ME-08, ME-16, ME-26). `dlab.api` does not route through it yet (owner question) | TR-P5-21 |
+| 2 | The invariant test suite | the `dlab.diagnostics` battery: `check_chain`, `check_snapshot`, `check_model`, `check_portfolio`, `BoundsReport`, `TolerancePolicy` (B1–B21; the Phase 1 `rational_bounds_report` kept frozen). Runs on live snapshots are data-gated | TR-P5-24, TR-P5-25, TR-P5-26, TR-P5-43 |
+| 3 | Dividend handling policy | `dlab.models.exercise.escrowed_binomial_price` (discrete escrowed dividends) together with the router's Eq. 12 check before every ex-date; the continuous yield q is in every pricer since P1/P2 | TR-P5-22, TR-P5-21 |
+| 4 | Discounting with P(τ) and integrated total variance | `dlab.models.black_scholes.price_generalized` (Eq. 38/40, with `DiscountCurve` / `VarianceSpec` from P2); feeding GARCH-projected variance is P6/P7 | TR-P5-16, TR-P2-13 |
+| 5 | Early-exercise boundary as a first-class output | `diagnostics["exercise_boundary_curve"]` / `["boundary_at_valuation"]` on single-option American `binomial` and `finite_difference` runs, `dlab.models.exercise.FreeBoundaryConditions`, and the perpetual closed forms in `dlab.models.perpetuals` | TR-P5-23, TR-P5-17, TR-P5-18 |
+| 6 | Barrier options | `dlab.models.barriers` (Eq. 55, Eq. 57) and `dlab.models.paths.knock_out_call_mc` (Brownian-bridge Monte Carlo); an FDM solver with an absorbing boundary is deferred | TR-P5-19, TR-P5-02, TR-P5-51 |
+| 7 | Corporate-liability lens | `dlab.structural` (the Black-Scholes 1973 version: equity, risky debt, default discount, credit spread, warrants); Merton (1974) and the (E, σ_E) → (V, σ_V) inversion are deferred | TR-P5-27, TR-P5-28, TR-P5-52 |
+| 8 | P/Q architecture | measure labels on every result (`docs/conventions.md` §4, Phase 5 table in §10): pricers `"Q"`, the MFIV `"Q-model-free"`, realized variance and hedging simulations `"P"`, never summed | TR-P5-34 |
+
 ---
 
 ## 2.8 Limitations & Later Literature
@@ -257,6 +270,25 @@ Ranked by how directly each result touches open design decisions:
 | Down-and-out option | Call nullified if spot touches a lower barrier; first closed-form barrier option |
 | Total variance V² | σ² + δ² − 2ρσδ — variance of the stock/bond ratio; the correct vol input under stochastic rates |
 | Forced conversion | Company calls a warrant when exercise value exceeds the call price, forcing holders to exercise |
+
+## 2.10 dlab implementation (cross-links, Phase 5 — v0.6.0, 2026-11-24)
+
+Paper equations and theorems → `dlab` code → rows in [`../TRACEABILITY.md`](../TRACEABILITY.md). Conventions (units, measure labels, model ids, the M-rules) are in [`../conventions.md`](../conventions.md) §10; corrections to the spec are the ME entries of `specs/ERRATA.md`. Every closed form is labelled `"Q"` with a `merton73:*` or `black_scholes:generalized` model id.
+
+| Paper | `dlab` | TRACEABILITY |
+|---|---|---|
+| (E1)–(E6) Theorems 1–15 as no-arbitrage checks (bounds, convexity, homogeneity, parity, American brackets) | `dlab.diagnostics.check_chain`, `check_snapshot`, `check_model`, `check_portfolio` (Theorem 7), `BoundsReport`, `TolerancePolicy`, `CHECK_IDS` | TR-P5-24, TR-P5-25, TR-P5-26 |
+| (E2) Theorem 2; Eqs. (11)–(13) | `dlab.models.exercise.route`, `RouteResult` | TR-P5-21 |
+| (E9) Eq. (38) / (40), stochastic rates and total variance | `dlab.models.black_scholes.price_generalized` | TR-P5-16 |
+| (E10) Eqs. (44a)/(44b)/(45), free boundary and smooth pasting | `dlab.models.exercise.FreeBoundaryConditions`; boundary diagnostics of `dlab.models.binomial.price` / `dlab.models.finite_difference.price` | TR-P5-23 |
+| Eq. (46), perpetual call with a constant dollar dividend | `dlab.models.perpetuals.perpetual_call_constant_dividend` (gammaincc form; ERRATA ME-01, ME-12) | TR-P5-18 |
+| (E11) Eqs. (49)–(52), perpetual American put | `dlab.models.perpetuals.perpetual_american_put`; the [X] dividend-yield version `perpetual_american_put_q` | TR-P5-17 |
+| (E12) Eqs. (53)–(57), down-and-out call | `dlab.models.barriers.down_and_out_call`, `dlab.models.barriers.perpetual_down_and_out_call`; Monte Carlo check `dlab.models.paths.knock_out_call_mc` | TR-P5-19, TR-P5-02 |
+| (E13) Eq. (62), perpetual callable warrant | `dlab.models.perpetuals.callable_warrant_perpetual` | TR-P5-20 |
+| Section 5, dividends and discrete payouts | `dlab.models.exercise.escrowed_binomial_price` on `dlab.core.curves.DividendSchedule` | TR-P5-22, TR-P2-14 |
+| Figures 1–4 | `dlab.viz.merton1973` (`me73_figure1_data` … `me73_figure4_data`, `plot_me73_figure1` … `plot_me73_figure4`); `docs/figures/merton1973/` from `notebooks/merton1973.py` | TR-P5-31, TR-P5-32 |
+
+**Results note.** The perpetual put at S = K = 100, r 5%, σ 30% has γ = 1.1111111111, boundary C* = 52.6315789474 and value 23.2146791256; a 5000-step CRR American put at τ = 100 years is within 0.042% of it, while at 50 years the gap is a real finite-maturity gap, not lattice error (ERRATA ME-02). Eq. (46) is evaluated as S·Q(γ+1, x) − (d/r)·Q(γ, x) because the hyp1f1 form cancels catastrophically. Eq. (55) at τ = 300 differs from Eq. (57) by up to 2.3e-5, bounded by K·e^{−rτ}, not 1e-8 (ME-04 clarification). Eq. (62) holds only up to S̄ = K_c + K; beyond it the value is S − K (ME-05). Checking Eq. (12) only on the valuation date is not enough: a dividend just before expiry can make early exercise optimal (S 150, K 100, D 3 at t = 0.99: American 55.7069 vs European 53.1666; ME-06). The American weak strike-slope bound uses max_t P(0,t) (ME-27).
 
 ---
 

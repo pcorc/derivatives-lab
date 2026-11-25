@@ -9,7 +9,11 @@ Plan of record: IMPLEMENTATION_PLAN.md; conventions: docs/conventions.md.
 Phase 3 subpackages: ``dlab.exposure`` (book exposure, translation, scenarios, parity quality) and
 ``dlab.attribution`` (Taylor / revaluation P&L attribution). Phase 4 subpackage:
 ``dlab.structures`` (defined-outcome buffer / cap structures: plug solve, marks, sensitivities,
-scenario grids). Only the subpackages are exported here, never the ``exposure()`` function.
+scenario grids). Phase 5 subpackages: ``dlab.varswaps`` (variance-swap contract math, fair strike,
+mark-to-market, hedging studies, jump bias) and ``dlab.structural`` (Black-Scholes 1973 corporate
+liabilities and warrants); Phase 5 also adds ``dlab.models.paths`` / ``perpetuals`` / ``barriers`` /
+``exercise`` and the ``dlab.diagnostics`` bounds battery. Only the subpackages are exported here,
+never the ``exposure()`` function.
 ``dlab.viz`` (figures; the optional [plot] extra) is never imported by this module.
 """
 from . import data, diagnostics, greeks, measures, models, statarb
@@ -20,10 +24,11 @@ from .core.market import scenario_grid
 from .vol.implied import implied_vol
 from . import exposure, attribution  # noqa: E402,I001  (after the core facade; scenarios -> taylor)
 from . import structures  # noqa: E402,I001  (after exposure and attribution; Phase 4 §13.1)
+from . import varswaps, structural  # noqa: E402,I001  (after structures; Phase 5 §11)
 
 __all__ = [
     "price", "implied_vol", "models", "statarb", "diagnostics", "measures", "greeks", "data",
-    "exposure", "attribution", "structures",
+    "exposure", "attribution", "structures", "varswaps", "structural",
     "Option", "Position", "Market", "GreekVector", "PricingResult",
     "scenario_grid", "__version__",
 ]

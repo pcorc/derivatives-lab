@@ -2,7 +2,7 @@
 
 > **Status:** APPROVED 2026-11-22 (owner decisions D1–D8 below). Living document: update the phase tracker,
 > and amend sections in place when a decision changes (record the change in CHANGELOG.md).
-> **Companion registers:** `specs/ERRATA.md` (278 verified corrections to the specs, as of Phase 4) ·
+> **Companion registers:** `specs/ERRATA.md` (283 verified corrections to the specs, as of Phase 5) ·
 > `specs/COMPONENT_CATALOG.md` (229 spec components with purpose / inputs / outputs / equations / dependencies /
 > acceptance) · `docs/TRACEABILITY.md` (spec → equation → function → test → output) · `AGENTS.md` (working rules).
 
@@ -13,8 +13,8 @@
 | 1 | Foundation correctness (verified defects, bug-catalog tests, vectorized IV) | **complete — approved** (2026-11-23, commit f7891ae) |
 | 2 | Greeks & data substrate | **complete** — committed 5c5f8a6 (2026-11-23, v0.3.0; 4494 passed / 7 skipped on numpy 2.5.5 and 1.26.4) |
 | 3 | Exposure & attribution engine | **complete** — committed e7113ce (2026-11-24, v0.4.0; 6140 passed / 20 skipped on numpy 2.5.5, 6104 passed / 22 skipped on 1.26.4; deviations in §4 Phase 3) |
-| 4 | Defined-outcome structures engine | **complete** (2026-11-24, branch `spec-integration/phase-4`, v0.5.0; 7345 passed / 23 skipped on numpy 2.5.5, 7267 passed / 27 skipped on 1.26.4; deviations in §4 Phase 4) |
-| 5 | Model-free variance, Merton-73, BS-73 corporate | not started |
+| 4 | Defined-outcome structures engine | **complete** — committed b47adc6 (2026-11-24, v0.5.0; 7345 passed / 23 skipped on numpy 2.5.5, 7267 passed / 27 skipped on 1.26.4; deviations in §4 Phase 4) |
+| 5 | Model-free variance, Merton-73, BS-73 corporate | **complete** (2026-11-24, branch `spec-integration/phase-5`, v0.6.0; 10293 passed / 25 skipped on numpy 2.5.5, 10161 passed / 35 skipped on 1.26.4; deviations in §4 Phase 5) |
 | 6 | P-measure volatility | not started |
 | 7 | Q calibration & rates | not started |
 | 8 | Reference replications & research labs | not started |
@@ -118,7 +118,7 @@ ValueError naming the argument) and D-measure (`PricingResult.measure` / `model_
 
 ### 1.4 Spec errata
 `specs/ERRATA.md` is authoritative: 34 claims verified **incorrect**, 89 correct only with a **caveat**,
-12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 138 **additional** errors found by the
+12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 143 **additional** errors found by the
 adversarial reviewers. Its *Headline errata* table lists the 28 corrections with the largest effect on what gets
 built (e.g. DO-01 Heston cap 23.62% → 13.81%; GP-04 avg-mode double counting; RV-02 E10 exponent; BS-02 warrant
 factor; MS-03 Merton truncation). The same file records, per spec, stale claims about the repository and
@@ -171,7 +171,8 @@ src/dlab/
   models/ black_scholes.py [X P1/P2/P5] σ=0 fix, validation, black76_price, price_generalized(DF, T_eff)
           approximations.py [X P1] finite_difference.py [X P1] merton.py [X P1]
           heston.py [X P1/P7] adaptive φ_max + graded panels, Lewis oracle, σ→0 branch, HestonParams, paths with ∫v
-          monte_carlo.py [X P1/P5] Greek SE, gamma bump; path engine (GBM/ABM, explicit P-drift μ, jumps, bridge)
+          monte_carlo.py [X P1] Greek SE, gamma bump
+          paths.py [N P5] path engine (GBM/ABM, explicit P-drift μ, jumps, bridge; §4 Phase 5 deviation 1)
           perpetuals.py, barriers.py, exercise.py [N P5] (Merton-73)   bachelier.py [N P8]
   greeks/ bsm.py [N P2] numerical.py [N P2] units.py [N P2] surfaces.py, shadow.py [N P6]
   vol/ implied.py [X P1 vectorized; P8 normal IV]  surface.py, sabr.py [N P7]
@@ -368,6 +369,68 @@ Every component follows the same loop: tests first → implement → run → fix
 - `perpetuals` (put with optional q via a generalized γ root, tagged [X]), `barriers` (b=0 branch, b>1 error), `exercise` router (checked before every ex-date). FDM/CRR expose the exercise boundary in diagnostics.
 - `structural` (E, D, discount = BS_put(V,F), spread; coupon refusal) and `warrants`.
 - BS-73 Figure 1 and hedging sim; Merton-73 figures.
+- **Done (2026-11-24, v0.6.0).** Build contract archived as `docs/contracts/phase5_contract.md`; rows TR-P5-* in
+  `docs/TRACEABILITY.md`; conventions in `docs/conventions.md` §10; data-gated runbook
+  `docs/runbooks/phase5_data_gated.md` (CBOE VIX worked example, Algorithm E on a fund chain, the battery on live
+  snapshots); `docs/variance-swaps-reference.md` (VS.C17); open owner questions in the CHANGELOG v0.6.0 entry.
+  Representative results (independent oracle `tests/_p5_oracle.py`, 60-digit references, the pre-Phase-5 code): MFIV
+  strips equal the oracle CBOE strip to ≤ 2.2e-16 relative, and the legacy `model_free_implied_variance` matches the
+  pre-Phase-5 code (b47adc6) on its old 1-D inputs to ≤ 6.7e-16 relative over 150 random cases (review R1) and
+  reproduces the pinned default value to 0 ulp on numpy 2.x and 1 ulp on 1.26; the variance-swap worked example
+  (realized 504.0378029962 var pts, payoff 260,094.507491, MTM 186,250 / 181,651.471115, inception vega 95,122.94 per
+  vol pt); Eq. 52 and the [X] q-put within 3.9e-14 / 1.5e-13 of 60-digit references; CRR-5000 at τ = 100 y −0.042%
+  from Eq. 52 (ME-02 asks 0.1%); structural values within 2e-15 of the oracle, with \|E + D − V\| ≤ 2.2e-16 of scale
+  (review measurement of `structural_value`; ERRATA BS-25's 2.3e-16 is the wave-0 oracle route) and no negative
+  discount, debt or spread on the 14,400-cell BS-25 grid; the bounds battery has zero false positives on 81
+  independent BSM chains and 60 CRR American cells and catches every injected violation.
+- **Deviations recorded at close-out** (contract §11; "§14 #n" is the Phase 5 contract's owner question n, listed in
+  the CHANGELOG v0.6.0 entry):
+  1. **Path engine in `models/paths.py` (V1),** not in `monte_carlo.py` as §2.2 planned: `merton.py` and
+     `heston.py` import `monte_carlo` private helpers at module level, the `monte_carlo` argument heads are pinned,
+     and the legacy `gbm_paths` stream feeds the Asian goldens. `monte_carlo.py`, `merton.py`, `heston.py` and
+     `data/synthetic.py` are unchanged and `paths` imports none of them (§14 #1).
+  2. **`data.synthetic.gbm_paths` is not delegated** to the new engine; a wiring test asserts that
+     `paths.simulate_paths(model="gbm")` reproduces its draws for the same seed (V3).
+  3. **`price_generalized`** delegates to `greeks.bsm` at flat equivalents (one owner of the math), keeps the spec's
+     argument order `(S, K, discount_factor, total_variance, right, carry_factor)` with keyword-only `tau`, and
+     its theta is the flat-equivalent constant-zero-rate roll (a curve-roll theta is deferred). Since the review it
+     prices on the unit clock, so the price does not depend on `tau` (§14 #13).
+  4. **Exercise-boundary diagnostics** are the keys `exercise_boundary_curve` / `boundary_at_valuation` (plus
+     `boundary_note`) on binomial and FDM American runs, for single-option calls only, with no new engine keyword
+     and bit-identical prices (M8).
+  5. **`dlab.api` is unchanged:** the exercise router is a pure function; American Black-Scholes is not routed
+     through it (§14 #16).
+  6. **MFIV:** new functions (`mfiv_from_prices`, `mfiv_term_structure`, …) with one implementation; the legacy
+     `model_free_implied_variance` delegates and returns a superset dict (every legacy key plus `result`). Two
+     codes are appended to the status list: `forward_unavailable` and `truncation_unavailable` (V5).
+  7. **The BS-73 discrete-hedge study** lives in `varswaps.hedging_sim` (`hedge_error_study`, on the one P3
+     ledger, V14), not in `structural`.
+  8. **The escrowed-dividend lattice** is the library function `exercise.escrowed_binomial_price` (M9);
+     `binomial.price` gains no `dividends` mode (§14 #17).
+  9. **VS Figure 5** (the Jensen gap under Heston) is deferred to Phase 7.
+  10. **Barrier Greeks** are delta and gamma only (vega, theta, rho and epsilon are None).
+  11. **Figure folders** are `docs/figures/variance_swaps/`, `merton1973/` and `bs1973/`.
+  12. **ERRATA VS-15's default μ = r − q is overridden** by the explicit-drift rule (conventions §7): μ is required
+      for every path model and hedging simulation (V2).
+  13. **The spec's parity "data-quality gate"** (SPEC_variance_swaps §9, VS.C06) ships as `parity_gate="flag"` by
+      default: breaches are reported and nothing is removed; `"drop"` and `"raise"` exist (§14 #30).
+  14. **Signature departures from the AGENTS functional head** for the perpetual, barrier, generalized, escrowed,
+      Monte Carlo knock-out, structural and warrant pricers, each for a stated reason (contract §0.3 table, in
+      conventions §10); no existing signature is reordered.
+  15. **The hedge P&L gamma / allowance split is opt-in** (`option_hedge_sim(decompose=True)`, about 2× runtime)
+      (§14 #35).
+  16. **No minimum open-interest filter** (VS.C06): `OptionChainSnapshot` has no OI field (§14 #34).
+  17. **BS v1 §3.5's payout-yield comparative static is deferred** ("larger dividends shift value from bondholders
+      to stockholders"): a payout yield on firm assets needs a definition of equity with payouts (§14 #33).
+  18. **Fix round: a Phase 3 module was edited.** Contract §12.1 froze `attribution/*`, but review finding
+      R2-VS-01 traced the hedging study's bias at q ≠ 0 to `attribution.variance.hedged_pnl_ledger`, which booked
+      the dividend on the short hedge at the step-start price S_i. The integrator moved it to the step-end price
+      S_{i+1} (regression test first; CHANGELOG v0.6.0 "Changed behaviour"). Owner confirmation is pending.
+  - **Module additions** (no behaviour deviation): `varswaps` has `conventions`, `notional`, `realized`,
+    `fair_strike`, `mtm`, `hedging_sim` and `jumps`; `structural` has `bs1973` and `warrants`; `diagnostics` is a
+    package whose `rational_bounds.py` holds the frozen legacy report and the battery; `exercise` also holds
+    `FreeBoundaryConditions`. Builder interpretations (status codes, flags, appended keyword-only arguments,
+    tolerances) are listed in the CHANGELOG v0.6.0 entry and the module docstrings.
 
 **Phase 6 — P-measure volatility.**
 - `econometrics` (OLS/HAC, ADF/KPSS/LB/ARCH-LM reusing `_engle_granger`, covariance, GARCH BIC spec search).
@@ -442,3 +505,4 @@ Docstrings carry a `Sources:` line. `tools/trace_check.py` imports every listed 
 - Traceability: `python tools/trace_check.py`, and `pytest --collect-only -q` counts match TRACEABILITY.
 - Phase 3 demo: `notebooks/greek_pnl_attribution.py` regenerates figures and prints the infographic table (58).
 - Phase 4 demo: `notebooks/defined_outcome.py` prints T1/T2/F1/F2 anchors (Heston 13.8086%) and writes F1–F7 to `docs/figures/defined_outcome/`.
+- Phase 5 demos: `notebooks/variance_swaps.py` (worked example, F1–F4), `notebooks/merton1973.py` (F1–F4) and `notebooks/bs1973.py` (Figure 1, hedging illustration, convergence study) write `docs/figures/variance_swaps/`, `docs/figures/merton1973/` and `docs/figures/bs1973/`.

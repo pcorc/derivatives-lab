@@ -124,7 +124,9 @@ ERRATA MS-06 and MS-30 (explicit: all weights p_u, p_m, p_d >= 0), MS-22 (bounda
 MS-28 (American upper bounds, used by the accuracy gate); specs/COMPONENT_CATALOG MS.C13;
 IMPLEMENTATION_PLAN §1.2 (BC at calendar time, explicit garbage, clipped bumps divided by 2h),
 §4 Phase 2 (grid sizing in sigma sqrt(T); R1, R2, D-inf, D-measure per the Phase 2 interface
-contract §0, §1, §9).
+contract §0, §1, §9). Phase 5 diagnostics: interface contract §7.4 (decisions M8, M11),
+SPEC_MERTON_1973 §3.6 (Eqs. 44a/44b/45), §4 Fig. 3, catalog ME.C11, ME.C18; ERRATA ME-02 (and its
+Phase 5 clarification: the automatic grid at long maturity), ME-26 (gate).
 
 Limitations:
 - Central differencing in x is not monotone for 1 < Pe <= 3 (flagged; measured errors up to ~8%
@@ -187,7 +189,62 @@ Limitations:
   than the work budget allows, e.g. sigma = 0.5% with strikes 95-110: n_time >= 4004 at
   n_space = 2793 against a 3580 cap); the message names the n_time needed (pre-existing).
 - Shares private helpers with ``dlab.models.binomial`` (limits, broadcasting, result labels,
-  input validation, bump fallback).
+  input validation, bump fallback, exercise-boundary keys).
+- Automatic grid at long maturity (ERRATA ME-02 Phase 5 clarification; contract decision M11):
+  the automatic grid is validated only for T <= 10 and sigma sqrt(T) <= 2. Outside that domain it
+  is silently inaccurate: American put S = K = 100, r 5%, sigma 30%, T = 100: 22.895229 (-1.376%
+  vs Eq. 52); European call there +0.26% at T = 100 and 113.636074 > S at T = 1000 (violates
+  C <= S). Phase 5 makes it non-silent WITHOUT changing any price: every run whose space or time
+  grid was auto-sized with T > 10 or sigma sqrt(T) > 2 gets the ``auto_grid_long_maturity``
+  warning and flag (Exercise-boundary and long-maturity diagnostics, below). Fixing the grid is
+  owner question §14 #18; pass explicit n_space / n_time (e.g. 1601 x 8000: 23.203030, -0.050%).
+- Exercise-boundary curve: single-option calls only; projection makes the boundary first order
+  in dt; node_spacing is the first-order local spacing S* dx of the log grid. Per time step the
+  capture compares only the in-the-money interior nodes from a 3-node window next to the
+  previous step's S* onward (two vector operations and an argmax; exact: it falls back to the
+  rest of the in-the-money range when the window holds no exercised node). Overhead (shared box,
+  S = K = 100 put, min over interleaved runs, review R3-F3; capture on vs off, and vs the Phase 4
+  engine): +15% to +19% on the automatic 401 x 200 grid, +14% to +17% at 801 x 2000, +10% to
+  +15% at 1601 x 8000 (the reviewer measured +37% there with the full in-the-money scan);
+  contract target <= 25%.
+
+Exercise-boundary [X] and long-maturity diagnostics (Phase 5 contract §7.4; decisions M8, M11)
+- American single-option calls (all six numeric inputs 0-d) record, on the base solve only (the
+  vega / rho re-solves never do; prices bit-identical), the same keys as ``dlab.models.binomial``:
+  ``diagnostics["exercise_boundary_curve"] = {"t", "tau", "S_star", "node_spacing"}`` over the
+  time slices i = 0 .. n_time-1 (t_i = i dt, tau_i = T - t_i: slice i is the solution at
+  remaining time tau_i, so i = 0 is tau = T) and ``diagnostics["boundary_at_valuation"]`` from
+  the earliest slice with a finite S* (FDM resolves tau = T: step 0, tau_gap 0). Exercised set of
+  a slice: interior nodes with intrinsic > 0 and intrinsic > continuation + 64 eps max(K, S_node),
+  the continuation being the slice BEFORE the American projection with the solver's constant
+  offset c_n removed; S* = max S (put) / min S (call) over it, NaN if empty; node_spacing =
+  S* dx. Inside the ME-26 gate (put r <= min(q, 0), call q <= min(r, 0)) nothing is scanned
+  (boundary_note "no early exercise (ME-26 gate)"); limits, NaN inputs and NaN grid prices give
+  None keys with a ``boundary_note``; American array calls get
+  ``diagnostics["exercise_boundary_note"] = "single-option calls only"``.
+- ``auto_grid_long_maturity`` (European and American, scalar and array): when n_space or n_time
+  was auto-sized and T > 10 or sigma sqrt(T) > 2, ``diagnostics["warnings"]`` gains an entry
+  starting "auto_grid_long_maturity" and ``diagnostics["auto_grid_long_maturity"] = True``. Domain
+  first measured on the unmodified solver (S = K = 100, sigma in {.1, .2, .3, .5, .8}, (r, q) in
+  {(5%, 0), (2%, 3%)}, European calls / puts vs the closed form and American puts vs the mean of
+  CRR-4000/4001): worst error 4.09e-4 S inside the domain (architect: 4.2e-4 S); outside it from
+  2.8e-4 S (T 12, sigma 10%) to 6.7e-2 S (sigma 80%, T 100), growing roughly linearly in T.
+  Re-measured over a wider carry set (review R3-F2; S = K = 100, T in {.25, 1, 2.5, 5, 6.25, 10},
+  sigma in {.1, .2, .3, .4, .5, .6, .632, .8} with sigma sqrt(T) <= 2, (r, q) in 13 pairs with
+  r in [-1%, 15%], q in [0, 10%]; 1222 European cells vs the closed form, 752 American puts and
+  calls vs the mean of CRR-2000/2001, worst cells re-checked at CRR-8000): the error inside the
+  domain grows with T and with the carry |r| T, |q| T: worst 5.0e-4 S European (r -1%, T 10),
+  5.8e-4 S at r = 0, q 3%, 7.2e-4 S at r 10% (American put, sigma 60%, T 10: 34.433715 vs
+  34.5058), 8.1e-4 S for the American call at r 5%, q 10%, 1.0e-3 S at r 15%; beyond the measured
+  carry it keeps growing (1.25e-3 S at r 25%, 1.4e-3 S at r 30%, T 10). The warning text quotes
+  ``_AUTO_INSIDE_WORST`` = 1.1e-3 S for r, q in [-1%, 15%]; inside the domain there is no warning,
+  so a run at higher rates is less accurate than that figure without being flagged (tightening the
+  domain, e.g. with a bound on |r| T, needs lead sign-off: contract §7.4).
+  Heterogeneous array calls (priced element by element, diagnostics merged per element): the flag
+  is True when any element was flagged and ``auto_grid_long_maturity_elements`` holds the
+  per-element mask (only when the elements differ); ``diagnostics["warnings"]`` keeps the merged
+  per-element lists, so the flagged elements' own lists carry the text (review R3-F8).
+  Explicit n_space and n_time never warn; the closed limits (no grid) never warn.
 """
 from __future__ import annotations
 
@@ -201,11 +258,18 @@ from .._util.arrays import all_scalar
 from .._util.validate import central_bump, check_right, check_style
 from ..core.result import PricingResult
 from .binomial import (
+    _GATE_NOTE,
     _GREEK_FIELDS,
+    _SCAN_WINDOW,
+    _TIE_MARGIN,
+    _boundary_keys,
+    _boundary_scope,
     _broadcast_price,
     _check_count,
     _degenerate,
     _fd1,
+    _no_boundary,
+    _no_early_exercise,
     _result,
     _spot_zero_limit,
     _validated_inputs,
@@ -228,6 +292,43 @@ _COURANT_MAX = 3.0        # drift Courant |nu| dt/dx above which near-forward st
 _OFFSET = 1e-100          # constant carried through the solve, x max(S, K) (no subnormals)
 _TIME_TOL = 1e-3          # theta != 1/2: time-error tolerance, relative to max(V, 1e-2 A)
 _TIME_SIZE = 0.5          # the automatic n_time targets _TIME_SIZE x _TIME_TOL
+# validated domain of the automatic grid (contract M11; ERRATA ME-02 Phase 5 clarification)
+_AUTO_T_MAX = 10.0        # T above which an auto-sized grid is flagged
+_AUTO_W_MAX = 2.0         # sigma sqrt(T) above which an auto-sized grid is flagged
+# measured worst |error| / S of the automatic grid INSIDE that domain, over r, q in [-1%, 15%]
+# (review R3-F2 re-measurement: 1.0e-3 S at r 15%, sigma 60%, T 10; it grows with T and the carry)
+_AUTO_INSIDE_WORST = 1.1e-3
+_LONG_MATURITY_KEY = "auto_grid_long_maturity"
+_NAN_GRID_NOTE = "no boundary (grid price NaN: see diagnostics['error'])"
+
+
+def _long_maturity_warning(T, w, auto_space, auto_time) -> str | None:
+    """Diagnostics-only warning when an auto-sized grid runs outside its validated domain
+    (T <= 10 and sigma sqrt(T) <= 2, both inclusive), else None. Never changes the grid."""
+    if not (auto_space or auto_time) or not (T > _AUTO_T_MAX or w > _AUTO_W_MAX):
+        return None
+    axes = " and ".join(a for a, f in (("n_space", auto_space), ("n_time", auto_time)) if f)
+    return (f"{_LONG_MATURITY_KEY}: the automatic grid is validated for T <= {_AUTO_T_MAX:g} and "
+            f"sigma sqrt(T) <= {_AUTO_W_MAX:g} (measured worst error {_AUTO_INSIDE_WORST:.1e} x S "
+            "inside for r, q in [-1%, 15%], growing with T and the carry; up to 6.7e-2 x S "
+            f"outside, C > S at T = 1000); here T = {T:.6g}, sigma sqrt(T) = {w:.4g} "
+            f"with {axes} auto-sized. Prices are unchanged and may be inaccurate: pass explicit "
+            "n_space/n_time (e.g. 1601 x 8000 gives the 100 y American put within 0.05%)")
+
+
+def _long_maturity_scope(diag: dict) -> None:
+    """Heterogeneous array calls price element by element and merge the per-element diagnostics
+    (``binomial._merge_diagnostics``: one value when all agree, else the per-element list). The
+    ``auto_grid_long_maturity`` flag is True whenever any element was flagged (contract M11:
+    scalar and array; review R3-F8): a mixed merged list collapses to True and the per-element
+    mask (list of bool, C order over the evaluated elements) is kept under
+    ``auto_grid_long_maturity_elements`` (absent when every evaluated element agrees: then the
+    merged value already is True). ``diagnostics["warnings"]`` keeps the merged per-element
+    structure (the flagged elements' own lists carry the text)."""
+    flags = diag.get(_LONG_MATURITY_KEY)
+    if diag.get("elementwise") and isinstance(flags, list):
+        diag[_LONG_MATURITY_KEY] = True
+        diag[_LONG_MATURITY_KEY + "_elements"] = [v is True for v in flags]
 
 
 def _is_limit(T, sigma) -> bool:
@@ -444,9 +545,17 @@ def _explicit_guard(T, sigma, r, q, half, n_time, n_space, leg="price"):
         )
 
 
-def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rannacher, half):
+def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rannacher, half,
+           boundary_out=None):
     """March the theta-scheme from tau = 0 to tau = T. Returns the final grid (n_space, m), the
     centre-node values at tau = T - 2dt, T - dt, T (as far as they exist) and dx.
+
+    ``boundary_out`` (internal, American single strike only; never a public argument): an array
+    of ``n_time`` NaNs; step m (the slice at remaining time (m + 1) dt, calendar index
+    i = n_time - 1 - m) records S*_i over the interior nodes from the continuation values BEFORE
+    the projection, offset removed (the rule of ``binomial._rollback``: intrinsic > 0 and
+    intrinsic > continuation + 64 eps max(K, S_node); put: the largest such S, call: the
+    smallest). The scan only reads the grid, so prices are bit-identical.
 
     Subnormal-free arithmetic (fix round E2): the grid carries U = V + c_n, c_n a constant
     vector, c_0 = 1e-100 max(S, K). A constant is an exact solution of the discrete scheme
@@ -503,6 +612,31 @@ def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rann
     V = np.asfortranarray(V)          # columns (strikes) contiguous for LAPACK, no copies
     buf = np.empty((n_int, V.shape[1]), order="F")   # right-hand side (overwritten by dgttrs)
     tmp = np.empty_like(buf)
+    scan = american and boundary_out is not None
+    if scan:
+        # the exercise rule of binomial._rollback, with fixed slices and buffers (the grid does not
+        # move): interior nodes only (the walls carry boundary data, not continuation values),
+        # in the money only (intrinsic > 0: S < K for a put, a prefix of the ascending grid, where
+        # max(K, S) = K; S > K for a call, a suffix, where max(K, S) = S). The grid always holds
+        # K at least 3 sigma sqrt(T) inside its walls (``_halfwidth``), so the exercised set is
+        # bracketed by out-of-the-money nodes on its continuation side (no censored reading, the
+        # lattice issue of review R3-F1). The margin is folded into the intrinsic once:
+        # intrinsic - 64 eps max(K, S) > continuation (the same inequality; review R3-F3).
+        K0 = float(K[0])
+        S_int = Sx[1:-1]
+        if right == "put":
+            ia, ib = 0, int(np.searchsorted(S_int, K0, side="left"))
+            marg = _TIE_MARGIN * K0
+        else:
+            ia, ib = int(np.searchsorted(S_int, K0, side="right")), S_int.size
+            marg = _TIE_MARGIN * S_int[ia:ib]
+        S_itm, n_itm = S_int[ia:ib], ib - ia
+        ex_m = payoff[1 + ia:1 + ib, 0] - marg     # intrinsic minus the tie margin
+        V_itm = V[1 + ia:1 + ib, 0]                # a view: V is updated in place every step
+        cbuf, hbuf = np.empty(n_itm), np.empty(n_itm, dtype=bool)
+        scan = n_itm > 0
+        put = right == "put"
+        kp = -1             # S* index (within the in-the-money slice) of the previous step, or -1
     for m in range(n_time):
         th = 1.0 if m < n_rann else theta_s
         off = off * (1.0 - (1.0 - th) * r * dt) / (1.0 + th * r * dt)
@@ -529,6 +663,44 @@ def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rann
         else:
             Vn = rhs
         V[0], V[1:-1], V[-1] = lo, Vn, hi
+        if scan:  # intrinsic - 64 eps max(K, S) > continuation - c_n, before the projection
+            # windowed (review R3-F3): put, from k_prev - 3 up to the in-the-money end, falling
+            # back to the nodes below only when that holds no exercised node (exact max); call,
+            # from the in-the-money start up to k_prev + 3, then the nodes above (exact min)
+            k = -1
+            if put:
+                ja = kp - _SCAN_WINDOW if kp > _SCAN_WINDOW else 0
+                cw, hw = cbuf[ja:], hbuf[ja:]
+                np.subtract(V_itm[ja:], off, out=cw)
+                np.greater(ex_m[ja:], cw, out=hw)
+                jj = n_itm - 1 - int(hw[::-1].argmax())
+                if hbuf[jj]:
+                    k = jj
+                elif ja:
+                    cw, hw = cbuf[:ja], hbuf[:ja]
+                    np.subtract(V_itm[:ja], off, out=cw)
+                    np.greater(ex_m[:ja], cw, out=hw)
+                    jj = ja - 1 - int(hw[::-1].argmax())
+                    if hbuf[jj]:
+                        k = jj
+            else:
+                jb = kp + _SCAN_WINDOW + 1 if 0 <= kp < n_itm - _SCAN_WINDOW - 1 else n_itm
+                cw, hw = cbuf[:jb], hbuf[:jb]
+                np.subtract(V_itm[:jb], off, out=cw)
+                np.greater(ex_m[:jb], cw, out=hw)
+                jj = int(hw.argmax())
+                if hbuf[jj]:
+                    k = jj
+                elif jb < n_itm:
+                    cw, hw = cbuf[jb:], hbuf[jb:]
+                    np.subtract(V_itm[jb:], off, out=cw)
+                    np.greater(ex_m[jb:], cw, out=hw)
+                    jj = jb + int(hw.argmax())
+                    if hbuf[jj]:
+                        k = jj
+            if k >= 0:    # put: largest exercised S; call: smallest
+                boundary_out[n_time - 1 - m] = S_itm[k]
+            kp = k
         if american:
             np.maximum(V, payoff + off, out=V)
         if m >= n_time - 3:
@@ -544,14 +716,22 @@ def _unshift(U, off):
 
 
 def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, rannacher, greeks,
-           half=None):
+           half=None, boundary=False):
     """Scalar market, 1-D vector of non-NaN strikes -> (price (m,), greeks dict | None, diag).
     ``half`` freezes the grid (used by the vega/rho re-solves, which also get the resolved
-    ``n_space``). ``n_space=None`` sizes the grid automatically (``_auto_n_space``)."""
+    ``n_space``). ``n_space=None`` sizes the grid automatically (``_auto_n_space``).
+    ``boundary`` (internal; ``price`` sets it for single-option American calls, the re-solves
+    never do): record the exercise-boundary diagnostics of the base solve (contract §7.4)."""
     diag = {"model": "finite_difference", "scheme": scheme, "n_space": n_space, "n_time": n_time}
+    boundary = boundary and american and K.size == 1
+    if boundary and _no_early_exercise(right, r, q):  # ME-26 gate first: no scan
+        _no_boundary(diag, _GATE_NOTE)
+        boundary = False
     if S == 0.0:
         px, g = _spot_zero_limit(K, T, r, q, right, american)
         diag["note"] = "S = 0 limit"
+        if boundary:
+            _no_boundary(diag, "no grid solve (S = 0 limit)")
         return px, (g if greeks else None), diag
     if _is_limit(T, sigma):
         px, g, note, dwarns = _degenerate(S, K, T, r, sigma, q, right, american, greeks)
@@ -561,6 +741,8 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
         diag["note"] = note
         if dwarns:
             diag["warnings"] = dwarns
+        if boundary:
+            _no_boundary(diag, "no grid solve (T = 0 / sigma -> 0 limit)")
         return px, g, diag
 
     if half is None:
@@ -604,6 +786,11 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
     courant = abs(nu) * dt / dx
     diag.update(domain_halfwidth=float(half), dx=float(dx), dt=dt, peclet=float(pe),
                 courant=float(courant))
+    # validated domain of the automatic grid (M11): diagnostics only, the grid is unchanged
+    lm_msg = _long_maturity_warning(T, w, auto, t_auto)
+    lm_warns = [lm_msg] if lm_msg else []
+    if lm_msg:
+        diag[_LONG_MATURITY_KEY] = True
     if scheme == "explicit":  # every leg that will be solved on this grid must be monotone
         legs = [("price", sigma, r)]
         if greeks:
@@ -622,6 +809,10 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
             + (f"; the automatic grid stops at {n_space} nodes (cap {_N_SPACE_MAX}, "
                f"n_space x strikes <= {_CELL_BUDGET:.0e})" if auto else "")
         )
+        if lm_warns:
+            diag["warnings"] = list(lm_warns)
+        if boundary:
+            _no_boundary(diag, _NAN_GRID_NOTE)
         nan = np.full(K.size, np.nan)
         return nan, ({f: nan.copy() for f in _GREEK_FIELDS} if greeks else None), diag
     if pe > 1.0:
@@ -637,10 +828,15 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
     bad, errors = _pre_gate(S, K, T, nu, w, half, dx, dt, n_space)
     if bad.all():
         diag["error"] = "; ".join(errors)
+        if lm_warns:
+            diag["warnings"] = list(lm_warns)
+        if boundary:
+            _no_boundary(diag, _NAN_GRID_NOTE)
         nan = np.full(K.size, np.nan)
         return nan, ({f: nan.copy() for f in _GREEK_FIELDS} if greeks else None), diag
+    s_star = np.full(n_time, np.nan) if boundary else None
     V, centre, dx = _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s,
-                           rannacher, half)
+                           rannacher, half, boundary_out=s_star)
     i0 = n_space // 2
     px = V[i0].copy()
     if pe > 1.0:
@@ -651,6 +847,11 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
     if bad.any():
         px[bad] = np.nan
         diag["error"] = "; ".join(errors)
+    if boundary:
+        if np.isnan(px[0]):
+            _no_boundary(diag, _NAN_GRID_NOTE)
+        else:  # slice i = remaining time T - i dt; node spacing S* dx (first order)
+            _boundary_keys(diag, S, T, np.arange(n_time) * dt, s_star, s_star * diag["dx"])
     warns: list = []
     res_msg = _resolution_warning(S, K, T, nu, w, half, dx, bad, auto, capped)
     if res_msg:
@@ -662,6 +863,7 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
         t_msg = _time_warning(t_coef, t_tol, n_time, bad, scheme, t_auto, t_capped)
         if t_msg:
             warns.append(t_msg)
+    warns.extend(lm_warns)
     if warns:
         diag["warnings"] = warns
     if not greeks:
@@ -842,9 +1044,12 @@ def price(
     ``diagnostics["error"]``; an under-resolved grid (space, drift Courant, or the implicit /
     explicit time error, naming the n_space / n_time needed) is reported in
     ``diagnostics["warnings"]``;
-    the explicit scheme raises unless every weight is >= 0. ``measure = "Q"``,
-    ``model_id = "finite_difference:<scheme>"``. See the module docstring for equations,
-    stability conditions and limitations.
+    the explicit scheme raises unless every weight is >= 0. An auto-sized grid outside its
+    validated domain (T > 10 or sigma sqrt(T) > 2) adds the ``auto_grid_long_maturity`` warning
+    and flag (prices unchanged). American single-option calls add the exercise-boundary keys
+    ``exercise_boundary_curve`` / ``boundary_at_valuation`` (array calls:
+    ``exercise_boundary_note``). ``measure = "Q"``, ``model_id = "finite_difference:<scheme>"``.
+    See the module docstring for equations, stability conditions, diagnostics and limitations.
     """
     check_right(right)
     check_style(style)
@@ -863,10 +1068,13 @@ def price(
     scalar = all_scalar(S, K, T, r, sigma, q)
     S, K, T, r, sigma, q = _validated_inputs(S, K, T, r, sigma, q)
     american = style == "american"
+    record = american and scalar  # exercise-boundary diagnostics: single-option calls only (M8)
 
     def chain(s, k, t, rr, sg, qq):
         return _chain(s, k, t, rr, sg, qq, right, american, n_space, n_time, scheme, rannacher,
-                      greeks)
+                      greeks, boundary=record)
 
     px, gk, diag = _broadcast_price(chain, S, K, T, r, sigma, q, greeks)
+    _long_maturity_scope(diag)
+    _boundary_scope(diag, american, scalar)
     return _result(px, gk, diag, scalar, f"finite_difference:{scheme}")

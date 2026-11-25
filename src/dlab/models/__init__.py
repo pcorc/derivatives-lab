@@ -7,8 +7,11 @@ from . import (
     merton,
     monte_carlo,
 )
+# Phase 5 (contract §11, gate G10): appended after the Phase 1-4 engines, never reordered.
+from . import paths, perpetuals, barriers, exercise  # noqa: E402,I001
 
 __all__ = [
     "black_scholes", "binomial", "monte_carlo", "finite_difference",
     "approximations", "merton", "heston",
+    "paths", "perpetuals", "barriers", "exercise",
 ]

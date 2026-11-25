@@ -284,7 +284,7 @@ def _forward_side(flat, S, K, T, r, q):
     if np.any(pos):
         Sp, Kp = np.where(pos, S, 1.0), np.where(pos, K, 1.0)
         Tp = np.where(pos, T, 0.0)
-        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore", under="ignore"):
             ratio = Sp / Kp
             near = (ratio >= 0.5) & (ratio <= 2.0)
             L = np.where(near, np.log1p((Sp - Kp) / Kp), _log_ratio(Sp, Kp))

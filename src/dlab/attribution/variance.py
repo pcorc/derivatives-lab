@@ -30,8 +30,8 @@ Equations (N signed units; b = r − q; raw Greeks at t0 per unit of underlying;
     Ledger (paths S_{p,i} at times t_0 … t_n, Δt_i = t_{i+1} − t_i; Δ_i, Γ_I = BS delta / gamma at
     (S_i, T − t_i, σ_I); c = cost_rate):
         cash_0 = −N V_0 + N Δ_0 S_0 − c |N| |Δ_0| S_0
-        for i = 0 … n−1:  cash ← cash e^{rΔt_i} − N Δ_i S_i (e^{qΔt_i} − 1)      (dividends owed on the
-                          short hedge, left point)
+        for i = 0 … n−1:  cash ← cash e^{rΔt_i} − N Δ_i S_{i+1} (e^{qΔt_i} − 1)  (dividends owed on the
+                          short hedge, paid in kind over the step and bought back at S_{i+1})
                           if i + 1 < n: cash ← cash + N (Δ_{i+1} − Δ_i) S_{i+1} − c |N| |Δ_{i+1} − Δ_i| S_{i+1}
         PnL = N V_T − N Δ_{n−1} S_n + cash_n − c |N| |Δ_{n−1}| S_n,
         V_0 = BS at τ_0 = T − t_0 (the premium paid at the first path time), V_T = payoff when T
@@ -45,6 +45,13 @@ Equations (N signed units; b = r − q; raw Greeks at t0 per unit of underlying;
         Only the remaining lives τ_i = T − t_i and the step lengths enter, so the ledger does not
         depend on the clock origin: paths.times may start anywhere (e.g. a hedge started mid-path,
         GBMPaths(p.times[k:], p.paths[:, k:], ...)), with T on the same clock.
+        Dividend credit: the short Δ_i shares pay the yield in kind (they grow to Δ_i e^{qΔt_i}
+        shares) and the extra shares are bought back at S_{i+1} when the hedge is rebalanced, so
+        the ledger is exactly self-financing and point-in-time: with σ_real = σ_I, μ = r − q and no
+        costs, E^Q[PnL] = 0 at every Δt, for any r and q (Phase 5 contract C7). Until Phase 5 the
+        credit used the step-start price S_i (left point); its Q expectation differs from the
+        continuous-yield credit S_i(e^{rΔt} − e^{(r−q)Δt}) by S_i(e^{qΔt} − 1)(e^{(r−q)Δt} − 1),
+        an O(Δt) mean P&L whenever q ≠ 0 and r ≠ q (Phase 5 review R2-VS-01).
 
 Units
     Currency (N applied) for every P&L, carry, accumulator and difference (future value at t_n for
@@ -76,7 +83,10 @@ Limitations
       discretization bias, allowed for by an explicit floor in the tests.
     * The ledger hedges at a constant implied vol σ_I with constant r and q, rebalances at every path
       time, charges proportional costs only (no fixed or spread-dependent costs) and books dividends on
-      the short hedge at the left point of each step. European exercise only.
+      the short hedge in kind, bought back at the end of each step. European exercise only.
+    * ``gamma_theta``'s one-period ``hedged_pnl`` (GV.C07) keeps its left-point dividend term
+      N Δ0 S0 (e^{qΔt} − 1); it differs from the ledger's one-step credit by N Δ0 ΔS (e^{qΔt} − 1),
+      a third-order term under diffusive scaling.
 """
 from __future__ import annotations
 
@@ -313,7 +323,9 @@ def hedged_pnl_ledger(paths: Any, *, K: float, T: float, r: float, q: float, sig
     for i in range(n):
         dti = times[i + 1] - times[i]
         s_i, s_n = S[:, i], S[:, i + 1]
-        cash = cash * math.exp(r * dti) - N * d_i * s_i * math.expm1(q * dti)
+        # dividends owed on the short hedge, paid in kind and bought back at the step-end price:
+        # exactly self-financing, so E^Q[P&L] = 0 at mu = r - q for any q (Phase 5 review R2-VS-01)
+        cash = cash * math.exp(r * dti) - N * d_i * s_n * math.expm1(q * dti)
         ret = (s_n - s_i) / s_i
         growth = math.exp(r * (t_end - times[i + 1]))
         acc = acc + growth * (0.5 * N * g_i * s_i * s_i * (ret * ret - sig * sig * dti))

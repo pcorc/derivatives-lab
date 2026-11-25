@@ -9,6 +9,9 @@ the BS-* entries in `specs/ERRATA.md` and by `docs/conventions.md`.
 - *Before:* v0.1 at commit `4414b2d`.
 
 **Companion audit:** `docs/audits/dlab_v0.1_audit.md` (library-wide defects).
+**Phase 5 update (2026-11-24, v0.6.0, branch `spec-integration/phase-5`).** The four Phase 5 rows of §6 (corporate
+liabilities, warrants, Figure 1, the hedging illustration and discrete-hedge study) are now met; §6 gives the test
+evidence and the TRACEABILITY rows. Sections 1–5 are the Phase 1 audit and were not re-run.
 
 ## Summary
 
@@ -40,7 +43,8 @@ the BS-* entries in `specs/ERRATA.md` and by `docs/conventions.md`.
   T = 0, S = K.
 - **Not in Phase 1 scope:**
   - Phase 3: exposure translation.
-  - Phase 5: the corporate-liabilities module, warrants, Figure 1 and the hedging illustration.
+  - Phase 5: the corporate-liabilities module, warrants, Figure 1 and the hedging illustration (met in Phase 5,
+    2026-11-24; see §6).
   - Phase 2: the result-level measure label, the b-fixed ρ, and the §9 invariants that this audit only verified
     numerically.
 
@@ -155,14 +159,18 @@ Test ids are relative to `src/dlab/tests/`. `[*]` means every parametrization.
 
 ## 6. Not in Phase 1 scope → plan phase
 
-| Spec content | Spec § | Plan phase | Errata to apply |
-|---|---|---|---|
-| Corporate liabilities: equity as a call, risky debt, default discount (= BS put on assets), credit spread, coupon-bond refusal | v1 §3.5, §6.2, §9.5; v2 §3.7, §6.3 | **P5** (`structural/`) | BS-06, BS-12, BS-15 |
-| Warrant dilution: paper case and general λ = n/(n+m) fixed point | v1 §3.5, §6.3; v2 §3.8, §6.4 | **P5** | BS-01, BS-02, BS-13, BS-18, BS-22 |
-| Exposure translation: Δ-notional, Ω, β_opt = Ω·β_u, dollar gamma, aggregation | v1 §3.6, §6.4; v2 §3.6, §5.2 | **P3** (`exposure.translate`, `exposure.aggregation`) | BS-08 (dollar-gamma default n·M·½Γ(0.01S)²), BS-17 |
-| Parity residual as a mark-quality diagnostic (European only) | v1 §3.6; v2 §6.2 | **P3** (`exposure.quality`) | — |
-| Figure 1 replication | v1 §4.1; v2 §4.1 | **P5** | BS-20 |
-| Hedging illustration and discrete-hedging simulation | v1 §4.2; v2 §4.2, §6.5 | **P5** | BS-07, BS-16 |
-| Higher-order Greeks, `vega_kind`, measure label, b-fixed ρ | v2 §3.5; v1 §1.2 | **P2** (`greeks.bsm`, `core.result`) | MS-15 |
-| Regression tests for the invariants this audit only verified numerically (R5, R16–R19, R25) | v1 §9.1–9.2; v2 §9.2 | **P2** (`greeks.bsm` identity / PDE / golden-value suite) | BS-05, BS-09, BS-11, BS-21 |
-| Day count ACT/365F helpers | v1 §7; v2 §7 | **P2** (`core.daycount`) | — |
+The Status column was added at the Phase 5 close-out (2026-11-24). The Phase 5 rows give the evidence (test node ids
+under `src/dlab/tests/`, figures under `docs/figures/bs1973/`) and their `docs/TRACEABILITY.md` rows; the Phase 2 and
+Phase 3 rows were not re-audited here.
+
+| Spec content | Spec § | Plan phase | Errata to apply | Status (Phase 5 close-out) |
+|---|---|---|---|---|
+| Corporate liabilities: equity as a call, risky debt, default discount (= BS put on assets), credit spread, coupon-bond refusal | v1 §3.5, §6.2, §9.5; v2 §3.7, §6.3 | **P5** (`structural/`) | BS-06, BS-12, BS-15, BS-19, BS-25 | **Met** (TR-P5-27): `dlab.structural.structural_value` — E = BS_call(V, F), discount = BS_put(V, F) computed directly, D = F e^{−rT}N(d2) + V·N(−d1), E + D = V, log1p credit spread. Evidence: `structural/test_structural_value.py::test_golden_base_case_catalog_bs_c10`, `structural/test_structural_value.py::test_value_identities_on_a_small_grid`, `structural/test_structural_numerics.py::test_bs25_grid_has_no_negative_discount_debt_or_spread`, `structural/test_structural_limits.py::test_bs06_insolvent_discount_tends_to_the_shortfall_not_zero`, `structural/test_structural_statics.py::test_debt_per_unit_face_strictly_decreasing_where_debt_is_risky`, `structural/test_structural_statics.py::test_higher_asset_volatility_moves_value_to_stockholders`, `structural/test_coupon_refusal.py::test_any_coupon_specification_is_refused`. Deferred: a payout yield on firm assets, so the paper's "larger dividends favour stockholders" static is not implemented (TR-P5-52) |
+| Warrant dilution: paper case and general λ = n/(n+m) fixed point | v1 §3.5, §6.3; v2 §3.8, §6.4 | **P5** | BS-01, BS-02, BS-13, BS-18, BS-22 | **Met** (TR-P5-28): `dlab.structural.warrant_price` (general dilution), `warrant_price_doubling` and `warrant_price_from_equity` (paper case). Evidence: `structural/test_warrants.py::test_bs01_doubling_case_and_the_equity_route`, `structural/test_warrants.py::test_bs13_general_rule_m_over_n_3`, `structural/test_warrants.py::test_non_increasing_in_dilution_bs18`, `structural/test_warrants.py::test_small_dilution_first_order_expansion_bs22`, `structural/test_warrants.py::test_zero_dilution_is_black_scholes_exactly`, `structural/test_warrant_battery.py::test_stress_grid_against_the_oracle_brent`, `structural/test_warrant_conditioning.py::test_large_dilution_is_accurate_or_refused`. Deferred: warrant Greeks |
+| Exposure translation: Δ-notional, Ω, β_opt = Ω·β_u, dollar gamma, aggregation | v1 §3.6, §6.4; v2 §3.6, §5.2 | **P3** (`exposure.translate`, `exposure.aggregation`) | BS-08 (dollar-gamma default n·M·½Γ(0.01S)²), BS-17 | P3 (see `docs/TRACEABILITY.md`) |
+| Parity residual as a mark-quality diagnostic (European only) | v1 §3.6; v2 §6.2 | **P3** (`exposure.quality`) | — | P3 (see `docs/TRACEABILITY.md`) |
+| Figure 1 replication | v1 §4.1; v2 §4.1 | **P5** | BS-11, BS-20, BS-21 | **Met** (TR-P5-29): `dlab.viz.bs1973.bs73_figure1_data` and `plot_bs73_figure1` at chosen parameters (r 5%, σ 30%, T 1.5 / 0.75 / 0.25, K 20; the paper states none, footnote 4); line B drawn as printed (S − K)+, the tighter bound (S − K e^{−rT})+ dashed. Evidence: `viz/test_bs1973_plot_data.py::test_figure1_values_match_the_appendix_a_goldens`, `viz/test_bs1973_plot_data.py::test_figure1_tighter_offsets_and_bounds_match_the_oracle`, `viz/test_bs1973_plot_data.py::test_figure1_shape_statements_on_the_dense_grid`, `viz/test_bs1973_figures.py::test_figure1_draws_curves_bounds_and_tighter_bounds`, `viz/test_bs1973_notebook.py::test_figure1_values_equal_the_goldens`. Output: `docs/figures/bs1973/bs73_f1_option_value.png` |
+| Hedging illustration and discrete-hedging simulation | v1 §4.2; v2 §4.2, §6.5 | **P5** | BS-07, BS-16, BS-24 | **Met** (TR-P5-13, TR-P5-29): the illustration at σ = 0.6894665655 (Δ = ½ at S = 15, K = 20, r 5%, T 1; the paper's $5 / $4.25 are not targets, BS-24) and the discrete-hedge study `dlab.varswaps.hedge_error_study` (short-option hedger, P&L future value at T). Evidence: `viz/test_bs1973_plot_data.py::test_illustration_chosen_parameters_match_the_goldens`, `viz/test_bs1973_plot_data.py::test_illustration_asymmetry_is_third_order`, `varswaps/test_hedge_error_study.py::test_bs73_hedge_error_slope_is_one_half`, `varswaps/test_hedge_error_study.py::test_bs73_mean_and_sd_vanish_with_rebalancing`, `varswaps/test_hedge_error_study.py::test_q_mean_pnl_is_zero_at_mu_equal_r`, `varswaps/test_hedge_error_study.py::test_q_mean_pnl_is_zero_when_q_is_nonzero`, `viz/test_bs1973_plot_data.py::test_convergence_slope_is_one_half`. Outputs: `docs/figures/bs1973/bs73_hedging_illustration.txt`, `docs/figures/bs1973/bs73_hedging_convergence.png` |
+| Higher-order Greeks, `vega_kind`, measure label, b-fixed ρ | v2 §3.5; v1 §1.2 | **P2** (`greeks.bsm`, `core.result`) | MS-15 | P2 (see `docs/TRACEABILITY.md`) |
+| Regression tests for the invariants this audit only verified numerically (R5, R16–R19, R25) | v1 §9.1–9.2; v2 §9.2 | **P2** (`greeks.bsm` identity / PDE / golden-value suite) | BS-05, BS-09, BS-11, BS-21 | P2 (see `docs/TRACEABILITY.md`) |
+| Day count ACT/365F helpers | v1 §7; v2 §7 | **P2** (`core.daycount`) | — | P2 (see `docs/TRACEABILITY.md`) |

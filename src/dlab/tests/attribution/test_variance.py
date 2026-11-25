@@ -179,7 +179,8 @@ def test_gamma_theta_input_policy():
 # hedged_pnl_ledger vs an independent loop (oracle Greeks)
 # --------------------------------------------------------------------------------------------- #
 def reference_ledger(S, times, K, T, r, q, sig, right, N, c):
-    """Contract §8 ledger and accumulator, written as a plain per-path loop on oracle Greeks."""
+    """Contract §8 ledger and accumulator, written as a plain per-path loop on oracle Greeks (with the
+    Phase 5 step-end dividend credit, review R2-VS-01)."""
     P, n1 = S.shape
     n = n1 - 1
     T_end = times[-1]
@@ -194,7 +195,9 @@ def reference_ledger(S, times, K, T, r, q, sig, right, N, c):
         a = 0.0
         for i in range(n):
             dti = times[i + 1] - times[i]
-            cash = cash * math.exp(r * dti) - N * D[i] * s[i] * (math.exp(q * dti) - 1.0)
+            # dividend owed on the short hedge, paid in kind and bought back at s[i + 1]
+            # (Phase 5 review R2-VS-01; previously the step-start s[i])
+            cash = cash * math.exp(r * dti) - N * D[i] * s[i + 1] * (math.exp(q * dti) - 1.0)
             if i + 1 < n:
                 cash += N * (D[i + 1] - D[i]) * s[i + 1] - c * abs(N) * abs(D[i + 1] - D[i]) * s[i + 1]
             a += (math.exp(r * (T_end - times[i + 1])) * 0.5 * N * G[i] * s[i] ** 2
@@ -243,11 +246,13 @@ def test_ledger_pv_discount():
 def increment_ledger(S, times, K, T, r, q, sig, right, N, c):
     """Independent derivation (not the contract recurrence): the self-financed portfolio
     Π = N V − N D S + cash starts at Π_0 = 0 and, over step i, grows at r plus the increment
-        N [V_{i+1} − V_i e^{rΔt} − D_i (S_{i+1} − S_i e^{rΔt}) − D_i S_i (e^{qΔt} − 1)],
-    with V_i, D_i the oracle BS value / delta at (S_i, τ_i = T − t_i). Every increment is carried to
-    t_n at r. Costs c|N||trade|·S are charged at t_0 (|D_0|), at t_i for 1 ≤ i ≤ n − 1 (|D_i − D_{i−1}|)
-    and at the unwind t_n (|D_{n−1}|), each carried to t_n. V_n is the payoff when τ_n = 0, else BS.
-    Only remaining lives τ_i = T − t_i and step lengths enter: the clock origin cannot matter."""
+        N [V_{i+1} − V_i e^{rΔt} − D_i (S_{i+1} − S_i e^{rΔt}) − D_i S_{i+1} (e^{qΔt} − 1)],
+    with V_i, D_i the oracle BS value / delta at (S_i, τ_i = T − t_i) (the dividend owed on the
+    short hedge is paid in kind and bought back at S_{i+1}: Phase 5 review R2-VS-01). Every
+    increment is carried to t_n at r. Costs c|N||trade|·S are charged at t_0 (|D_0|), at t_i for
+    1 ≤ i ≤ n − 1 (|D_i − D_{i−1}|) and at the unwind t_n (|D_{n−1}|), each carried to t_n. V_n is
+    the payoff when τ_n = 0, else BS. Only remaining lives τ_i = T − t_i and step lengths enter: the
+    clock origin cannot matter."""
     n = S.shape[1] - 1
     tau = T - times
     tn = times[-1]
@@ -265,7 +270,7 @@ def increment_ledger(S, times, K, T, r, q, sig, right, N, c):
         dti = times[i + 1] - times[i]
         g = math.exp(r * dti)
         inc = N * (V_[:, i + 1] - V_[:, i] * g - D_[:, i] * (S[:, i + 1] - S[:, i] * g)
-                   - D_[:, i] * S[:, i] * math.expm1(q * dti))
+                   - D_[:, i] * S[:, i + 1] * math.expm1(q * dti))
         total += math.exp(r * (tn - times[i + 1])) * inc
     trades = [np.abs(D_[:, 0])] + [np.abs(D_[:, i] - D_[:, i - 1]) for i in range(1, n)] + [np.abs(D_[:, n - 1])]
     for j, size in enumerate(trades):

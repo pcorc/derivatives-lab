@@ -1,0 +1,22 @@
+BS-73 hedging illustration (chosen parameters; ERRATA BS-24: the paper's dollar figures are not targets; measure Q)
+S 15, K 20, r 0.05, T 1 y, q 0; σ 0.6894665655 (Δ = ½, d1 = 0); C 2.833937096; Γ 0.03857496992
+position: long 1 share, short 2 calls; equity S − 2C = 9.332125808
+
+Instantaneous moves (no time passes): P&L = dS − h[C(S + dS) − C(S)], gamma term −(h/2)Γ dS², remainder = P&L − gamma term
+  move   P&L             gamma term      remainder
+  dS +5  -0.8592469143   -0.9643742481   +0.1051273338
+  dS -5  -1.065181743    -0.9643742481   -0.1008074945
+  dS +1  -0.03771745502  -0.03857496992  +0.0008575148994
+  dS -1  -0.03942936905  -0.03857496992  -0.00085439913
+
+Asymmetry (third order, ERRATA BS-16): |P&L(+m) − P&L(−m)| / |P&L(+m) + P&L(−m)|
+  magnitude  P&L up          P&L down        asymmetry
+  |dS| 5     -0.8592469143   -1.065181743    0.1070108926
+  |dS| 1     -0.03771745502  -0.03942936905  0.02219033706
+
+One-sd moves dS = ±σS√dt over dt, revalued at T − dt, equity financed at r (the hedge becomes riskless as dt → 0)
+  interval   1-sd move     P&L up            P&L down          mean              |mean|/max|leg|
+  dt 1/12    2.985477804   +0.1013949019     -0.1158201167     -0.007212607399   0.06227421973
+  dt 1/52    1.434177147   +0.01140274058    -0.01217008904    -0.0003836742314  0.03152600035
+  dt 1/252   0.6514846677  +0.00108285381    -0.001115497656   -1.632192306e-05  0.01463196536
+  dt 1/2520  0.2060175411  +3.455421937e-05  -3.488057739e-05  -1.63179011e-07   0.004678219892

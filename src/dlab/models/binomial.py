@@ -70,10 +70,54 @@ entry (greeks=True) where it is a Dirac mass:
   ``_zero_vol_american`` and Limitations.
 The lattice itself (T > 0, sigma > 0) never produces a Dirac cell.
 
+Exercise-boundary diagnostics [X] (Phase 5, decision M8; Merton 1973 Eqs. 44a/44b/45): an American
+run whose six numeric inputs are all 0-d (a single-option call) adds, from the base solve only
+(Greek bump legs never record; the price arithmetic is unchanged, bit for bit):
+- ``diagnostics["exercise_boundary_curve"] = {"t", "tau", "S_star", "node_spacing"}``, read-only
+  arrays over the steps i = 0 .. n-1 (t_i = i dt, tau_i = T - t_i; n = steps, or the odd
+  ``steps_effective`` of LR). Exercised set at step i: E_i = {nodes with intrinsic > 0 and
+  intrinsic > continuation + 64 eps max(K, S_node)} (a tie between continuation and intrinsic is
+  indifference, not exercise); S*_i = max S over E_i for a put, min S for a call, NaN when E_i is
+  empty. node_spacing_i = S*_i ln(u/d) (= 2 S*_i sigma sqrt(dt) for CRR).
+- Censored steps (review R3-F1): S*_i is recorded only when E_i is bracketed within the step, i.e.
+  the step's top node (put) / bottom node (call) is NOT exercised. A step whose top (put) / bottom
+  (call) node is exercised lies wholly inside the exercise region: its extreme node only bounds
+  S* (from below for a put, from above for a call), so S*_i is NaN there too. This happens when
+  the spot is already inside the exercise region (put S < S*, call S > S*): step 0 is the spot
+  itself, exercised, and so are the first steps (26 of them for the put at S = 50, K 100, r 5%,
+  sigma 30%, T 1 on 501 steps, whose raw top-node readings 50 u^i used to be reported as the
+  boundary, 50.0 at step 0 with distance 0). ``diagnostics["boundary_note"]`` then starts with
+  "spot inside the exercise region" and counts the censored steps.
+- ``diagnostics["boundary_at_valuation"] = {"S_star", "tau", "distance" = ln(S/S*), "step",
+  "tau_gap" = T - tau}`` from the EARLIEST step with a finite S* (the nearest resolvable step), or
+  None with ``diagnostics["boundary_note"]`` ("no exercise region", or the censoring note when no
+  step brackets the boundary). A tree has one node at step 0, so S*(tau = T) cannot be read from
+  it: the earliest finite step is where the tree's bottom (put) / top (call) node first crosses
+  the boundary, e.g. step 87, tau 0.9826, S* 69.13495 at steps 5000 for the S = K = 100, r 5%,
+  sigma 30%, T 1 put (about step 57, tau 0.89 at the default 501 for S = 150), or, with the spot
+  inside the region, where the top (put) / bottom (call) node first leaves it (step 26, tau
+  0.948, S* 68.97, distance -0.32 for the S = 50 put above; Kim's integral equation gives 69.51
+  at that tau). ``distance`` therefore refers to ``tau``, not to T, and ``tau_gap`` says by how
+  much.
+- Gate first: inside the ME-26 no-early-exercise gate (put r <= min(q, 0), call q <= min(r, 0);
+  ``approximations._call_gate``, put by symmetry) nothing is scanned: curve and
+  boundary_at_valuation None, boundary_note "no early exercise (ME-26 gate)". (At r = 0 a raw
+  ">=" scan marks 360 / 1695 / 4513 of 501 / 2000 / 5000 CRR steps "exercised" by ties and
+  rounding; the 64 eps margin alone marks none.) S = 0, T = 0, sigma = 0 limits and NaN inputs:
+  no lattice, curve None, boundary_note "no lattice solve (...)" / "no boundary (NaN input)".
+- Lattice parity: even and odd steps sit on interleaved node sets, so the raw S*_i is not
+  monotone in tau on adjacent steps; it is monotone within each step parity (measured: 0
+  reversals per parity, 2413 adjacent reversals of 4912 at n 5000). The curve is reported raw.
+- Array calls (any input ndim >= 1) omit both keys and set
+  ``diagnostics["exercise_boundary_note"] = "single-option calls only"``. European runs carry no
+  boundary key. The BAW / BjS scalar key ``exercise_boundary`` is not used here.
+
 Sources: Cox, Ross & Rubinstein (1979); Leisen & Reimer (1996); SPEC_DERIVATIVES_LAB §3.2;
 specs/COMPONENT_CATALOG MS.C06, MS.C07; IMPLEMENTATION_PLAN §1.2 (array inputs, steps < 3,
 clipped bumps divided by 2h), §4 Phase 2 (R1, R2, D-inf, D-measure; Phase 2 interface contract
-§0, §1, §9); ERRATA MS-23, MS-27 (theta step h_T <= 0.01 T).
+§0, §1, §9); ERRATA MS-23, MS-27 (theta step h_T <= 0.01 T). Boundary diagnostics: Phase 5
+interface contract §7.4 (decision M8), SPEC_MERTON_1973 §3.6 (Eqs. 44a/44b/45), §4 Fig. 3;
+catalog ME.C11; ERRATA ME-26 (gate), ME-02 (long-maturity CRR).
 
 Limitations:
 - CRR converges at O(1/n) with an odd/even and strike-position oscillation; re-tree vega
@@ -101,8 +145,20 @@ Limitations:
   NaN.
 - S = 0 American put with r <= 0 is priced as the European limit (holding is never worse when
   q >= 0).
-- Private helpers here (limits, broadcasting, result labels, input validation, bump fallback)
-  are also imported by ``dlab.models.finite_difference``.
+- Private helpers here (limits, broadcasting, result labels, input validation, bump fallback,
+  exercise-boundary keys) are also imported by ``dlab.models.finite_difference``.
+- Exercise-boundary curve: single-option calls only (an array call has one tree per strike or
+  element, and a per-element curve list would not merge); S*(tau = T) is not resolvable on a
+  tree (``tau_gap`` > 0); the raw curve oscillates between step parities; with the spot deep
+  inside the exercise region a coarse tree may bracket the boundary at no step (curve all NaN,
+  boundary_at_valuation None, censoring note). The capture compares, once per step of the base
+  American rollback, only the in-the-money nodes from a 3-node window next to the previous
+  step's S* onward (exact: it falls back to the rest of the range when the window holds no
+  exercised node); no new engine keyword (an internal argument of ``_rollback`` / ``_chain``).
+  Overhead (shared box, S = K = 100 put, min over interleaved runs, review R3-F3; capture on vs
+  off, and vs the Phase 4 engine): +20% to +24% at 501 steps (CRR and LR), +10% to +14% at 2000,
+  +2% to +7% at 5000; contract target <= 25% (at 501 steps the cost is per-step call overhead,
+  about 4 microseconds, not the vector length).
 """
 from __future__ import annotations
 
@@ -114,6 +170,7 @@ import numpy as np
 from .._util.arrays import all_scalar, as_float_array, finalize
 from .._util.validate import central_bump, check_lognormal_inputs, check_right, check_style
 from ..core.result import GreekVector, PricingResult
+from .approximations import _call_gate
 
 _TINY = 1e-12
 _TIE_REL = 8.0 * float(np.finfo(float).eps)  # relative tie tolerance between exercise dates
@@ -121,6 +178,13 @@ _KINK_SLOPE = 1e-12  # delta jump below which a sigma = 0 tie is not reported as
 _PHI0 = 1.0 / math.sqrt(2.0 * math.pi)   # standard normal density at 0
 _METHODS = ("crr", "lr")
 _GREEK_FIELDS = ("delta", "gamma", "vega", "theta", "rho")
+# exercise-boundary diagnostics (Phase 5 contract §7.4, decision M8)
+_TIE_MARGIN = 64.0 * float(np.finfo(float).eps)  # exercised iff intrinsic > cont + this max(K, S)
+_GATE_NOTE = "no early exercise (ME-26 gate)"
+_NO_REGION_NOTE = "no exercise region"
+_ARRAY_NOTE = "single-option calls only"
+_INSIDE_NOTE = "spot inside the exercise region"
+_SCAN_WINDOW = 3   # nodes kept below (put) / above (call) the previous step's S* before the scan
 
 
 # ---------------------------------------------------------------------------
@@ -427,6 +491,71 @@ def _validated_inputs(S, K, T, r, sigma, q):
 
 
 # ---------------------------------------------------------------------------
+# exercise-boundary diagnostics (also used by dlab.models.finite_difference; contract §7.4, M8)
+# ---------------------------------------------------------------------------
+
+
+def _no_early_exercise(right: str, r: float, q: float) -> bool:
+    """ME-26 flat gate: the American price equals the European one exactly (call q <= min(r, 0),
+    put r <= min(q, 0)). One source of truth: ``approximations._call_gate`` (put by symmetry)."""
+    return _call_gate(r, q) if right == "call" else _call_gate(q, r)
+
+
+def _boundary_keys(diag: dict, S: float, T: float, t: np.ndarray, s_star: np.ndarray,
+                   spacing: np.ndarray, censored: np.ndarray | None = None) -> None:
+    """Attach ``exercise_boundary_curve`` (read-only arrays over steps 0 .. n-1) and
+    ``boundary_at_valuation`` (the earliest step with a finite S*: the nearest resolvable step),
+    or ``boundary_at_valuation = None`` with a note. ``censored`` (lattice engines): steps whose
+    every node is exercised (S* NaN there); when any exists, ``boundary_note`` says so and, if
+    step 0 (the spot) is one of them, that the spot is inside the exercise region."""
+    tau = T - t
+    curve = {"t": t, "tau": tau, "S_star": s_star, "node_spacing": spacing}
+    for a in curve.values():
+        a.setflags(write=False)
+    diag["exercise_boundary_curve"] = curve
+    fin = np.flatnonzero(np.isfinite(s_star))
+    n_cens = 0 if censored is None else int(np.count_nonzero(censored))
+    if n_cens:
+        last = int(np.flatnonzero(censored)[-1])
+        head = (f"{_INSIDE_NOTE}: the step-0 node (the spot) is exercised, so the price is the "
+                "intrinsic value; " if censored[0] else "")
+        diag["boundary_note"] = (
+            f"{head}{n_cens} step(s) (the last at step {last}) have every node exercised: their "
+            "extreme node only bounds S* (from below for a put, from above for a call), so S* is "
+            "NaN there and boundary_at_valuation is the earliest step whose exercised set is "
+            "bracketed within the step"
+            + ("" if fin.size else "; no step brackets the boundary (more steps resolve it)"))
+    if fin.size == 0:
+        diag["boundary_at_valuation"] = None
+        if not n_cens:
+            diag["boundary_note"] = _NO_REGION_NOTE
+        return
+    i = int(fin[0])
+    s_i = float(s_star[i])
+    diag["boundary_at_valuation"] = {"S_star": s_i, "tau": float(tau[i]),
+                                     "distance": math.log(S / s_i), "step": i,
+                                     "tau_gap": float(t[i])}
+
+
+def _no_boundary(diag: dict, note: str) -> None:
+    """No curve for this single-option American call (gate, closed limit, NaN): say why."""
+    diag["exercise_boundary_curve"] = None
+    diag["boundary_at_valuation"] = None
+    diag["boundary_note"] = note
+
+
+def _boundary_scope(diag: dict, american: bool, scalar: bool) -> None:
+    """``price``-level part of the boundary keys: an American array call gets the scope note; a
+    single-option call that was not evaluated (a NaN input) gets None keys and a note."""
+    if not american:
+        return
+    if not scalar:
+        diag["exercise_boundary_note"] = _ARRAY_NOTE
+    elif "exercise_boundary_curve" not in diag:
+        _no_boundary(diag, "no boundary (NaN input: nothing was solved)")
+
+
+# ---------------------------------------------------------------------------
 # lattice
 # ---------------------------------------------------------------------------
 
@@ -488,19 +617,91 @@ def _crr_params(T, r, q, sigma, steps):
     )
 
 
-def _rollback(S, K_row, r, steps, right, american, u, d, p, dt):
-    """K_row: shape (1, m). Returns V0 (m,) and the node values at steps 1 and 2 (or None)."""
+def _rollback(S, K_row, r, steps, right, american, u, d, p, dt, boundary_out=None,
+              censored_out=None):
+    """K_row: shape (1, m). Returns V0 (m,) and the node values at steps 1 and 2 (or None).
+
+    ``boundary_out`` / ``censored_out`` (internal, American single strike only; never a public
+    argument): an array of ``steps`` NaNs and an array of ``steps`` False. Exercised set of step
+    i: nodes with intrinsic > 0 and intrinsic > continuation + 64 eps max(K, S_node) (a tie is
+    indifference, not exercise). A put's S*_i is the largest exercised S, a call's the smallest,
+    recorded in ``boundary_out[i]`` only when the exercised set is bracketed within the step:
+    for a put the step's top node is not exercised, for a call its bottom node is not (review
+    R3-F1). A step whose top (put) / bottom (call) node is exercised lies wholly inside the
+    exercise region; its extreme node only bounds S* from one side, so the step is marked in
+    ``censored_out[i]`` and S*_i stays NaN (with the spot inside the exercise region the first
+    steps are all censored: step 0 is the spot itself).
+
+    Scan cost (contract §7.4 overhead target): only nodes that can be exercised are compared.
+    Intrinsic > 0 is S < K for a put (a prefix of the ascending nodes, where max(K, S) = K) and
+    S > K for a call (a suffix, where max(K, S) = S); the prefix / suffix limit is taken one or
+    two nodes wide of S_j = K analytically (j* = (ln(K/S) - i ln d) / ln(u/d)), and the extra
+    nodes have intrinsic 0, so they can never count as exercised. Inside that range the scan
+    starts in a window next to the previous step's S* (put: from k_prev - 3 up to the prefix
+    end, call: from the suffix start up to k_prev + 3) and falls back to the rest of the range
+    only when the window holds no exercised node, so the result is the exact max (put) / min
+    (call) over the whole exercised set. The rule is evaluated as written on every compared
+    node; the scan only reads the continuation and intrinsic arrays, so the price is
+    bit-identical with or without it."""
     disc = math.exp(-r * dt)
     j = np.arange(steps + 1)
     ST = S * u**j * d ** (steps - j)
     sign = 1.0 if right == "call" else -1.0
     V = np.maximum(sign * (ST[:, None] - K_row), 0.0)  # (steps+1, m)
     keep1 = keep2 = None
+    scan = american and boundary_out is not None
+    if scan:
+        K0 = float(K_row[0, 0])
+        put = right == "put"
+        m_put = _TIE_MARGIN * K0
+        ln_ks, ln_d, ln_ud = math.log(K0 / S), math.log(d), math.log(u / d)
+        kp = -1                                     # S* node index of the previous step (or -1)
     for i in range(steps - 1, -1, -1):
         V = disc * (p * V[1:] + (1.0 - p) * V[:-1])  # (i+1, m)
         if american:
             Si = S * u ** np.arange(i + 1) * d ** (i - np.arange(i + 1))
-            V = np.maximum(V, np.maximum(sign * (Si[:, None] - K_row), 0.0))
+            ex = np.maximum(sign * (Si[:, None] - K_row), 0.0)
+            if scan:  # V is the continuation value here, before the exercise check
+                js = (ln_ks - i * ln_d) / ln_ud         # S_j = K at j = js
+                k = -1
+                if put:   # largest exercised index; nodes j >= ceil(js) + 2 are out of the money
+                    hi = min(i + 1, max(0, math.ceil(js) + 2))
+                    lo = min(hi, max(0, kp - _SCAN_WINDOW)) if kp >= 0 else 0
+                    if lo < hi:
+                        hit = ex[lo:hi, 0] > V[lo:hi, 0] + m_put
+                        jj = hit.size - 1 - int(hit[::-1].argmax())
+                        if hit[jj]:
+                            k = lo + jj
+                    if k < 0 and lo > 0:              # nothing in the window: the rest below it
+                        hit = ex[:lo, 0] > V[:lo, 0] + m_put
+                        jj = lo - 1 - int(hit[::-1].argmax())
+                        if hit[jj]:
+                            k = jj
+                    if k >= 0:
+                        if k < i:
+                            boundary_out[i] = Si[k]
+                        else:                          # top node exercised: whole step inside
+                            censored_out[i] = True
+                else:     # smallest exercised index; nodes j <= floor(js) - 1 are out of the money
+                    lo = min(i + 1, max(0, math.floor(js) - 1))
+                    hi = max(lo, min(i + 1, kp + _SCAN_WINDOW + 1)) if kp >= 0 else i + 1
+                    if lo < hi:
+                        hit = ex[lo:hi, 0] > V[lo:hi, 0] + _TIE_MARGIN * Si[lo:hi]
+                        jj = int(hit.argmax())
+                        if hit[jj]:
+                            k = lo + jj
+                    if k < 0 and hi <= i:             # nothing in the window: the rest above it
+                        hit = ex[hi:, 0] > V[hi:, 0] + _TIE_MARGIN * Si[hi:]
+                        jj = int(hit.argmax())
+                        if hit[jj]:
+                            k = hi + jj
+                    if k >= 0:
+                        if k > 0:
+                            boundary_out[i] = Si[k]
+                        else:                          # bottom node exercised: whole step inside
+                            censored_out[i] = True
+                kp = k
+            V = np.maximum(V, ex)
         if i == 2:
             keep2 = V.copy()
         elif i == 1:
@@ -508,8 +709,10 @@ def _rollback(S, K_row, r, steps, right, american, u, d, p, dt):
     return V[0], keep1, keep2
 
 
-def _price_single_lr(S, K, T, r, q, sigma, steps, right, american):
-    """Leisen-Reimer: strike-dependent u, d, p; steps forced odd."""
+def _price_single_lr(S, K, T, r, q, sigma, steps, right, american, boundary_out=None,
+                     censored_out=None):
+    """Leisen-Reimer: strike-dependent u, d, p; steps forced odd. ``boundary_out`` /
+    ``censored_out``: see ``_rollback`` (length = the odd step count actually used)."""
     n = steps if steps % 2 == 1 else steps + 1
     dt = T / n
     sqT = math.sqrt(T)
@@ -529,7 +732,8 @@ def _price_single_lr(S, K, T, r, q, sigma, steps, right, american):
     if not (d < growth < u):
         raise _LatticeError("no-arbitrage violated in the Leisen-Reimer parameterization: "
                             "need d < e^{(r-q)dt} < u")
-    V0, k1, k2 = _rollback(S, np.array([[K]]), r, n, right, american, u, d, p, dt)
+    V0, k1, k2 = _rollback(S, np.array([[K]]), r, n, right, american, u, d, p, dt,
+                           boundary_out=boundary_out, censored_out=censored_out)
     return float(V0[0]), (S, u, d, dt, k1, k2, V0), n
 
 
@@ -578,20 +782,31 @@ def _fd1(name, base, up, dn, x, x_up, x_dn, warns):
     return out
 
 
-def _chain(S, K, T, r, sigma, q, right, american, steps, method, greeks, nan_on_fail=False):
+def _chain(S, K, T, r, sigma, q, right, american, steps, method, greeks, nan_on_fail=False,
+           boundary=False):
     """Scalar market, 1-D vector of non-NaN strikes -> (price (m,), greeks dict | None, diag).
     ``nan_on_fail`` (bump legs only): strikes whose lattice violates the no-arbitrage band are
-    NaN instead of raising, so the caller can fall back to a one-sided difference."""
+    NaN instead of raising, so the caller can fall back to a one-sided difference.
+    ``boundary`` (internal; ``price`` sets it for single-option American calls, the bump legs
+    never do): record the exercise-boundary diagnostics of the base rollback (contract §7.4)."""
     diag = {"model": f"binomial_{method}", "steps": steps}
+    boundary = boundary and american and K.size == 1
+    if boundary and _no_early_exercise(right, r, q):  # ME-26 gate first: no scan
+        _no_boundary(diag, _GATE_NOTE)
+        boundary = False
     if S == 0.0:
         px, g = _spot_zero_limit(K, T, r, q, right, american)
         diag["note"] = "S = 0 limit"
+        if boundary:
+            _no_boundary(diag, "no lattice solve (S = 0 limit)")
         return px, (g if greeks else None), diag
     if T <= _TINY or sigma <= _TINY:
         px, g, note, dwarns = _degenerate(S, K, T, r, sigma, q, right, american, greeks)
         diag["note"] = note
         if dwarns:
             diag["warnings"] = dwarns
+        if boundary:
+            _no_boundary(diag, "no lattice solve (T = 0 / sigma = 0 limit)")
         return px, g, diag
 
     g = None
@@ -602,7 +817,13 @@ def _chain(S, K, T, r, sigma, q, right, american, steps, method, greeks, nan_on_
             if not nan_on_fail:
                 raise ValueError(str(exc)) from None
             return np.full(K.size, np.nan), None, diag
-        px, k1, k2 = _rollback(S, K[None, :], r, steps, right, american, u, d, p, dt)
+        s_star = np.full(steps, np.nan) if boundary else None
+        cens = np.zeros(steps, dtype=bool) if boundary else None
+        px, k1, k2 = _rollback(S, K[None, :], r, steps, right, american, u, d, p, dt,
+                               boundary_out=s_star, censored_out=cens)
+        if boundary:
+            _boundary_keys(diag, S, T, np.arange(steps) * dt, s_star,
+                           s_star * (2.0 * sigma * math.sqrt(dt)), cens)
         if greeks:
             delta, gamma, theta = _tree_greeks(S, u, d, dt, k1, k2, px)
             g = dict(delta=delta, gamma=gamma, theta=theta)
@@ -611,13 +832,20 @@ def _chain(S, K, T, r, sigma, q, right, american, steps, method, greeks, nan_on_
         dl, gm = np.empty(K.size), np.empty(K.size)
         n_eff = steps if steps % 2 == 1 else steps + 1
         for i, k in enumerate(K):
+            s_star = np.full(n_eff, np.nan) if boundary else None
+            cens = np.zeros(n_eff, dtype=bool) if boundary else None
             try:
                 px[i], pack, n_eff = _price_single_lr(S, float(k), T, r, q, sigma, steps, right,
-                                                      american)
+                                                      american, boundary_out=s_star,
+                                                      censored_out=cens)
             except _LatticeError as exc:
                 if not nan_on_fail:
                     raise ValueError(str(exc)) from None
                 continue
+            if boundary:  # node spacing on the LR tree: S* ln(u/d)
+                _, u_lr, d_lr, dt_lr = pack[:4]
+                _boundary_keys(diag, S, T, np.arange(n_eff) * dt_lr, s_star,
+                               s_star * math.log(u_lr / d_lr), cens)
             if greeks:
                 dl[i], gm[i], _ = (float(np.asarray(v).ravel()[0]) if v is not None else None
                                    for v in _tree_greeks(*pack))
@@ -666,8 +894,11 @@ def price(
     Inputs broadcast. Return shapes follow owner decision R1: Python floats when every numeric
     input is 0-d, else arrays of the broadcast shape (a one-element input stays shape (1,)).
     Greeks are raw calculus (theta = dV/dt per calendar year, vega per 1.00 sigma) and attached
-    only when ``greeks=True``. ``measure = "Q"``, ``model_id = "binomial:<method>"``. See the
-    module docstring for equations, limits and limitations.
+    only when ``greeks=True``. ``measure = "Q"``, ``model_id = "binomial:<method>"``. American
+    single-option calls (all six numeric inputs 0-d) add ``diagnostics["exercise_boundary_curve"]``
+    and ``diagnostics["boundary_at_valuation"]`` (or ``boundary_note``); American array calls add
+    ``diagnostics["exercise_boundary_note"]``; prices are unaffected. See the module docstring
+    for equations, limits, the boundary rules and limitations.
     """
     check_right(right)
     check_style(style)
@@ -681,9 +912,12 @@ def price(
     scalar = all_scalar(S, K, T, r, sigma, q)
     S, K, T, r, sigma, q = _validated_inputs(S, K, T, r, sigma, q)
     american = style == "american"
+    record = american and scalar  # exercise-boundary diagnostics: single-option calls only (M8)
 
     def chain(s, k, t, rr, sg, qq):
-        return _chain(s, k, t, rr, sg, qq, right, american, steps, method, greeks)
+        return _chain(s, k, t, rr, sg, qq, right, american, steps, method, greeks,
+                      boundary=record)
 
     px, gk, diag = _broadcast_price(chain, S, K, T, r, sigma, q, greeks)
+    _boundary_scope(diag, american, scalar)
     return _result(px, gk, diag, scalar, f"binomial:{method}")

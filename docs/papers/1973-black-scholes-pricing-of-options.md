@@ -217,6 +217,28 @@ Black & Scholes (1972, J. Finance): buyers pay above formula value, writers rece
 
 ---
 
+## dlab implementation (cross-links, Phase 5 — v0.6.0, 2026-11-24)
+
+Where the paper's results live in `dlab`, with their rows in [`../TRACEABILITY.md`](../TRACEABILITY.md). Conventions (units, labels, the C-rules) are in [`../conventions.md`](../conventions.md) §10; errata in `specs/ERRATA.md` (BS section and "Phase 5 additions").
+
+| Paper result | `dlab` | TRACEABILITY |
+|---|---|---|
+| Eq. (13) / (27) call and put, Eq. (14) delta, Eq. (25) parity | `dlab.models.black_scholes.price`, math in `dlab.greeks.bsm.price` (audit: `../audits/bs1973_audit.md`) | TR-BASE-01, TR-P1-01, TR-P2-05 |
+| Corporate liabilities: stock = call on the firm, bonds = firm − stock, default discount, credit spread; coupon bonds refused as compound options | `dlab.structural.structural_value`, `dlab.structural.StructuralResult`, `dlab.structural.CompoundOptionError` | TR-P5-27 |
+| Warrants: the "doubling" case (options on equity at half the strike) and the general dilution rule | `dlab.structural.warrant_price_doubling`, `dlab.structural.warrant_price_from_equity`, `dlab.structural.warrant_price` ([X] general λ = n/(n + m)) | TR-P5-28 |
+| Figure 1 (option value vs stock price at three maturities, with lines A and B) | `dlab.viz.bs1973.bs73_figure1_data`, `dlab.viz.bs1973.plot_bs73_figure1`; `docs/figures/bs1973/bs73_f1_option_value.png` (`notebooks/bs1973.py`) | TR-P5-29, TR-P5-32 |
+| Hedging illustration (long 1 share, short 2 options at Δ = ½) | `dlab.viz.bs1973.bs73_hedging_illustration`, `dlab.viz.bs1973.format_bs73_hedging_table`; `docs/figures/bs1973/bs73_hedging_illustration.txt` | TR-P5-29 |
+| Discretely rebalanced hedge: risk diversifiable, zero in the continuous limit | `dlab.varswaps.hedge_error_study` (on the P3 ledger `dlab.attribution.variance.hedged_pnl_ledger`), `dlab.viz.bs1973.bs73_hedging_convergence_data`; `docs/figures/bs1973/bs73_hedging_convergence.png` | TR-P5-13, TR-P5-40, TR-P5-29 |
+
+**Results (all labelled `"Q"`; goldens from the independent oracle `src/dlab/tests/_p5_oracle.py`).**
+- *Corporate liabilities* (V 100, F 80, T 5, r 5%, σ_V 25%): equity 42.4669272031, debt 57.5330727969, default discount 4.7709898489 (the BS put on the firm, computed directly so it is never negative), credit spread 0.015933334629 per year, and E + D = V. The spread uses a log1p route that keeps tiny spreads accurate (ERRATA BS-15, BS-25). Coupon bonds raise `CompoundOptionError`, because the paper itself says Eq. (13) cannot be used for them. A payout yield on firm assets, and with it the paper's "larger dividends favour stockholders" statement, is deferred (TR-P5-52).
+- *Warrants:* the doubling case at S = K = 10 (r 5%, σ 30%, T 1) gives W = 1.0842899487 as the fixed point W = ½·BS(S + W, K); the literal "half the strike" reading needs that fixed point (ERRATA BS-01, BS-13). W is non-increasing in the dilution ratio, not strictly decreasing (BS-18).
+- *Figure 1:* the paper states no parameters (footnote 4), so the figure uses r 5%, σ 30%, T 1.5 / 0.75 / 0.25 and K 20, labelled "chosen, not stated in the paper". Line B is drawn as printed, S − K, and the tighter rational bound S − K·e^{−rT} is added dashed (ERRATA BS-20).
+- *Hedging illustration:* Black-Scholes cannot produce the paper's "$5 option, equity $5 → $4.25" numbers with K = 20 and r ≥ 0 (ERRATA BS-24). At σ = 0.6894665655 (Δ = ½ at S = 15, r 5%, T 1) the call is 2.833937 and a ±$5 move costs −0.859 / −1.065: the loss is second-order and direction-independent to leading order, and the asymmetry is third-order (BS-16).
+- *Discrete hedging:* the hedge-error sd falls like n^{−1/2} in the number of rebalances, and E^Q[P&L] = 0 at μ = r − q. The study never claims the P&L is μ-invariant at finite Δt (ERRATA BS-07).
+
+---
+
 # Successors
 
 *The paper queue has moved to the central registry in [`INDEX.md`](INDEX.md).* The direct companion — Merton (1973), "Theory of Rational Option Pricing," referenced throughout this paper for the early-exercise results, dividend adjustments, and comparative statics — is now fully reviewed in `1973-merton-rational-option-pricing.md`.

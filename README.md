@@ -21,13 +21,24 @@ derivatives-lab/
 │                                       ERRATA.md (verified corrections) + COMPONENT_CATALOG.md
 ├── docs/
 │   ├── conventions.md                   ← units, signs, measure labels, input/numerical policy,
-│   │                                       exposure & attribution (§8), defined-outcome structures (§9)
+│   │                                       exposure & attribution (§8), defined-outcome structures (§9),
+│   │                                       variance swaps / MFIV / path engine / Merton-73 / BS-73 (§10)
 │   ├── TRACEABILITY.md                  ← source → equation → function → test → output matrix
-│   ├── contracts/                       ← archived per-phase build contracts (Phases 2–4)
+│   ├── contracts/                       ← archived per-phase build contracts (Phases 2–5)
 │   ├── runbooks/                        ← human procedures for data-gated work
-│   │                                       (ticket_b_reconciliation.md: Ticket-B plug + custodian marks)
+│   │                                       (ticket_b_reconciliation.md: Ticket-B plug + custodian marks;
+│   │                                       phase5_data_gated.md: CBOE VIX worked example, Algorithm E on
+│   │                                       a fund chain, the bounds battery on live snapshots)
 │   ├── figures/greek_pnl/               ← F3/F4/F5 and Taylor-error heat map (from the notebook)
 │   ├── figures/defined_outcome/         ← F1–F7 defined-outcome figures (from the notebook)
+│   ├── figures/variance_swaps/          ← VS F1–F4: payoff convexity, strip weights, gamma P&L,
+│   │                                       replication error (from the notebook)
+│   ├── figures/merton1973/              ← Merton-73 F1–F4: warrant bounds, constant-dividend perpetual,
+│   │                                       American put boundary, down-and-out call
+│   ├── figures/bs1973/                  ← BS-73 Figure 1, hedging illustration table, discrete-hedge
+│   │                                       convergence study
+│   ├── variance-swaps-reference.md      ← variance swaps: plain-English layer, math, where it lives in
+│   │                                       dlab, failure modes (catalog VS.C17)
 │   ├── core-concepts.md                 ← STANDALONE cross-cutting foundations: P vs Q, risk-neutral
 │   │                                       valuation, martingales, Greeks conventions, model-free
 │   │                                       invariants, variance risk premium, model-risk meta-rules
@@ -52,24 +63,34 @@ derivatives-lab/
 ├── notebooks/
 │   ├── greek_pnl_attribution.py     ← Phase 3 demo (# %% script): infographic 58, A11, §9.6 table,
 │   │                                   four-leg attribution; writes docs/figures/greek_pnl/
-│   └── defined_outcome.py           ← Phase 4 demo (# %% script): T1 engine table (Heston 13.8086%),
-│                                       T2, T3, F1/F2 anchors, blotters; writes docs/figures/defined_outcome/
+│   ├── defined_outcome.py           ← Phase 4 demo (# %% script): T1 engine table (Heston 13.8086%),
+│   │                                   T2, T3, F1/F2 anchors, blotters; writes docs/figures/defined_outcome/
+│   ├── variance_swaps.py            ← Phase 5 demo: hand-checkable worked example, VS F1–F4;
+│   │                                   writes docs/figures/variance_swaps/
+│   ├── merton1973.py                ← Phase 5 demo: Merton (1973) F1–F4; writes docs/figures/merton1973/
+│   └── bs1973.py                    ← Phase 5 demo: BS-73 Figure 1, hedging illustration, hedge-error
+│                                       convergence; writes docs/figures/bs1973/
 ├── data/fixtures/                   ← verbatim spec fixtures (greek_pnl_infographic.json,
 │                                       defined_outcome_tickets.json: Tickets A and B, tagged)
 ├── tools/trace_check.py             ← verifies TRACEABILITY.md against code, tests and ERRATA
-├── pyproject.toml                   ← dlab 0.5.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── pyproject.toml                   ← dlab 0.6.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]
 └── src/
-    └── dlab/                        ← THE LIBRARY (Phases 1-4, all 7 model families)
+    └── dlab/                        ← THE LIBRARY (Phases 1-5, all 7 model families)
         ├── _util/                       compat (trapezoid, lazy optional imports), arrays (R1 return
         │                                shapes), rng (R3 default seed), validate (input policy)
         ├── core/                        instruments (Option, Equity, Instrument protocol), market,
         │                                snapshot (MarketSnapshot), GreekVector/PricingResult, daycount
         │                                (ACT/365F, sessions, UTC instants), curves (DiscountCurve,
         │                                VarianceSpec, DividendSchedule)
-        ├── models/                      black_scholes, binomial (CRR+LR), monte_carlo,
-        │                                finite_difference, approximations (BAW+BjS-1993),
-        │                                merton, heston
+        ├── models/                      black_scholes (+ price_generalized: DF, total variance),
+        │                                binomial (CRR+LR), monte_carlo, finite_difference,
+        │                                approximations (BAW+BjS-1993), merton, heston;
+        │                                paths.py (GBM/ABM/Merton paths, explicit drift μ, Brownian-
+        │                                bridge barriers, knock-out MC), perpetuals.py (Merton-73
+        │                                Eqs. 46/52/62), barriers.py (Eqs. 55/57), exercise.py
+        │                                (Theorem-2 router, free-boundary conditions, escrowed-
+        │                                dividend lattice)
         ├── greeks/                      bsm (closed-form BSM Greeks to 3rd order), numerical
         │                                (model-agnostic FD Greeks), units (display layer)
         ├── data/                        schemas (chain snapshot, series, BookRow, TradeRow), synthetic
@@ -84,20 +105,32 @@ derivatives-lab/
         │                                clocks, D7 sleeve), marks, pricing (5 engines + deep-leg
         │                                guard), bridge (structure as a Book), fixtures, roll
         │                                (solve_plug), mark (NAV, payoff), sensitivity, scenarios
-        ├── viz/                         attribution plots (F3/F4/F5, heat map) and defined-outcome
-        │                                figures F1–F7 + T1–T3 tables; lazy matplotlib, never
-        │                                imported by `import dlab`
+        ├── varswaps/                    variance swaps: conventions (vol/var points), notional and
+        │                                payoff, realized variance, fair strike (MFIV ×1e4 adapter,
+        │                                basis reconciliation), MTM, hedging simulations (E[accumulator],
+        │                                hedge-error study, log-contract replication), jump bias
+        ├── structural/                  Black-Scholes (1973) corporate liabilities: bs1973 (equity,
+        │                                debt, discount, credit spread; coupons refused), warrants
+        │                                (dilution fixed point)
+        ├── viz/                         attribution plots (F3/F4/F5, heat map), defined-outcome
+        │                                figures F1–F7 + T1–T3 tables, variance-swap, Merton-73 and
+        │                                BS-73 figures; lazy matplotlib, never imported by `import dlab`
         ├── vol/implied.py               Brent implied vol, no-arb guarded
         ├── statarb/hedge_ratios.py      the hedge-ratio calculator (ladder + report)
-        ├── diagnostics.py               Merton-1973 rational-bounds checker
-        ├── measures.py                  P vs Q: Breeden-Litzenberger, fear ratio, MFIV, VRP, Heston Eq. 27
+        ├── diagnostics/                 Merton-1973 rational bounds: the legacy ladder report and the
+        │                                bounds battery (check_chain / check_snapshot / check_model /
+        │                                check_portfolio → BoundsReport)
+        ├── measures.py                  P vs Q: Breeden-Litzenberger, fear ratio, MFIV (strip with
+        │                                truncation / discretization diagnostics, chain term structure),
+        │                                log-contract quadrature, Algorithm E, VRP, Heston Eq. 27
         ├── api.py                       dlab.price(option, market, model=..., greeks=False)
-        └── tests/                       7368 tests (7345 pass; 23 skipped: 1 until plan Phase 7, 19 need
-                                         pandas, 3 by design: the P6 quote-ladder placeholder and the
-                                         two data-gated harnesses): legacy battery, infra/, pricing/,
+        └── tests/                       10318 tests (10293 pass; 25 skipped: 1 until plan Phase 7, 19
+                                         need pandas, 5 by design: the P6 quote-ladder placeholder and
+                                         four data-gated harnesses): legacy battery, infra/, pricing/,
                                          greeks/, core/, data/, exposure/, attribution/, structures/,
-                                         viz/, vol/, statarb/, diagnostics/, catalog/ (bug catalog
-                                         #1–#15), oracles/ — ~3.5 min
+                                         paths/, measures/, varswaps/, merton73/, exercise/,
+                                         structural/, viz/, vol/, statarb/, diagnostics/, catalog/
+                                         (bug catalog #1–#15), oracles/ — ~9 min
 ```
 
 ## Using the library
@@ -133,7 +166,7 @@ report = dlab.statarb.hedge_ratio_report(y_prices, x_prices, window=60)
 
 Execution now follows the spec-integration plan, desk tooling first: P1 foundation fixes (done) → P2 higher-order
 Greeks & data substrate (done) → P3 exposure & P&L attribution (done) → P4 defined-outcome (buffer/cap) engine (done) → P5 variance swaps,
-Merton-1973 closed forms, BS-1973 corporate → P6 GARCH/rough-vol forecasting → P7 calibration & box rates →
+Merton-1973 closed forms, BS-1973 corporate (done) → P6 GARCH/rough-vol forecasting → P7 calibration & box rates →
 P8 paper replications. The original roadmap items below map onto those phases (see ROADMAP.md).
 
 

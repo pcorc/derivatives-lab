@@ -15,19 +15,19 @@
 | DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 14 | 2 |
 | GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 15 | 4 |
 | GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 8 | 2 |
-| BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 11 | 4 |
-| ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 13 | 3 |
-| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 17 | 2 |
+| BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 13 | 4 |
+| ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 15 | 3 |
+| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 18 | 2 |
 | HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 14 | 0 |
 | VS Variance Swaps | 1 | 10 | 0 | 0 | 12 | 3 |
 | RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 10 | 3 |
 | BA Bachelier 1900 | 3 | 8 | 3 | 0 | 11 | 2 |
 | MK Markowitz 1952 | 2 | 9 | 0 | 0 | 13 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **138** | **29** |
+| **Total** | **34** | **89** | **12** | **5** | **143** | **29** |
 
-Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27) and
-"Phase 4 additions" (DO-25 to DO-27) sections below: 278 numbered entries in all. Clarifications to existing
-entries carry no new id and are not counted.
+Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27),
+"Phase 4 additions" (DO-25 to DO-27) and "Phase 5 additions" (BS-24, BS-25; review round ME-27, ME-28, MS-31)
+sections below: 283 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2109,3 +2109,69 @@ S·e^{−qT} − K_d·e^{−rT}; caps are decimal returns vs L unless stated.
 | 734.53 | m·L | 869.1608 | 17.5861% | 18.3288% |
 
 - **DO-06:** under the mock skew, fixed 751.890344, S·e^{−qT} 736.6362058 and C(1.01·S0) 54.7662251. Regimes by m: c* ≤ 0 iff m ≥ 1.00873426; the required credit is unattainable iff m ≤ 0.02046491; the plug lies below 1.01·S0 iff m ≤ 0.93526003. C(3·S0) = 7.8e-32, so upper-bracket expansion cannot trigger under the floored mock skew. Far-wing differences of C(K, σ(K)) underflow, so the refusal threshold of the marks pre-check is an increase above 1e-12·L rather than strict negativity.
+
+## Phase 5 additions (2026-11-24)
+
+Found while designing plan Phase 5 (model-free variance, Merton 1973, Black-Scholes 1973 corporate liabilities).
+Each item was first measured by the Phase 5 interface contract's readers and critics with their own scipy-only
+scripts; at wave 0 the lead **re-measured every number below** with the independent Phase 5 test oracle
+`src/dlab/tests/_p5_oracle.py` (own BSM, CBOE strip, Merton (1976) series, hedging-accumulator closed form, own
+discrete-hedge ledger, Merton (1973) Eq. 46 / 52 / 55 / 57 / 62, CRR with exercise-boundary capture, escrowed
+CRR, Kim integral-equation boundary, BS-73 structural values and warrants; validated in
+`tests/infra/test_p5_oracle.py`; it imports no `dlab` code beyond the repo's test oracles). Values labelled
+"dlab" are read-only measurements of the pre-Phase-5 library. Id map at kickoff (next free ids BS-24, ME-27,
+VS-24, MS-31, HP-30, DO-28): BS-24 → BS-24, BS-25 → BS-25. Market "G11" below: BS with S 100, T 0.5, r 0.05,
+q 0.02, σ 0.2 (F = 101.511306461572).
+
+### New entries
+
+**BS-24** · ADDITIONAL (L) · v1 §4.2 hedging illustration ("$5 option, Δ = ½ at S = 15, K = 20; equity $5 → $4.25")
+- *Issue:* The paper's dollar numbers cannot come from Black-Scholes with K = 20 and r ≥ 0. **Supersedes the M14 "Claims verified correct (usable as validation targets)" status in the BS section: M14 checked only the illustration's internal arithmetic, not that Black-Scholes can produce it.**
+- *Evidence:* Δ = ½ at S = 15, K = 20 means d1 = 0, i.e. rT = ln(K/S) − σ²T/2, and then C = S·[½ − e^{σ²T/2}·N(−σ√T)], which increases with σ√T (Mills ratio). With r ≥ 0 it is therefore largest at r = 0: σ√T = 0.758528 gives C = 3.018648. A $5 call with Δ = ½ needs σ√T = 2.023057 and rT = −1.758699. Chosen illustration (r 5%, T 1): σ = 0.6894665655, C = 2.833937, Γ = 0.038575, equity S − 2C = 9.332126.
+- *Correction:* Treat the numbers as illustrative (paper footnote 4). Pin the chosen-parameter values, never $5 / $4.25.
+
+**BS-25** · ADDITIONAL (M) · v1 §3.5 / §6.2 and v2 §3.7 / §6.3 credit spread and debt value (extends BS-15)
+- *Issue:* (1) v1's s = −ln(D/F)/T − r subtracts r after the log and goes negative by rounding. (2) v2's s = −ln(D/(F e^{−rT}))/T loses all relative accuracy for tiny spreads and, with D from the direct sum, can go negative. (3) D = F e^{−rT} − put loses relative accuracy for deeply insolvent firms.
+- *Evidence* (grid V/F ∈ geomspace(0.05, 20, 30) × T {.05, .25, .5, 1, 2, 5, 10, 30} × r {−3, −1, 0, 2, 5, 10%} × σ {.005, .01, .02, .05, .1, .2, .3, .5, .8, 1.2}, F = 100; 14,400 cells; 2468 cells have 0 < s < 1e-6): v1 is negative in 1411 cells with D = V − E (min −1.92e-14) and in 1296 cells with D = F e^{−rT} − put (min −2.37e-15). v2 with D = F e^{−rT} − put is never negative but has up to 108% relative error (median 100% on the tiny-spread cells); v2 with D from the direct sum is negative in 5 cells (e.g. V/F 3.115, T .5, r 0, σ .2: s = −4.4e-16) with relative error up to 140×. The corrected route below gives 0 negative discounts, debts or spreads on the grid, and \|E + D − V\| ≤ 2.3e-16·max(V, F e^{−rT}). V 100, F 50, T 1, r 5%, σ 12%: put 3.757213e-10, s = 7.899700e-12 (log1p) vs 7.899577e-12 (v1) and 7.899681e-12 (v2). F 80, T 5, r 5%, σ .25: at V = 1e-9 / 1e-12 / 1e-100 the subtraction route's D has relative error 3.47e-6 / 1.87e-3 / 100% (D = 0, spread +inf vs the true 46.8781071868).
+- *Correction:* D = F e^{−rT}N(d2) + V·N(−d1); discount = BS_put(V, F) directly; s = −log1p(−discount/(F e^{−rT}))/T when discount ≤ F e^{−rT}/2, else −ln(D/(F e^{−rT}))/T.
+
+### Clarifications to existing entries (no new id)
+
+- **M14 (BS "Claims verified correct"):** no longer a validation target; superseded by BS-24 (the register is append-only, so M14 stays listed with this pointer). Evidence as BS-24.
+- **BS-07:** the μ = 0 mean at N = 8 is ≈ 0 (−0.00040 / +0.00011 / −0.00036 over 3 seeds × 400k paths, SE 0.0019; short call S = K = 100, T 0.25, r 2%, σ 20%, P&L future value at T); BS-07's +0.0087 is ≈ 1 SE of noise. E^Q[P&L] = 0 exactly at μ = r (FV): z = +1.80 / +0.86 / −0.14 at N = 8 / 32 / 128. The std ratio μ = ±0.3 vs μ = 0 is 0.924–0.981 for N = 8 … 512 (20,000 nested paths) and does not converge to 1.
+- **BS-15 / BS-12:** the counts are grid-dependent (on the BS-25 grid: 1061 negative discounts via the subtraction F e^{−rT} − (V − E); over the 28,320 F-steps of F ∈ geomspace(5, 2000, 60) at V 100 on the BS-25 (T, r, σ) grid, 6,325 strict ratio-test failures D(F₂)/D(F₁) ≥ F₂/F₁ with D = F e^{−rT} − put (6,317 with the direct-sum D), 0 under the mask V·N(−d1) > 1e-10·V at both ends). Tests assert signs and masked properties, never counts.
+- **VS-03:** the ΔK 2.5 bias on [50, 200) (market G11) is +2.10e-4 (+2.1004e-4; matches HP-09), not +2.0e-4.
+- **VS-15:** "no closed form except quadrature" is too strong. E^P[Γ_I(S_t, τ)S_t²] = e^{−qτ}·S0 e^{(μ−σ_r²/2)t}·exp((b² − 2αβb − α²)/(2(1+β²)))/(a√(2π(1+β²))), a = σ_I√τ, b = σ_r√t, α = [ln(S0/K) + (μ − σ_r²/2)t + (r − q + σ_I²/2)τ]/a, β = b/a. It matches quadrature to ≤ 2.7e-15 relative at t ∈ {0, 0.05, 0.2} (S0 = K = 100, T .25, r .05, q .02, σ_I .2, μ .3, σ_r .25) and to ≤ 2.4e-14 on all 252 rebalancing dates of the five hedging cases of contract G28 (worst at τ = 2Δt, where the Gamma peak is sharpest; a split quadrature at epsrel 1.2e-14 gives the same 1.1e-14 there). The exact discrete E[accumulator] for S = K = 100 call, T .25, n 252, σ_I .2 and (σ_r, μ, r, q) = (.25, 0, 0, 0) / (.15, 0, 0, 0) / (.25, .3, 0, 0) / (.25, −.3, 0, 0) / (.25, .03, .05, .02) is 0.996305 / −0.995804 / 0.959078 / 0.923208 / 0.997953 (continuous-time 0.995773 / −0.996395 / 0.952951 / 0.920204 / 0.997267).
+- **VS-17:** the pathwise log-contract identity holds for any drift; carry enters only the P&L interpretation (the forward-adjusted variant).
+- **VS-11:** the aggregate 1/K²-weighted dollar gamma ∫Γ(S;K)S²/K² dK equals e^{−rT} for every S and q (1.0000000000 at r = 0; 0.9753099120 at r .05, q .02, T .5; S ∈ {50, 100, 200}, σ .2, quad), not 1 in general.
+- **VS-09 / catalog VS.C12:** the catalog's numerical strips 0.051993 / 0.053167 are grid-dependent; on K = arange(2, 600, .05) (S 100, T .5, σ .2, λ .5, δ .15, μ_J ∓.05, r = q = 0) they are 0.051991260 / 0.053164755 (analytic 0.051991177 / 0.053164672, difference 8.3e-8); ΔK .5 gives 0.053173005 (μ_J +.05).
+- **HP-09 / catalog HP.C10:** the pre-P5 `measures.model_free_implied_variance` on K = arange(110, 300, 1) (BS S 100, T .5, r .05, q .02, σ .2) returned −0.003215 (dlab −0.0032150246943861, reproduced by the oracle's K0 = K[0] fallback) labelled "Q" with K0 = 110; Phase 5 raises.
+- **ME-04 / catalog ME.C08:** "Eq. 55 at τ = 300 matches Eq. 57 to ~1e-8 (verified)" is false: over b ∈ [0.1, 1] and S ∈ (bK, 20K] (K 100, r 5%, σ 30%) the maximum gap at τ = 300 is 2.318e-5; it is bounded by K e^{−rτ} (max gap / K e^{−rτ} = 0.91 / 0.76 / 0.68 at τ = 100 / 300 / 600 on a 46 × 300 grid of b × S). At rτ ≥ 30 the gap is ≤ 9.1e-12 for K = 100 (6.4e-12 measured at τ = 600, rounding level).
+- **ME-10:** after ME-05 the Eq. 62 example F(200, 100, K_c = 50) lies outside the formula's domain (S > S̄ = 150), where F = S − K = 100 = 2F(100, 50, 50). In-domain replacement: F(120, 100, 50) = 40 vs 2F(60, 50, 50) = 60; scaling the call price too, F(120, 100, 100) = 60.
+- **ME-13:** the naive closed form needs c ≥ 36 in c·eps·max(1, \|d1\|/(σ√τ)) (measured 35.5 at (S, K, τ, r, σ) = (100, 105, 1, 0, 0.5%) against the cancellation-free quadrature of K·expm1(·)·φ; 19.7 / 10.3 / 12.0 at (100, 110, 1, 0, 0.5%) / (100, 103, .01, 0, 5%) / (100, 300, 1, 5%, 20%)); dlab tests use c = 64.
+- **ME-02:** dlab `finite_difference.price` American put S = K = 100, r 5%, σ 30%, T = 100 on the auto grid (401 × 200) gives 22.895229 (−1.376% vs Eq. 52, 23.2146791256) with no warning; 1601 × 8000 gives 23.203030 (−0.050%). The ME-02 tolerance is reachable for FDM only on an explicit fine grid. The European auto grid is affected too: call S = K = 100, r 5%, σ 30% gives 99.798390 at T = 100 (+0.26% vs the closed form 99.541410) and 113.636074 > S at T = 1000 (violates C ≤ S, B7), also without a warning; P5 adds the `auto_grid_long_maturity` diagnostic (contract decision M11), prices unchanged. CRR-5000 (oracle) gives 23.204934 at T = 100 (−0.042%).
+
+### Review-round additions
+
+Found while building and reviewing plan Phase 5 (bounds battery builder B7 part B; review finding R4-02, which asked
+for ids). The builder measured each item with the oracle; the review fixer re-checked the evidence with oracle-only
+code; at close-out the lead **re-ran every number below** with `_p5_oracle` (`bs`, `crr`, `crr_escrow`) and, for
+MS-31, with the unchanged `dlab.models.monte_carlo.price` on numpy 2.5.5 and on the numpy 1.26.4 floor venv,
+**except the build-time observations** (the 21 / 4 false WARNING counts, the false B11 ERROR and the 920.8
+vector-strike value), which are quoted from the build. ME-27 and ME-28 are implemented in `dlab.diagnostics.check_chain` (American check set); MS-31 is a defect of an
+engine Phase 5 does not edit and stays open (owner decision in CHANGELOG v0.6.0).
+
+**ME-27** · ADDITIONAL (M) · §3.2 (B11) American weak form "−(E₂ − E₁) ≤ F(·; E₂) − F(·; E₁) ≤ 0, i.e. −1 ≤ ∂F/∂E ≤ 0"; §6.2 edge cases "use −1 ≤ ΔF/ΔE ≤ 0" (the slope counterpart of MS-28)
+- *Issue:* The American weak strike-slope bounds −1 ≤ dF/dK ≤ 0 (call) and 0 ≤ dG/dK ≤ 1 (put) need every discount factor up to expiry to be ≤ 1. With negative rates correct American prices break them: on the ME-26 gate (q ≤ r < 0 for a call, r ≤ q < 0 for a put) the American equals the European, whose strike slope is −e^{−rT}N(d2) (call) or e^{−rT}N(−d2) (put) and exceeds 1 in magnitude deep in the money.
+- *Evidence:* S 100, K 50 / 55, T 1, r −2%, q −3%, σ 20%: call slope −1.019353 (BS European) and −1.019356 (oracle CRR-2000 American; American − European = 0.0 at both strikes); the corrected bound is −e^{0.02} = −1.020201. Put mirror at r −3%, q −2%, K 150 / 155: slope +1.018092 (BS) and +1.018056 (CRR-2000; American − European = 0.0), against a corrected bound of e^{0.03} = 1.030455. During the Phase 5 build a dlab CRR-401 American chain at r −2%, q −3% raised a false B11 call-slope ERROR under the spec's ±1 bound.
+- *Correction:* −max_{t ≤ τ} P(0, t) ≤ dF/dK ≤ 0 and 0 ≤ dG/dK ≤ max_{t ≤ τ} P(0, t), which is 1 at non-negative rates. Reason: exercising both strikes at the same stopping time leaves a payoff difference of at most K₂ − K₁, paid at that time, so it is worth at most (K₂ − K₁)·max_t P(0, t). This is the same correction MS-28 makes to the level bounds.
+
+**ME-28** · ADDITIONAL (L) · §3.2 (B18) American put premium (Theorem 13): "expect strict American-put premia whenever rates are positive; a pricer returning G = g for ITM puts with material τ·r is suspect"
+- *Issue:* Theorem 13's G > g is strict, but the premium can lie below double precision, so the practical test flags correct prices in two cases. (1) q > r > 0: the τ → 0 limit of the put exercise boundary is K·min(1, r/q) (Kim 1990), so a put that is in the money (S < K) but above K·r/q carries no premium at the precision of the price. (2) Discrete dividends with an ex-date at expiry: exercising before that dividend is never optimal, so G = g exactly on a lattice.
+- *Evidence:* (1) S 100, K 130, T 1, r 1%, q 6%, σ 20%: oracle CRR-2000 American − European = 0.0 (both 35.0877447038); K·r/q = 21.67 < S. Also 0.0 at K 110 and 135. A CRR-401 American chain at r 1%, q 6% has a zero premium for every strike up to 135, and the spec's rule raised 21 false WARNINGs on it during the build. (2) Escrowed CRR-401 (oracle), S 100, r 1%, σ 20%, dividends 1.5 at t 0.25 / 0.5 / 0.75, expiry 0.5 (an ex-date at expiry): American − European = 0.0 at K 95, 100, 105, 110, 115 and 120; the spec's rule raised 4 false WARNINGs on the build's test chain.
+- *Correction:* Apply the B18 warning only to puts with S < K·min(1, r/q), with r > 0 and non-negative forward rates, and skip expiries that have an ex-date at expiry. With q = 0 and no discrete dividends this is the spec's rule (r > 0, in the money). B18 stays a heuristic WARNING [H], never an ERROR.
+
+**MS-31** · ADDITIONAL (M) · §3.3 Monte Carlo, exact terminal sampling with "SE = sd(discounted payoffs)/√M"; §1.3 "every stochastic result carries a standard error" (the `monte_carlo.price` engine)
+- *Issue:* At large σ√T the exact-terminal-sampling estimator (default antithetic sampling and an in-sample control variate) fails silently. The mean of S_T is carried by draws near Z = σ√T standard deviations, which a sample of practical size never reaches. The estimate misses by many orders of magnitude more than its reported standard error, the result depends on the numpy version, and no warning or error diagnostic is set. The reported SE then measures nothing, which breaks the AGENTS "no silent failure" rule.
+- *Evidence:* `monte_carlo.price(100, 110, 1000, 0.05, 0.4, 0, "call", n_paths=20_000, seed=0)` (σ√T = 12.6) returns 101.933 with stderr 2.8e-16 and `diagnostics["warnings"]` None on numpy 2.5.5 (99.864 on numpy 1.26.4). The exact call is S − K e^{−rT} + put, within 2.1e-20 of 100 (0 ≤ put ≤ K e^{−50}); oracle BS gives 100.0. At σ 0.2 (σ√T 6.3) it returns 99.990 with stderr 5.8e-5 (z = −170 against 100.0). During the build a vector-strike call inside `check_model` returned 920.8 at one strike. The Phase 5 bounds battery flags the first case (B9, Theorem 3: S − K·P ≤ f ≤ S) as an ERROR; `monte_carlo.py` is not edited in Phase 5.
+- *Correction:* The engine must not report a number when the sample cannot represent the payoff distribution: return NaN plus a diagnostic (or at least a warning) when σ√T exceeds a validated limit, or when the sample fails a degeneracy check (for example, the sample mean of the discounted S_T misses S·e^{−qT} by many standard errors, or the SE is at rounding level relative to the payoffs). Until then, keep σ√T modest for Monte Carlo (the Phase 5 battery's MC policy uses τ_long ≤ 10) and check MC prices with `dlab.diagnostics.check_model` (B9).
