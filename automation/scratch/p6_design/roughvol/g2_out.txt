@@ -1,0 +1,20 @@
+H=0.14, nu=1. MSE/D^{2H} for point-sampled fBM (paper's E11 on daily point values)
+D=1:  BLUP L=1000: 0.7488  BLUP L=8000: 0.7487  left K=500: 0.7920  left K=1000: 0.7911  left K=8000: 0.7900  centered K=1000: 0.7639
+D=5:  BLUP L=1000: 0.7132  BLUP L=8000: 0.7128  left K=500: 0.7280  left K=1000: 0.7267  left K=8000: 0.7253  centered K=1000: 0.7172
+D=20:  BLUP L=1000: 0.7018  BLUP L=8000: 0.7007  left K=500: 0.7095  left K=1000: 0.7070  left K=8000: 0.7044  centered K=1000: 0.7041
+c(H)=0.6947
+
+Daily-averaged fBM proxy (Gaussian analogue of steps_per_day>1 with a full-day average): raw MSE and ratio to BLUP
+D=1: BLUP L=8000 0.27236; left K=1000 0.27954 (x1.0263); left K=8000 0.27975 (x1.0271); centered K=1000 0.29161 (x1.0707)
+D=5: BLUP L=8000 0.72649; left K=1000 0.72766 (x1.0016); left K=8000 0.72703 (x1.0007); centered K=1000 0.73149 (x1.0069)
+D=20: BLUP L=8000 1.25732; left K=1000 1.26221 (x1.0039); left K=8000 1.25781 (x1.0004); centered K=1000 1.26344 (x1.0049)
+
+Point-sampled, same raw-MSE view:
+D=1: BLUP 0.74868; left K=1000 0.79111 (x1.0567)
+D=5: BLUP 1.11868; left K=1000 1.14047 (x1.0195)
+D=20: BLUP 1.62109; left K=1000 1.63569 (x1.0090)
+
+H=0.10 point-sampled MSE/D^{2H}:
+D=1: BLUP L=8000 0.6955  left K=1000 0.7501  c=0.6397
+D=5: BLUP L=8000 0.6596  left K=1000 0.6769  c=0.6397
+D=20: BLUP L=8000 0.6465  left K=1000 0.6539  c=0.6397

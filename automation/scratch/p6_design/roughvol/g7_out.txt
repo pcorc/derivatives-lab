@@ -1,0 +1,29 @@
+== E12 paper correction vs exact unconditional ratio E[sigma^2_{t+D}]/forecast = exp(2 nu^2 D^2H (MSE_unit - c))
+D=1: MSE_unit/D^2H=0.79111 c=0.69471 ratio=1.017503
+D=5: MSE_unit/D^2H=0.72673 c=0.69471 ratio=1.009086
+D=20: MSE_unit/D^2H=0.70699 c=0.69471 ratio=1.005128
+== MC check (point-sampled fBM log sigma, known H,nu, K=1000 full history): mean realized/forecast
+D=1: mean ratio=1.02844 (naive SE 0.02971, per-origin samples correlated)
+D=5: mean ratio=1.01167 (naive SE 0.03756, per-origin samples correlated)
+D=20: mean ratio=1.00952 (naive SE 0.04494, per-origin samples correlated)
+== total-variance target, constant history: closed form vs per-horizon kernel sum (H=.14 nu=.3 s0=log 1e-4)
+D=5: closed 5.901832405822070e-04 kernel 5.901832405822067e-04 rel -5.6e-16
+D=20: closed 2.523243692299969e-03 kernel 2.523243692299968e-03 rel -2.2e-16
+== reported OLS SE of H_hat (=SE(zeta_2)/2) vs MC sd over seeds, T=3500
+H=0.1: MC sd=0.00889  median reported OLS SE=0.00171  ratio=5.21
+H=0.14: MC sd=0.01088  median reported OLS SE=0.00175  ratio=6.20
+H=0.3: MC sd=0.01578  median reported OLS SE=0.00179  ratio=8.80
+== trailing-window H_hat spread (H=.14, nu=.3) by window length
+L=300: mean err -0.0029 sd 0.0343 P(H_hat outside (0.02,0.45))=0.000
+L=500: mean err -0.0042 sd 0.0282 P(H_hat outside (0.02,0.45))=0.000
+L=1000: mean err +0.0004 sd 0.0182 P(H_hat outside (0.02,0.45))=0.000
+L=2000: mean err +0.0014 sd 0.0152 P(H_hat outside (0.02,0.45))=0.000
+== Yule-Walker fixtures
+AR(2) true rho1=0.384615384615385 rho2=-0.107692307692308; YW on true ACF -> [ 0.5 -0.3]
+fixture y=[1, 2, 3, 4, 5, 4, 3, 2, 1, 2]: biased acov=[1.61  0.991] YW p=1: phi=[0.61552795] innov var (biased)=1.000011801242
+fixture y=[1, 2, 3, 4, 5, 4, 3, 2, 1, 2]: biased acov=[1.61  0.991 0.072] YW p=2: phi=[ 0.94667082 -0.53798185] innov var (biased)=0.710583914848
+fixture y=[1, 2, 3, 4, 5, 4, 3, 2, 1, 2]: biased acov=[ 1.61   0.991  0.072 -0.707] YW p=3: phi=[ 0.76343768 -0.21555189 -0.34059353] innov var (biased)=0.628153370957
+iterated YW(2) forecasts D=1,2,3 = [2.95189957 3.31505327 3.14673558]
+== HAR regressors on y = 0..29 at t=29
+paper (6,21 terms): daily=29.0 weekly mean=26.5 monthly mean=19.0; paper-literal divisors (1/5,1/20) on these windows: 31.8, 19.95
+corsi (5,22 terms): daily=29.0 weekly mean=27.0 monthly mean=18.5; paper-literal divisors (1/5,1/20) on these windows: 27.0, 20.35

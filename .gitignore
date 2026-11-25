@@ -10,3 +10,4 @@ data/raw/
 .coverage
 htmlcov/
 .ruff_cache/
+.venv126/

@@ -1,0 +1,9 @@
+R=1e+02: tail Wc=2.352600e-02  asym (cosHpi/pi) R^-(H+.5)/(H+.5)=2.361760e-02
+R=1e+04: tail Wc=1.239421e-03  asym (cosHpi/pi) R^-(H+.5)/(H+.5)=1.239469e-03
+R=1e+06: tail Wc=6.504824e-05  asym (cosHpi/pi) R^-(H+.5)/(H+.5)=6.504827e-05
+H=0.06 D=1: retained mass K=1000: 0.988339
+H=0.06 D=5: retained mass K=1000: 0.971322
+H=0.06 D=20: retained mass K=1000: 0.938001
+D=1: penalty K=500 +0.0025, K=1000 +0.0014 vs K=8000
+D=5: penalty K=500 +0.0037, K=1000 +0.0019 vs K=8000
+D=20: penalty K=500 +0.0072, K=1000 +0.0037 vs K=8000

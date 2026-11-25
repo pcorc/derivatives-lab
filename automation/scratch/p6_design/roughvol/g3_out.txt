@@ -1,0 +1,17 @@
+== Davies-Harte min eigenvalue / max eigenvalue
+n=100: H=0.02:4.809e-04 H=0.05:1.585e-03 H=0.1:5.024e-03 H=0.14:1.017e-02 H=0.3:9.509e-02 H=0.45:5.679e-01 H=0.53:9.363e-01 H=0.7:5.777e-01 H=0.95:8.733e-02
+n=4096: H=0.02:1.362e-05 H=0.05:5.609e-05 H=0.1:2.577e-04 H=0.14:7.019e-04 H=0.3:2.154e-02 H=0.45:3.917e-01 H=0.53:9.363e-01 H=0.7:5.778e-01 H=0.95:8.760e-02
+n=84000: H=0.02:7.495e-07 H=0.05:3.700e-06 H=0.1:2.299e-05 H=0.14:7.974e-05 H=0.3:6.433e-03 H=0.45:2.896e-01 H=0.53:9.363e-01 H=0.7:5.778e-01 H=0.95:8.750e-02
+== lag-1 correlation, n=200000, H=0.14, seed 12345
+rho1_hat=-0.39161 theory=-0.39290  approx SE(rho1) ~ 0.00189 (iid-like bound)
+sample autocov lags 0..3 (mean, SE over 400 paths of 2000): [ 1.00281234 -0.39535475 -0.03191163 -0.01725683] [0.00175951 0.00130239 0.00124684 0.00131486] theory [ 1.         -0.39290256 -0.03410869 -0.01594033]
+== Cholesky vs DH covariance: max |empirical cov - theory| over 20000 paths n=16
+chol: 0.01873722843070358  DH: 0.020827534846854512  (SE of a cov entry ~ sqrt(2/20000)= 0.01 )
+H=0.02, n=3500 Toeplitz min eig=5.429e-05 cond=3.617e+04
+H=0.01, n=3500 Toeplitz min eig=2.417e-05 cond=8.199e+04
+H=0.005, n=3500 Toeplitz min eig=1.160e-05 cond=1.716e+05
+== closed loop: 100 seeds, T=3500 points, nu=0.3, offset-averaged m(q,D), D=1..30
+H=0.1: mean err=+0.00101 (SE 0.00093) sd=0.00927 max|err|=0.0243 share|err|<=0.02: 0.97; nu_hat mean=0.2993 sd=0.0054; min R2 over q,seeds=0.9389; zeta_q/q spread median=0.0028 max=0.0132; offset-vs-overlap max rel=1.01e-03; m(q,1)/(K_q nu^q) mean=[0.99934208 0.99861319 0.99774352 0.99674432 0.99432879]
+H=0.14: mean err=+0.00115 (SE 0.00114) sd=0.01142 max|err|=0.0295 share|err|<=0.02: 0.91; nu_hat mean=0.2993 sd=0.0060; min R2 over q,seeds=0.9574; zeta_q/q spread median=0.0031 max=0.0144; offset-vs-overlap max rel=1.08e-03; m(q,1)/(K_q nu^q) mean=[0.99937016 0.99862267 0.9977423  0.99673831 0.99426395]
+H=0.3: mean err=+0.00131 (SE 0.00170) sd=0.01701 max|err|=0.0412 share|err|<=0.02: 0.72; nu_hat mean=0.2995 sd=0.0076; min R2 over q,seeds=0.9850; zeta_q/q spread median=0.0057 max=0.0185; offset-vs-overlap max rel=1.06e-03; m(q,1)/(K_q nu^q) mean=[0.99959639 0.99874313 0.99784126 0.99685371 0.99427189]
+elapsed 12.3s

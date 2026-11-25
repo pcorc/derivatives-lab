@@ -1,0 +1,133 @@
+<scratch-path> IntegrationWarning: Bad integrand behavior occurs within one or more of the cycles.
+  Location and type of the difficulty involved can be determined from 
+  the vector info['ierlist'] obtained with full_output=1.
+  v = v0 + integrate.quad(f, 1, np.inf, weight="cos", wvar=D, limlst=200, epsabs=1e-15)[0]
+== E1 K_q = 2^(q/2) Gamma((q+1)/2)/sqrt(pi)
+q=0.5: K_q=0.822178958662  quad=0.822178958662
+q=1: K_q=0.797884560803  quad=0.797884560803
+q=1.5: K_q=0.860039987325  quad=0.860039987325
+q=2: K_q=1.000000000000  quad=1.000000000000
+q=3: K_q=1.595769121606  quad=1.595769121606
+== E15 fGn autocov gamma(k) and rho(1)
+H=0.1: gamma(0..5)=[ 1.           -0.4256508225 -0.0258328852 -0.0116278067 -0.0067776102
+ -0.0044911655]  rho1 formula=-0.425650822501
+H=0.14: gamma(0..5)=[ 1.           -0.3929025578 -0.034108695  -0.0159403279 -0.0095228624
+ -0.0064285503]  rho1 formula=-0.392902557802
+H=0.3: gamma(0..5)=[ 1.           -0.2421417167 -0.049125544  -0.0266254067 -0.0175417853
+ -0.0127514236]  rho1 formula=-0.242141716745
+H=0.53: gamma(0..5)=[1.           0.0424657608 0.0172751445 0.0115221535 0.0087236475
+ 0.0070480447]  rho1 formula=0.042465760841
+H=.14 Cov(W1-W0,W3-W2) direct=-0.034108694999499 gamma(2)=-0.034108694999499
+fBM cov(t=2,s=5,H=.14)=0.711671418337; with spacing h: Var(W_h)=h^2H, h=1/24: 0.410715272378
+== E11 kernel: W(x)=I_{x/(1+x)}(1/2-H,1/2+H)
+H=0.1: quad int=3.303265999194229 pi/cos(H pi)=3.303265999194124 rel=3.18e-14
+H=0.14: quad int=3.472036611889190 pi/cos(H pi)=3.472036611889182 rel=2.44e-15
+H=0.3: quad int=5.344796660577916 pi/cos(H pi)=5.344796660577975 rel=-1.10e-14
+H=0.45: quad int=20.082484079077563 pi/cos(H pi)=20.082484079079737 rel=-1.08e-13
+H=0.1: tail beyond r=1: 0.3840919345
+   r for retained mass 0.95: 46.498710  -> K at Delta=20: 929.97
+   Delta=1: retained mass K=1000: 0.9920064000  tail=7.993600e-03;  K=500: 0.9878885049
+   Delta=5: retained mass K=1000: 0.9790359764  tail=2.096402e-02;  K=500: 0.9682836264
+   Delta=20: retained mass K=1000: 0.9521046302  tail=4.789537e-02;  K=500: 0.9279331341
+H=0.14: tail beyond r=1: 0.3386855499
+   r for retained mass 0.95: 30.369698  -> K at Delta=20: 607.39
+   Delta=1: retained mass K=1000: 0.9945916309  tail=5.408369e-03;  K=500: 0.9915752649
+   Delta=5: retained mass K=1000: 0.9848737620  tail=1.512624e-02;  K=500: 0.9764739996
+   Delta=20: retained mass K=1000: 0.9634797408  tail=3.652026e-02;  K=500: 0.9435209082
+Delta=1: w_0..5 betainc=[0.6613144501 0.0933234174 0.0467125117 0.0290299012 0.0201410559
+ 0.0149558043]
+            max rel diff vs quad=9.21e-15
+Delta=5: w_0..5 betainc=[0.4268852787 0.0984686647 0.060533781  0.0428531669 0.0325735587
+ 0.0258878494]
+            max rel diff vs quad=4.66e-15
+Delta=20: w_0..5 betainc=[0.2686075081 0.0718774426 0.0488412155 0.0375591124 0.0306243211
+ 0.0258555477]
+            max rel diff vs quad=4.33e-15
+large k (D=1) k=[  10  100  999 5000]: rel err diff-form=[1.7763568394e-15 2.3540058791e-12 4.8704151823e-11 2.2596924332e-10], complement-form=[7.7715611724e-16 1.6764367672e-14 4.0001335577e-13 1.2752021661e-12]
+H->0: betainc(0.5,0.5, 1/2) = 0.500000000000 (W(1) at H=0), exact 2/pi*asin(sqrt(.5))=0.500000000000
+H=0.45: W(1/1) (Delta=1 bucket 0) = 0.96331882
+H=0.49: W(1/1) (Delta=1 bucket 0) = 0.99298652
+H=0.499: W(1/1) (Delta=1 bucket 0) = 0.99930603
+== E12 c(H) = Gamma(3/2-H)/(Gamma(H+1/2)Gamma(2-2H))
+H=0.05: c(H)=0.5698015305  independent MvN c_H^2/(2H)=0.5698015305
+H=0.1: c(H)=0.6396955625  independent MvN c_H^2/(2H)=0.6396955625
+H=0.14: c(H)=0.6947076307  independent MvN c_H^2/(2H)=0.6947076307
+H=0.3: c(H)=0.8888552730  independent MvN c_H^2/(2H)=0.8888552730
+H=0.4999: c(H)=0.9999999671  independent MvN c_H^2/(2H)=0.9999999671
+== total-variance target over (t,t+D]: constant history s0, sum_j exp(s0 + 2 c nu^2 j^2H)
+H=0.1 D=1: total var=1.122036346833e-04  point sigma^2_(t+D)=1.122036346833e-04  naive D*exp(s0)=1.0e-04
+H=0.1 D=5: total var=5.753956231572e-04  point sigma^2_(t+D)=1.172184672988e-04  naive D*exp(s0)=5.0e-04
+H=0.1 D=20: total var=2.390270936031e-03  point sigma^2_(t+D)=1.233220735853e-04  naive D*exp(s0)=2.0e-03
+H=0.14 D=1: total var=1.133202135568e-04  point sigma^2_(t+D)=1.133202135568e-04  naive D*exp(s0)=1.0e-04
+H=0.14 D=5: total var=5.901832405822e-04  point sigma^2_(t+D)=1.216818159229e-04  naive D*exp(s0)=5.0e-04
+H=0.14 D=20: total var=2.523243692300e-03  point sigma^2_(t+D)=1.335505251005e-04  naive D*exp(s0)=2.0e-03
+== E10 fOU autocov: spectral vs corrected closed form (u^{2H-2}, H>1/2)
+H=0.53, alpha=0.5, nu=0.3, Var closed=0.0963427510
+   D=0: spectral=0.09634275 corrected CF=0.09634275 printed CF(u^(2-2H))=0.051084
+   D=1: spectral=0.06183205 corrected CF=0.06183205 printed CF(u^(2-2H))=0.033881
+   D=5: spectral=0.01062673 corrected CF=0.01062673 printed CF(u^(2-2H))=0.018168
+   D=20: spectral=0.00070407 corrected CF=0.00070407 printed CF(u^(2-2H))=0.051943
+   D=100: spectral=0.00015102 corrected CF=0.00015102 printed CF(u^(2-2H))=0.235929
+H=0.7, alpha=0.3, nu=0.3, Var closed=0.3015946021
+   D=0: spectral=0.30159460 corrected CF=0.30159460 printed CF(u^(2-2H))=0.211541
+   D=1: spectral=0.26977025 corrected CF=0.26977025 printed CF(u^(2-2H))=0.192273
+   D=5: spectral=0.15131756 corrected CF=0.15131756 printed CF(u^(2-2H))=0.198542
+   D=20: spectral=0.04851510 corrected CF=0.04851510 printed CF(u^(2-2H))=0.395826
+   D=100: spectral=0.01768585 corrected CF=0.01768575 printed CF(u^(2-2H))=1.046128
+H=0.14 alpha=0.5 D=5 nu=.3: spectral cov=-0.00149098  Var CF=0.04921415
+H=0.14 alpha=0.05 D=100 nu=.3: spectral cov=-0.00148693  Var CF=0.09377563
+H=0.3 alpha=0.2 D=20 nu=.3: spectral cov=-0.00357571  Var CF=0.10560793
+H=0.14 alpha=0.5 D=0 nu=.3: spectral cov=0.04921415  Var CF=0.04921415
+H=0.14 alpha=0.5 D=1 nu=.3: spectral cov=0.00657113  Var CF=0.04921415
+H=0.14 a=0.5 D=200: cov=-4.0012e-06 ; 1/2 nu^2 a^-2 2H(2H-1) D^(2H-2)=-3.9994e-06 ratio=1.0005
+H=0.3 a=0.2 D=200: cov=-1.6250e-04 ; 1/2 nu^2 a^-2 2H(2H-1) D^(2H-2)=-1.6215e-04 ratio=1.0021
+E8 limit (Var-Cov)/(1/2 nu^2 D^2H) at H=.14 nu=.3
+   alpha=0.01: D=1,5,20 ratios=[0.9998707487 0.998251365  0.9853805643]
+   alpha=0.001: D=1,5,20 ratios=[0.9999972269 0.9999589313 0.9995983676]
+   alpha=0.0001: D=1,5,20 ratios=[0.9999999441 0.9999991399 0.9999911063]
+Fig 3.4: m2(D)=2(Var-Cov): FSV H=.53 a=.5 nu=.3 vs RFSV nu^2 D^0.28 (nu=.3)
+   D=1: FSV m2=0.069021  RFSV m2=0.090000
+   D=2: FSV m2=0.114251  RFSV m2=0.109278
+   D=5: FSV m2=0.171432  RFSV m2=0.141239
+   D=10: FSV m2=0.188522  RFSV m2=0.171491
+   D=30: FSV m2=0.191741  RFSV m2=0.233258
+   D=100: FSV m2=0.192383  RFSV m2=0.326770
+== Appendix C f(theta), Table C.1
+theta=0.0001: f closed=0.948014141452 quad=0.948014146280 small-theta series=0.948014146
+theta=0.01: f closed=0.811249094142 quad=0.811249094142 small-theta series=0.811250774
+theta=0.0416667: f closed=0.718504767059 quad=0.718504767059 small-theta series=0.718533942
+theta=0.1: f closed=0.640177501816 quad=0.640177501816 small-theta series=0.640345765
+theta=0.333333: f closed=0.494261447590 quad=0.494261447590 small-theta series=0.496161642
+theta=0.5: f closed=0.431209142236 quad=0.431209142236 small-theta series=0.435587296
+theta=1: f closed=0.293578514796 quad=0.293578514796 small-theta series=0.314692982
+theta=2: f closed=0.130892983652 quad=0.130892983652 small-theta series=0.167903725
+f(1) formula (2^(2H+2)-4)/((2H+1)(2H+2)) = 0.2935785148
+theta=1e-06: series form=0.985681906997968  naive closed=0.985596838061559 diff=8.51e-05
+theta=0.0001: series form=0.948014146280110  naive closed=0.948014141451539 diff=4.83e-09
+theta=0.01: series form=0.811249094141964  naive closed=0.811249094141836 diff=1.28e-13
+grid 1..100 delta=0.000000: alpha_hat=0.300000  H_hat=0.140000  bias H=+0.000000
+grid 1..100 delta=0.041667: alpha_hat=0.262575  H_hat=0.161181  bias H=+0.021181
+grid 1..100 delta=0.333333: alpha_hat=0.229623  H_hat=0.184228  bias H=+0.044228
+grid 1..100 delta=1.000000: alpha_hat=0.198145  H_hat=0.211924  bias H=+0.071924
+grid 1..30 delta=0.000000: alpha_hat=0.300000  H_hat=0.140000  bias H=+0.000000
+grid 1..30 delta=0.041667: alpha_hat=0.258412  H_hat=0.168378  bias H=+0.028378
+grid 1..30 delta=0.333333: alpha_hat=0.220730  H_hat=0.202074  bias H=+0.062074
+grid 1..30 delta=1.000000: alpha_hat=0.182910  H_hat=0.248256  bias H=+0.108256
+== RV-noise bias: log RV = log IV + eps, Var(eps)=psi1(M/2) (Gaussian returns, M intraday returns)
+M=78: Var(eps)=0.025973 E(eps)=-0.012875; grid 1..30: H_hat=0.129035 (bias -0.010965) nu_hat=0.319488
+M=78: Var(eps)=0.025973 E(eps)=-0.012875; grid 1..100: H_hat=0.131341 (bias -0.008659) nu_hat=0.317849
+M=288: Var(eps)=0.006969 E(eps)=-0.003476; grid 1..30: H_hat=0.136869 (bias -0.003131) nu_hat=0.305334
+M=288: Var(eps)=0.006969 E(eps)=-0.003476; grid 1..100: H_hat=0.137556 (bias -0.002444) nu_hat=0.304867
+M=13: Var(eps)=0.166285 E(eps)=-0.078891; grid 1..30: H_hat=0.091143 (bias -0.048857) nu_hat=0.410635
+M=13: Var(eps)=0.166285 E(eps)=-0.078891; grid 1..100: H_hat=0.099057 (bias -0.040943) nu_hat=0.403421
+== fracdiff weights d=0.4
+pi_0..6=[ 1.        -0.4       -0.12      -0.064     -0.0416    -0.029952
+ -0.0229632]; gamma-form max rel diff over 0..100=2.66e-14
+partial sum 0..100 = 0.106298773939; closed Gamma(101-d)/(Gamma(1-d)Gamma(101))=0.106298773939
+== Bartlett SE fixture: rho_hat=(0.5,0.25,0.125), N=100
+k=1: SE=0.1000000000 (with rho_0 included: 0.1732050808)
+k=2: SE=0.1224744871 (with rho_0 included: 0.1870828693)
+k=3: SE=0.1274754878 (with rho_0 included: 0.1903943276)
+== V(t): exact expected sample variance of overlapping t-sums of iid (sigma^2=1), regress log E[V] on log t
+N=3500: slope of log E[V(t)] on log t, t=1..100 = 0.991755; E[V(100)]/100=0.971171
+N=5000: slope of log E[V(t)] on log t, t=1..100 = 0.994281; E[V(100)]/100=0.979935

@@ -1,0 +1,4 @@
+H=0.06: share R2<0.95 by q [0.275 0.08  0.05  0.045 0.06 ]; min R2 by q [0.8651 0.8831 0.8947 0.9032 0.8998]; zeta_q decreasing somewhere: 0/200
+H=0.1: share R2<0.95 by q [0.01  0.005 0.005 0.005 0.005]; min R2 by q [0.9255 0.9351 0.9417 0.9468 0.9454]; zeta_q decreasing somewhere: 0/200
+H=0.14: share R2<0.95 by q [0.005 0.    0.    0.    0.   ]; min R2 by q [0.9499 0.9557 0.9604 0.9642 0.9629]; zeta_q decreasing somewhere: 0/200
+H=0.3: share R2<0.95 by q [0. 0. 0. 0. 0.]; min R2 by q [0.9828 0.9857 0.9877 0.9882 0.9869]; zeta_q decreasing somewhere: 0/200

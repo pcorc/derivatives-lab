@@ -1,0 +1,19 @@
+<scratch-path> IntegrationWarning: Bad integrand behavior occurs within one or more of the cycles.
+  Location and type of the difficulty involved can be determined from 
+  the vector info['ierlist'] obtained with full_output=1.
+  v1 = integrate.quad(f, 1, np.inf, weight="cos", wvar=D, limlst=400, epsabs=1e-17)[0]
+<scratch-path> IntegrationWarning: The maximum number of subdivisions (400) has been achieved.
+  If increasing the limit yields no improvement it is advised to analyze 
+  the integrand in order to determine the difficulties.  If the position of a 
+  local difficulty can be determined (singularity, discontinuity) one will 
+  probably gain from splitting up the interval and calling the integrator 
+  on the subranges.  Perhaps a special-purpose integrator should be used.
+  v0 = integrate.quad(g0, 0, 1, weight="alg", wvar=(1-2*H, 0.0), limit=400)[0]
+H=0.14 a=0.5 D=200: spectral=-4.001243e-06 | nu^2 a^-2 H(2H-1)D^(2H-2)=-3.999369e-06 ratio=1.00047 | 2-term ratio=1.000001 | RV-13 form=-1.999684e-06 ratio=2.0009
+H=0.14 a=0.5 D=1000: spectral=-2.510563e-07 | nu^2 a^-2 H(2H-1)D^(2H-2)=-2.510516e-07 ratio=1.00002 | 2-term ratio=1.000000 | RV-13 form=-1.255258e-07 ratio=2.0000
+H=0.14 a=0.5 D=5000: spectral=5.785683e-06 | nu^2 a^-2 H(2H-1)D^(2H-2)=-1.575922e-08 ratio=-367.13010 | 2-term ratio=-367.129830 | RV-13 form=-7.879608e-09 ratio=-734.2602
+H=0.3 a=0.2 D=200: spectral=-1.624956e-04 | nu^2 a^-2 H(2H-1)D^(2H-2)=-1.621518e-04 ratio=1.00212 | 2-term ratio=1.000020 | RV-13 form=-8.107590e-05 ratio=2.0042
+H=0.3 a=0.2 D=1000: spectral=-1.703728e-05 | nu^2 a^-2 H(2H-1)D^(2H-2)=-1.703585e-05 ratio=1.00008 | 2-term ratio=1.000000 | RV-13 form=-8.517924e-06 ratio=2.0002
+H=0.3 a=0.2 D=5000: spectral=3.523195e-06 | nu^2 a^-2 H(2H-1)D^(2H-2)=-1.789805e-06 ratio=-1.96848 | 2-term ratio=-1.968473 | RV-13 form=-8.949026e-07 ratio=-3.9370
+H=0.14 a=0.05 D=1000: spectral=-2.515248e-05 | nu^2 a^-2 H(2H-1)D^(2H-2)=-2.510516e-05 ratio=1.00188 | 2-term ratio=1.000013 | RV-13 form=-1.255258e-05 ratio=2.0038
+H=0.14 a=0.05 D=5000: spectral=1.170839e-06 | nu^2 a^-2 H(2H-1)D^(2H-2)=-1.575922e-06 ratio=-0.74296 | 2-term ratio=-0.742900 | RV-13 form=-7.879608e-07 ratio=-1.4859
