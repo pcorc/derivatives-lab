@@ -66,13 +66,23 @@ Measures
     RollResult.measure is the pricer's label ("Q", "Q-model:merton", "Q-model:heston"); the
     deep-leg record in diagnostics carries its own mixed labels (forward intrinsic
     "Q-model-free"). Nothing here is P.
+Quoted strike range (Phase 6, contract QL6)
+    A pricer may expose ``strike_range`` = (K_min, K_max) (``structures.ladder.LadderPricer``;
+    engines have none, ``getattr`` default None, and solve exactly as before). Then step 1 also
+    requires [b0 L, b1 L] and the buffer strikes K_a, K_b inside the range (ValueError naming
+    ``bracket`` / the role, before any pricing: no extrapolation), the step-8 expansion stops at
+    K_max (g(K_max) < 0 is case "d" with detail reason "plug above the highest quoted strike (no
+    extrapolation)"), the S6 grid runs on the in-range bracket, and diagnostics record
+    ``strike_range`` and ``ladder`` (name, ladder_size, range, interpolant check, deep-put
+    bounds).
 
 Sources: SPEC_DEFINED_OUTCOME_STRUCTURES §3.3, §3.4, §5.2 roll.py, §5.4, §6.1, §7 Proposed
     (bracket, tolerance) and items 1-2; specs/COMPONENT_CATALOG.md DO.C08 (and DO.C10 for the
     dollar Greeks); IMPLEMENTATION_PLAN §3 card ``structures.roll``, owner decision D6; Phase 4
-    interface contract §0.3 S1, S3, S5, S6, S8, S15, §6; ERRATA DO-01, DO-02, DO-06, DO-11,
-    DO-12, DO-14, DO-15, DO-24, DO-26 and the DO reader flag (no level argument; spot vs
-    reference); Phase 4 review findings R3-01 (tolerance scale) and R3-06 (checked deep price).
+    interface contract §0.3 S1, S3, S5, S6, S8, S15, §6; Phase 6 interface contract §10.2 (QL6);
+    ERRATA DO-01, DO-02, DO-06, DO-11, DO-12, DO-14, DO-15, DO-24, DO-26 and the DO reader
+    flag (no level argument; spot vs reference); Phase 4 review findings R3-01 (tolerance scale)
+    and R3-06 (checked deep price).
 
 Limitations
     * D6 is realized through the terms (``reference`` and ``strike_setting_level``), not
@@ -292,7 +302,13 @@ def solve_plug(terms: BufferCapTerms, pricer: PackagePricer, *,
         pricer       a PackagePricer at the trade date: its T must equal the terms' T_term
                      (S3) and its spot is the pricing spot (S1)
         bracket      (b0, b1) ratios of L; buffer_start < b0 < b1 <= 10; the upper end doubles
-                     up to 10 L while g(hi) < 0
+                     up to 10 L while g(hi) < 0. A pricer with ``strike_range`` (K_min, K_max)
+                     (LadderPricer; Phase 6 QL6): [b0 L, b1 L] must lie inside it (ValueError
+                     naming bracket, before any pricing; the default (1.01, 3.0) exceeds a
+                     1.5 L ladder), the buffer strikes too (ValueError naming the role), the
+                     expansion stops at K_max and g(K_max) < 0 is PlugExistenceError case "d"
+                     (detail "reason": plug above the highest quoted strike); the solve records
+                     ``diagnostics["strike_range"]`` and ``diagnostics["ladder"]``
         xtol         requested strike tolerance (> 0; default 1e-6, DO-02 / DO-12); brentq runs
                      at min(xtol, _XTOL_SCALE x BUDGET_RTOL x min(ref, L)) so the budget
                      post-check holds at every scale (review R3-01)
@@ -324,9 +340,29 @@ def solve_plug(terms: BufferCapTerms, pricer: PackagePricer, *,
                                  "expiry_instant": terms.expiry_instant})
     if not T > _T_MIN:
         raise ClockError(kind="no_time_value", clock=clock, values={"pricer_T": T})
+    legs = terms.fixed_legs()
+    # Phase 6 QL6: a pricer that quotes a strike range (LadderPricer) never extrapolates. The
+    # bracket and the buffer legs must lie inside it, checked here before any pricing (the deep
+    # leg may lie below K_min: the pricer prices it by parity). Engines have no strike_range.
+    strike_range = getattr(pricer, "strike_range", None)
+    if strike_range is not None:
+        rng = (_finite(strike_range[0], "pricer.strike_range[0] (K_min)", lo=0.0, lo_open=True),
+               _finite(strike_range[1], "pricer.strike_range[1] (K_max)", lo=0.0, lo_open=True))
+        strike_range = rng
+        if not (rng[0] <= K_lo and K_hi <= rng[1]):
+            raise ValueError(
+                f"bracket {(b0, b1)!r} x L = [{K_lo:.10g}, {K_hi:.10g}] is not inside the quoted "
+                f"strike range [K_min, K_max] = [{rng[0]:.10g}, {rng[1]:.10g}] of pricer "
+                f"{pricer.name!r}: the plug solve never extrapolates a quote ladder (contract "
+                f"QL6); pass a bracket inside the range, e.g. ({b0!r}, {rng[1] / L!r})")
+        for leg in legs[1:]:
+            if not rng[0] <= leg.strike <= rng[1]:
+                raise ValueError(
+                    f"{leg.role} strike {leg.strike:.10g} is outside the quoted strike range "
+                    f"[K_min, K_max] = [{rng[0]:.10g}, {rng[1]:.10g}] of pricer {pricer.name!r} "
+                    "(no extrapolation, contract QL6)")
 
     # 2. fixed legs, priced once ---------------------------------------------------------------
-    legs = terms.fixed_legs()
     K_fixed = tuple(float(leg.strike) for leg in legs)
     V_fixed = tuple(_price_one(pricer, K, right, role, "fixed leg (step 2)")
                     for K, right, role in zip(K_fixed, _FIXED_RIGHTS, _FIXED_ROLES))
@@ -388,14 +424,19 @@ def solve_plug(terms: BufferCapTerms, pricer: PackagePricer, *,
         raise PlugExistenceError(case="c", c_star=c_star, threshold=C3[0],
                                  detail={**detail, "K_lo": K_lo})
 
-    # 8. upper-bracket expansion ----------------------------------------------------------------
+    # 8. upper-bracket expansion (capped at K_max for a quoted strike range, QL6) --------------
     K_cap = BRACKET_EXPANSION_CAP * L
+    capped_by_range = strike_range is not None and strike_range[1] < K_cap
+    if capped_by_range:
+        K_cap = strike_range[1]
     hi, g_hi = K_hi, g3[2]
     n_exp = 0
     while g_hi < 0.0:
         if not hi < K_cap:
+            extra = ({"K_max": K_cap, "reason": "plug above the highest quoted strike (no "
+                      "extrapolation)"} if capped_by_range else {})
             raise PlugExistenceError(case="d", c_star=c_star, threshold=g_hi,
-                                     detail={**detail, "hi": hi})
+                                     detail={**detail, "hi": hi, **extra})
         hi = min(2.0 * hi, K_cap)
         g_hi = g(hi)
         n_exp += 1
@@ -475,6 +516,19 @@ def solve_plug(terms: BufferCapTerms, pricer: PackagePricer, *,
         "dropped_extras": tuple(sp.diagnostics.get("dropped_extras", ())),
         "book_path": dict(sp.diagnostics),
     }
+    if strike_range is not None:                      # QL6: the quote-ladder record
+        ladder = getattr(pricer, "ladder", None)
+        check_diag = check_dict.get("diagnostics") or {}
+        diagnostics["strike_range"] = strike_range
+        diagnostics["ladder"] = {
+            "name": getattr(ladder, "name", None),
+            "ladder_size": getattr(ladder, "ladder_size", None),
+            "range": strike_range,
+            "interp_check": dict(getattr(ladder, "interp_check", None) or {}),
+            "deep_put_bounds": check_diag.get("deep_put_bounds"),
+            "bounds_exceed_tolerance": check_diag.get("bounds_exceed_tolerance"),
+            "quote_state": getattr(pricer, "quote_state", None),
+        }
     return RollResult(
         terms=terms, structure=structure, pricer=pricer, plug_strike=K_plug,
         cap_vs_level=K_plug / L - 1.0, cap_vs_reference=K_plug / ref - 1.0,

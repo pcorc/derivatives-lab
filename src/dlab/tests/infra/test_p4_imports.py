@@ -9,14 +9,14 @@ Pins the Phase 4 interface contract §13.1 ("Import order and exports"), §12 (i
 * the same holds with the ``dlab`` facade bypassed, and with the ``dlab.structures`` package
   ``__init__`` bypassed too, so no submodule relies on a sibling that the package ``__init__``
   happens to load first;
-* ``import dlab`` loads ``dlab.structures`` (all ten submodules) but never ``dlab.viz``,
-  matplotlib or pandas;
+* ``import dlab`` loads ``dlab.structures`` (all eleven submodules, ``ladder`` included since Phase 6
+  gate G0) but never ``dlab.viz``, matplotlib or pandas;
 * ``dlab`` exports the ``structures`` subpackage; ``dlab.structures.__all__`` is exactly the
   contract's public-export table, every name is the object defined in its submodule, and no name
   shadows a submodule (``mark`` / ``marks`` / ``roll`` / ... stay modules);
 * ``dlab/structures/__init__`` imports its submodules in the contract order (``_schema``,
-  ``definitions``, ``marks``, ``pricing``, ``bridge``, ``fixtures``, ``roll``, ``mark``,
-  ``sensitivity``, ``scenarios``);
+  ``definitions``, ``marks``, ``pricing``, ``ladder`` (Phase 6 contract §1.2), ``bridge``,
+  ``fixtures``, ``roll``, ``mark``, ``sensitivity``, ``scenarios``);
 * the module-level import graph: ``structures`` imports ``dlab.exposure`` (book, pricing,
   aggregation, scenarios) and ``dlab.attribution.events`` only from those packages; neither
   ``exposure`` nor ``attribution`` imports ``structures``; nothing in ``structures`` imports
@@ -48,8 +48,9 @@ PKG_ROOT = pathlib.Path(dlab.__file__).resolve().parent
 SRC_ROOT = PKG_ROOT.parent
 
 #: contract §13.1: the order in which dlab/structures/__init__ imports its submodules
-INIT_ORDER = ("_schema", "definitions", "marks", "pricing", "bridge", "fixtures", "roll", "mark",
-              "sensitivity", "scenarios")
+#: (Phase 6 contract §1.2: ``ladder`` joins after ``pricing`` at G0 as a stub; B9 fills it at G9)
+INIT_ORDER = ("_schema", "definitions", "marks", "pricing", "ladder", "bridge", "fixtures", "roll",
+              "mark", "sensitivity", "scenarios")
 
 #: contract §13.1 "Public exports" (``_schema``: the typed exceptions only)
 EXPORTS = {
@@ -62,7 +63,9 @@ EXPORTS = {
     "pricing": ("PackagePricer", "BSMarksPricer", "LatticePricer", "FDMPricer", "MertonPricer",
                 "HestonPricer", "DeepLegCheck", "deep_leg_check", "SmileResult", "implied_smile",
                 "variance_matched_sigma"),
-    "bridge": ("structure_book", "structure_policy", "structure_snapshot", "price_structure",
+    # Phase 6 contract §1.2 / §10.1 (G0 stub; the same names when B9 lands the real module at G9)
+    "ladder": ("QuoteLadder", "LadderPricer", "LadderArbitrageError"),
+    "bridge":("structure_book", "structure_policy", "structure_snapshot", "price_structure",
                "StructurePricing"),
     "fixtures": ("TICKET_A", "TICKET_B", "MOCK_MARKET", "F5_MARK", "F1_PARAMS", "F2_PARAMS",
                  "ticket_a_terms", "ticket_b_structure", "ticket_b_terms", "mock_skew", "f5_skew",

@@ -35,6 +35,7 @@ markers = [
     "crossval: cross-method agreement, e.g. CF vs MC vs PDE (tier T2)",
     "slow: takes more than ~5 s; deselect with -m 'not slow'",
     "performance: reported timing with a generous bound (Phase 4 contract §7); deselect with -m 'not performance'",
+    "stats_oracle: compares with statsmodels / arch ([stats] extra; test oracles only)",
 ]
 
 [tool.ruff]

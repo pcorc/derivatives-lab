@@ -1,0 +1,596 @@
+"""Ordinary least squares with classical / HC0 / HC1 / HAC (Newey-West) / cluster covariances, and a
+vectorized trailing rolling OLS [M].
+
+Purpose
+    The one OLS of the P-measure side (contract EC1; plan §1.5 "econometrics owns OLS"): the robust
+    inference of the Track A identification regressions (SPEC_GREEKS §3.7, catalog GV.C09, moved here from
+    ``attribution/regression.py``), the levels regression of Engle-Granger, Mincer-Zarnowitz, the rough-vol
+    scaling fit, and the trailing spot-vol β (``rolling_ols``). Gate G1 adds ``vif``, ``condition_number``,
+    ``partial_r2`` and ``wald_test`` here (contract §2.1).
+
+Equations (y (n,), X (n, k), k columns including any constant)
+    β = argmin ‖y − Xβ‖ (pivoted QR on unit-norm columns; never an explicit inverse of X'X for β, EC2);
+    e = y − Xβ; SSR = e'e; s² = SSR/(n − k); df_resid = n − k.
+    classical  V = s² (X'X)⁻¹                                         p-values from t(n − k)
+    HC0        V = (X'X)⁻¹ [Σ_t x_t x_t' e_t²] (X'X)⁻¹                     N(0, 1)
+    HC1        V = n/(n − k) · V_HC0                                      N(0, 1)
+    HAC        V = (X'X)⁻¹ · n·Ω̂ · (X'X)⁻¹, Ω̂ = ``covariance.long_run_cov``(x_t e_t, L, kernel,
+               demean=False), i.e. S = G0 + Σ_{l=1}^{L} w_l (G_l + G_l'), G_l = Σ_{t>l} (x_t e_t)(x_{t−l}
+               e_{t−l})'; × n/(n − k) iff ``small_sample``                N(0, 1)
+    cluster    V = c·(X'X)⁻¹ [Σ_g X_g'e_g e_g'X_g] (X'X)⁻¹, c = G/(G − 1)·(n − 1)/(n − k) (CR1, the default) or
+               1 (CR0, ``small_sample=False``)                              N(0, 1)
+    (``use_t`` overrides the reference distribution: True → t(n − k), False → N(0, 1).)
+    R² = 1 − SSR/TSS, TSS centred (Σ(y − ȳ)²) when X has a constant column, uncentred (y'y) otherwise
+    (statsmodels' rule); adjusted R² = 1 − (n − k_c)/(n − k)·(1 − R²), k_c = 1 with a constant column, else 0.
+
+    HAC lag (EC3): ``lags=None`` → Newey-West (1994) ⌊4(n/100)^{2/9}⌋ (``covariance.nw_lags``);
+    ``overlap=h`` (h-step overlapping observations, SPEC_GREEKS §3.7) → L = max(L, h − 1). Bartlett kernel by
+    default; the uniform kernel can make V non-PSD: a negative diagonal entry gives NaN SE, t and p for that
+    coefficient (named in ``diagnostics["negative_variance"]``; never floored, EC4).
+
+    Small-sample flag (EC3): ``small_sample=None`` means True for "cluster" (CR1) and False otherwise (the
+    statsmodels defaults: HAC ``use_correction=False``, cluster ``use_correction=True``). An explicit True
+    multiplies HAC by n/(n − k); an explicit False gives CR0 for "cluster". classical / HC0 / HC1 carry their
+    own fixed factors, so an explicit True there raises (it would be ignored); False is accepted.
+
+    rolling_ols (window W_t = the pairs (t − window, t], i.e. indices t − window + 1 … t; valid pairs only):
+    β_t = Σ(x − x̄)(y − ȳ)/Σ(x − x̄)², α_t = ȳ − β_t x̄ from centred per-window moments over
+    ``numpy.lib.stride_tricks.sliding_window_view`` (no raw cumulative sums: they cancel); without intercept
+    β_t = Σxy/Σx², α_t = 0. se(β_t) = √(s²/Σ(x − x̄)²) (√(s²/Σx²) without intercept), s² = SSR/(m − p), m the
+    valid pairs, p = 2 (1 without intercept). NaN before the first full window, when fewer than ``min_obs``
+    valid pairs remain (NaN pairs are dropped per window and counted), or when x is constant over the window's
+    valid pairs (all zero without intercept). Each window is summed position by position in a fixed order, so
+    an output depends only on its own window (point-in-time: future perturbation and append leave earlier
+    outputs bit-identical).
+
+Rank deficiency (EC2; ERRATA GV-12)
+    The rank is decided by a pivoted QR (``scipy.linalg.qr(..., pivoting=True)``) of X with unit-norm columns
+    (so a legitimate column on a tiny scale is not mistaken for a degenerate one), with tolerance
+    max(n, k)·eps·|R₀₀|. A rank-deficient X raises ValueError naming the degenerate column(s), the trailing
+    pivots beyond the numerical rank: an identically zero column (a constant-σ BS world's ν·Δσ regressor,
+    GV-12), or one of a duplicated pair.
+
+Units
+    Regression outputs carry the units of y and X (named by ``names``): params in units of y per unit of
+    x_j, bse likewise, cov in products of the params units, resid / fitted / y in units of y, SSR in units of
+    y², t-values and R² dimensionless, p-values probabilities. ``rolling_ols``: alpha in units of y, beta and
+    se_beta in units of y per unit of x, n_obs a count of pairs. No display scaling here.
+
+Measure (contract §0.5)
+    ``OLSResult`` / ``RollingOLS`` carry the ``measure=`` keyword (default "P"), or the label of a
+    ``dlab.data`` series passed as y / X / x (all series must agree; a "traded" series or ``measure="traded"``
+    gives "P": inference on observed data is P, EC8). An explicit ``measure`` other than "P" must equal a
+    series label.
+
+Input policy (contract §0.2 D-inf, EC2)
+    y 1-D (n,); X (n,) or (n, k) with k ≥ 1; both real-numeric (bools, strings, None refused). ±inf raises
+    naming the argument in every mode. NaN rows raise naming the argument unless ``missing="drop"`` (the
+    count and the original row indices go to ``diagnostics["n_dropped"]`` / ``["dropped_rows"]``). n > k
+    after dropping. ``groups`` (cluster only): one label per row, no NaN, G ≥ 2. ``lags`` / ``overlap`` /
+    a non-default ``kernel`` with a non-HAC ``cov`` and ``groups`` with a non-cluster ``cov`` raise (they
+    would be ignored). ``names``: one non-empty, unique string per column of X ("const" is prepended with
+    ``add_constant``). ``rolling_ols``: y, x 1-D of equal length, NaN pairs allowed (dropped per window),
+    ±inf raises; ``window`` an integer in [p + 1, n]; ``min_obs`` an integer in [p + 1, window] (default
+    ``window``).
+
+Sources: Phase 6 interface contract §0.3 EC1–EC4, GS7, §0.5, §2.1, §2.4; SPEC_GREEKS §3.7 (Newey-West with
+    the overlapping-observation correction, clustering by date), §9.1; SPEC_DERIVATIVES_LAB §3.10; catalog
+    GV.C09; IMPLEMENTATION_PLAN §1.5, §2.2; ERRATA GV-12 (rank deficiency of the BS-world design); Newey and
+    West (1987, 1994); White (1980); MacKinnon and White (1985) HC1; Cameron, Gelbach and Miller (2011) CR1.
+    Tag [M].
+
+Limitations
+    Dense linear algebra (no sparse / weighted / GLS variants; no fixed-effects absorption). Cluster
+    covariance is one-way (no two-way clustering). The HAC kernel is fixed-bandwidth (Bartlett / uniform; no
+    prewhitening). ``rolling_ols`` is univariate (one regressor plus an optional intercept) and reports the
+    classical slope SE only. Results are outside R1 (result objects with read-only arrays and Python-float
+    scalars).
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy import linalg, special
+
+from ..core.result import validate_measure
+from .covariance import (
+    KERNELS, _bool_arg, _freeze, _int_arg, _lrv, _numeric, _refuse_inf, _resolve_measure, _ro_array, _short,
+    _unwrap_series, nw_lags,
+)
+
+__all__ = ["COV_TYPES", "MISSING_POLICIES", "OLSResult", "ols", "RollingOLS", "rolling_ols"]
+
+#: covariance types of ``ols``
+COV_TYPES: tuple[str, ...] = ("classical", "HC0", "HC1", "HAC", "cluster")
+#: NaN-row policies of ``ols``
+MISSING_POLICIES: tuple[str, ...] = ("raise", "drop")
+
+_OLS_UNITS: Mapping[str, str] = MappingProxyType({
+    "params": "units of y per unit of the column x_j (columns named by `names`)",
+    "bse": "units of the matching params",
+    "cov": "products of the params units (entry (i, j): units of b_i times units of b_j)",
+    "tvalues": "dimensionless",
+    "pvalues": "probability",
+    "resid": "units of y",
+    "fitted": "units of y",
+    "y": "units of y",
+    "X": "units of each column x_j",
+    "r2": "dimensionless",
+    "r2_adj": "dimensionless",
+    "ssr": "units of y squared",
+    "nobs": "observations",
+    "k": "columns",
+    "df_resid": "observations",
+    "lags": "observations",
+    "n_groups": "clusters",
+})
+
+_ROLL_UNITS: Mapping[str, str] = MappingProxyType({
+    "alpha": "units of y",
+    "beta": "units of y per unit of x",
+    "se_beta": "units of y per unit of x",
+    "n_obs": "valid (y, x) pairs in the window",
+    "window": "observations (pairs)",
+    "min_obs": "pairs",
+})
+
+_ROLL_NOTE = ("beta[t] uses the pairs (t - window, t] and is the coefficient to hold from close t; a bar-t "
+              "signal uses beta[t - 1] (same-bar leakage otherwise)")
+
+
+# --------------------------------------------------------------------------------------------- #
+# result types
+# --------------------------------------------------------------------------------------------- #
+@dataclass(frozen=True, kw_only=True, eq=False)
+class OLSResult:
+    """One OLS fit (module docstring for the equations, units and labels).
+
+    params, bse, tvalues, pvalues (k,); cov (k, k); pvalue_dist "t" | "normal"; resid, fitted (n,); r2,
+    r2_adj, ssr (Python floats); nobs, k, df_resid (ints); cov_type; lags (HAC only); kernel (HAC only);
+    small_sample (whether the EC3 factor was applied); n_groups (cluster only); names (k,); measure; units;
+    diagnostics (rank, condition (raw √(λmax/λmin) of X'X), n_dropped, dropped_rows, overlap, lag_rule,
+    has_constant, r2_kind, r2_undefined, negative_variance, small_sample_factor, s2, missing); y, X: the
+    response and design actually fitted (after ``missing="drop"`` and ``add_constant``; ``partial_r2`` and
+    ``wald_test`` of gate G1 reuse them). Arrays are read-only copies; eq=False; outside R1.
+    """
+
+    params: np.ndarray
+    bse: np.ndarray
+    cov: np.ndarray
+    tvalues: np.ndarray
+    pvalues: np.ndarray
+    pvalue_dist: str
+    resid: np.ndarray
+    fitted: np.ndarray
+    r2: float
+    r2_adj: float
+    ssr: float
+    nobs: int
+    k: int
+    df_resid: int
+    cov_type: str
+    lags: int | None
+    kernel: str | None
+    small_sample: bool
+    n_groups: int | None
+    names: tuple[str, ...]
+    measure: str = "P"
+    units: Mapping[str, str]
+    diagnostics: Mapping[str, Any]
+    y: np.ndarray = field(repr=False)
+    X: np.ndarray = field(repr=False)
+
+    def __post_init__(self) -> None:
+        put = object.__setattr__
+        for f in ("params", "bse", "cov", "tvalues", "pvalues", "resid", "fitted", "y", "X"):
+            put(self, f, _ro_array(getattr(self, f)))
+        for f in ("r2", "r2_adj", "ssr"):
+            put(self, f, float(getattr(self, f)))
+        for f in ("nobs", "k", "df_resid"):
+            put(self, f, _int_arg(getattr(self, f), f"OLSResult.{f}", lo=0))
+        if self.lags is not None:
+            put(self, "lags", _int_arg(self.lags, "OLSResult.lags", lo=0))
+        if self.n_groups is not None:
+            put(self, "n_groups", _int_arg(self.n_groups, "OLSResult.n_groups", lo=2))
+        if self.cov_type not in COV_TYPES:
+            raise ValueError(f"OLSResult.cov_type must be one of {COV_TYPES}, got {_short(self.cov_type)}")
+        if self.pvalue_dist not in ("t", "normal"):
+            raise ValueError(f"OLSResult.pvalue_dist must be 't' or 'normal', got {_short(self.pvalue_dist)}")
+        put(self, "small_sample", bool(self.small_sample))
+        put(self, "names", tuple(str(s) for s in self.names))
+        k = self.k
+        if (self.params.shape != (k,) or self.bse.shape != (k,) or self.cov.shape != (k, k)
+                or len(self.names) != k):
+            raise ValueError("OLSResult: params / bse / names must have k entries and cov must be (k, k)")
+        put(self, "measure", validate_measure(self.measure))
+        put(self, "units", MappingProxyType({str(a): str(b) for a, b in self.units.items()}))
+        put(self, "diagnostics", _freeze(dict(self.diagnostics)))
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class RollingOLS:
+    """Trailing-window OLS of y on x (module docstring).
+
+    alpha, beta, se_beta, n_obs: (n,) read-only arrays, NaN before the first full window (n_obs holds the
+    valid-pair count of every full window); window, min_obs (ints); fit_intercept; point_in_time (True:
+    beta[t] uses the pairs (t − window, t]); measure; units; diagnostics (n_nan_pairs, var_x_zero,
+    n_insufficient, first_valid_index, window_rule, signal_note). eq=False; outside R1.
+    """
+
+    alpha: np.ndarray
+    beta: np.ndarray
+    se_beta: np.ndarray
+    n_obs: np.ndarray
+    window: int
+    min_obs: int
+    fit_intercept: bool
+    point_in_time: bool = True
+    measure: str = "P"
+    units: Mapping[str, str]
+    diagnostics: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        put = object.__setattr__
+        for f in ("alpha", "beta", "se_beta", "n_obs"):
+            put(self, f, _ro_array(getattr(self, f)))
+        if not (self.alpha.shape == self.beta.shape == self.se_beta.shape == self.n_obs.shape):
+            raise ValueError("RollingOLS: alpha, beta, se_beta and n_obs must have one shape")
+        put(self, "window", _int_arg(self.window, "RollingOLS.window", lo=1))
+        put(self, "min_obs", _int_arg(self.min_obs, "RollingOLS.min_obs", lo=1))
+        put(self, "fit_intercept", bool(self.fit_intercept))
+        put(self, "point_in_time", bool(self.point_in_time))
+        put(self, "measure", validate_measure(self.measure))
+        put(self, "units", MappingProxyType({str(a): str(b) for a, b in self.units.items()}))
+        put(self, "diagnostics", _freeze(dict(self.diagnostics)))
+
+
+# --------------------------------------------------------------------------------------------- #
+# ols
+# --------------------------------------------------------------------------------------------- #
+def _names(names: Any, kx: int, add_constant: bool) -> tuple[str, ...]:
+    if names is None:
+        out = tuple(f"x{j}" for j in range(kx))
+    else:
+        if isinstance(names, (str, bytes)) or not hasattr(names, "__len__"):
+            raise ValueError(f"names must be a sequence of {kx} column names, got {_short(names)}")
+        out = tuple(names)
+        if len(out) != kx:
+            raise ValueError(f"names must hold one name per column of X ({kx}), got {len(out)}")
+        if any(not isinstance(s, str) or not s for s in out):
+            raise ValueError(f"names must be non-empty strings, got {_short(out)}")
+    if add_constant:
+        out = ("const",) + out
+    if len(set(out)) != len(out):
+        raise ValueError(f"names must be unique (add_constant prepends 'const'), got {out}")
+    return out
+
+
+def _groups(groups: Any, n: int) -> np.ndarray:
+    g = np.asarray(groups)
+    if g.ndim != 1 or g.shape[0] != n:
+        raise ValueError(f"groups must hold one label per row of X ({n}), got shape {g.shape}")
+    if g.dtype.kind == "f" and not np.isfinite(g).all():
+        raise ValueError("groups must not hold NaN / inf labels")
+    if g.dtype == object and any(v is None for v in g):
+        raise ValueError("groups must not hold None labels")
+    return g
+
+
+def _has_constant(X: np.ndarray) -> bool:
+    """True when some column is constant and non-zero (an intercept)."""
+    return bool(np.any(np.all(X == X[0], axis=0) & (X[0] != 0.0)))
+
+
+def _qr_solve(X: np.ndarray, y: np.ndarray, names: tuple[str, ...]) -> tuple[np.ndarray, np.ndarray]:
+    """(β, (X'X)⁻¹) from a pivoted QR of the unit-norm columns; raises on rank deficiency (EC2, GV-12)."""
+    n, k = X.shape
+    norms = np.sqrt(np.einsum("ij,ij->j", X, X))
+    scale = np.where(norms > 0.0, norms, 1.0)
+    Q, R, piv = linalg.qr(X / scale, mode="economic", pivoting=True, check_finite=False)
+    d = np.abs(np.diag(R))
+    tol = max(n, k) * np.finfo(np.float64).eps * (d[0] if d.size else 0.0)
+    rank = int(np.count_nonzero(d > tol))
+    if rank < k or not np.all(norms > 0.0):
+        bad = sorted(set(int(j) for j in piv[rank:]) | set(int(j) for j in np.flatnonzero(norms == 0.0)))
+        raise ValueError(
+            f"X is rank-deficient (numerical rank {rank} of {k} columns); degenerate column(s): "
+            f"{[names[j] for j in bad]} (identically zero or a linear combination of the other columns). "
+            "Drop the column (ERRATA GV-12: in a constant-sigma Black-Scholes world the nu*dsigma regressor "
+            "is identically zero) or give the design a non-degenerate regressor.")
+    eye = np.eye(k)
+    Rinv = linalg.solve_triangular(R, eye, lower=False, check_finite=False)
+    b_piv = Rinv @ (Q.T @ y)
+    beta_s = np.empty(k)
+    beta_s[piv] = b_piv
+    A = Rinv @ Rinv.T
+    inv_s = np.empty((k, k))
+    inv_s[np.ix_(piv, piv)] = A
+    beta = beta_s / scale
+    XtXi = inv_s / np.outer(scale, scale)
+    return beta, 0.5 * (XtXi + XtXi.T)
+
+
+def ols(y: Any, X: Any, *, add_constant: bool = False, cov: str = "classical", lags: Any = None,
+        kernel: str = "bartlett", overlap: Any = None, groups: Any = None, small_sample: Any = None,
+        use_t: Any = None, missing: str = "raise", names: Any = None, measure: str = "P") -> OLSResult:
+    """OLS of ``y`` on ``X`` with the covariance ``cov`` ∈ {"classical", "HC0", "HC1", "HAC", "cluster"}
+    (module docstring for the equations, the rank rule, labels and the input policy).
+
+    HAC: ``lags`` L (None → Newey-West 1994), ``kernel`` "bartlett" | "uniform", ``overlap=h`` → L =
+    max(L, h − 1). Cluster: ``groups`` (one label per row, G ≥ 2). ``small_sample``: None → True for
+    "cluster" (CR1), False otherwise. ``use_t``: None → t(n − k) for "classical", N(0, 1) otherwise.
+    ``missing``: "raise" (default) or "drop" (recorded). ``names``: one per column of X ("const" prepended
+    with ``add_constant``). Returns an ``OLSResult``.
+    """
+    # ---- options -----------------------------------------------------------------------------
+    if cov not in COV_TYPES:
+        raise ValueError(f"cov must be one of {COV_TYPES}, got {_short(cov)}")
+    if kernel not in KERNELS:
+        raise ValueError(f"kernel must be one of {KERNELS}, got {_short(kernel)}")
+    if missing not in MISSING_POLICIES:
+        raise ValueError(f"missing must be one of {MISSING_POLICIES}, got {_short(missing)}")
+    add_constant = _bool_arg(add_constant, "add_constant")
+    if use_t is not None:
+        use_t = _bool_arg(use_t, "use_t")
+    if small_sample is not None:
+        small_sample = _bool_arg(small_sample, "small_sample")
+    if cov != "HAC":
+        for arg, val in (("lags", lags), ("overlap", overlap)):
+            if val is not None:
+                raise ValueError(f"{arg} applies to cov='HAC' only (got cov={cov!r}); it would be ignored")
+        if kernel != "bartlett":
+            raise ValueError(f"kernel applies to cov='HAC' only (got cov={cov!r}); it would be ignored")
+    if cov != "cluster" and groups is not None:
+        raise ValueError(f"groups applies to cov='cluster' only (got cov={cov!r}); it would be ignored")
+    if cov == "cluster" and groups is None:
+        raise ValueError("cov='cluster' needs groups (one cluster label per row)")
+    if cov in ("classical", "HC0", "HC1") and small_sample is True:
+        raise ValueError(f"small_sample=True applies to cov='HAC' / 'cluster' only; cov={cov!r} has its own "
+                         "fixed finite-sample factor (use cov='HC1' for n/(n - k) on HC0)")
+    L_given = None if lags is None else _int_arg(lags, "lags", lo=0)
+    h = None if overlap is None else _int_arg(overlap, "overlap", lo=1)
+
+    # ---- data --------------------------------------------------------------------------------
+    y_raw, y_lab = _unwrap_series(y)
+    X_raw, X_lab = _unwrap_series(X)
+    label = _resolve_measure(measure, [("y", y_lab), ("X", X_lab)])
+    yv = _numeric(y_raw, "y")
+    if yv.ndim != 1:
+        raise ValueError(f"y must be 1-D (n,), got shape {yv.shape}")
+    Xv = _numeric(X_raw, "X")
+    if Xv.ndim == 1:
+        Xv = Xv[:, None]
+    if Xv.ndim != 2 or Xv.shape[1] == 0:
+        raise ValueError(f"X must be (n,) or (n, k) with k >= 1, got shape {np.shape(X_raw)}")
+    if Xv.shape[0] != yv.shape[0]:
+        raise ValueError(f"X must have one row per observation of y ({yv.shape[0]}), got {Xv.shape[0]} rows")
+    _refuse_inf(yv, "y")
+    _refuse_inf(Xv, "X")
+    col_names = _names(names, Xv.shape[1], add_constant)
+    g = _groups(groups, yv.shape[0]) if cov == "cluster" else None
+
+    y_nan = np.isnan(yv)
+    X_nan = np.isnan(Xv).any(axis=1)
+    bad = y_nan | X_nan
+    dropped = np.flatnonzero(bad)
+    if dropped.size:
+        if missing == "raise":
+            which = " and ".join(a for a, m in (("y", y_nan), ("X", X_nan)) if m.any())
+            raise ValueError(f"{which} hold NaN in {dropped.size} row(s) (first at row {int(dropped[0])}); "
+                             "pass missing='drop' to drop them (recorded)")
+        keep = ~bad
+        yv, Xv = yv[keep], Xv[keep]
+        if g is not None:
+            g = g[keep]
+    if add_constant:
+        Xv = np.column_stack([np.ones(Xv.shape[0]), Xv])
+    n, k = Xv.shape
+    if n <= k:
+        raise ValueError(f"X has {k} columns but only {n} usable rows: OLS needs more rows than columns")
+
+    # ---- fit ---------------------------------------------------------------------------------
+    beta, XtXi = _qr_solve(Xv, yv, col_names)
+    fitted = Xv @ beta
+    resid = yv - fitted
+    ssr = float(resid @ resid)
+    df = n - k
+    s2 = ssr / df
+
+    L = None
+    lag_rule = None
+    factor = 1.0
+    n_groups = None
+    ss = (cov == "cluster") if small_sample is None else small_sample
+    if cov == "classical":
+        V = s2 * XtXi
+        ss = False
+    elif cov in ("HC0", "HC1"):
+        Xu = Xv * resid[:, None]
+        V = XtXi @ (Xu.T @ Xu) @ XtXi
+        if cov == "HC1":
+            V = V * (n / df)
+        ss = False
+    elif cov == "HAC":
+        if L_given is None:
+            L, lag_rule = nw_lags(n, "nw1994"), "nw1994"
+        else:
+            L, lag_rule = L_given, "given"
+        if h is not None:
+            L = max(L, h - 1)
+        if L > n - 1:
+            arg = "overlap" if (h is not None and h - 1 == L and (L_given is None or L_given < L)) else "lags"
+            raise ValueError(f"{arg}: the HAC lag {L} must be <= n - 1 = {n - 1}")
+        Xu = Xv * resid[:, None]
+        V = XtXi @ (n * _lrv(Xu, L, kernel, demean=False)) @ XtXi
+        if ss:
+            factor = n / df
+    else:
+        labels, inv = np.unique(g, return_inverse=True)
+        n_groups = int(labels.size)
+        if n_groups < 2:
+            raise ValueError(f"groups must hold at least 2 clusters, got {n_groups}")
+        Xu = Xv * resid[:, None]
+        sums = np.zeros((n_groups, k))
+        np.add.at(sums, np.asarray(inv).reshape(-1), Xu)
+        V = XtXi @ (sums.T @ sums) @ XtXi
+        if ss:
+            factor = n_groups / (n_groups - 1.0) * (n - 1.0) / df
+    V = 0.5 * (V + V.T) * factor
+
+    var = np.diag(V).copy()
+    ok = var >= 0.0
+    bse = np.full(k, np.nan)
+    bse[ok] = np.sqrt(var[ok])
+    t_dist = (cov == "classical") if use_t is None else use_t
+    tv = np.full(k, np.nan)
+    pv = np.full(k, np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        tv[ok] = beta[ok] / bse[ok]
+    fin = ok & ~np.isnan(tv)
+    neg_abs = -np.abs(tv[fin])
+    # two-sided p = 2 P(T <= -|t|): t(df) by stdtr, N(0, 1) by ndtr (ufuncs; = 2 sf(|t|))
+    pv[fin] = 2.0 * (special.stdtr(df, neg_abs) if t_dist else special.ndtr(neg_abs))
+
+    const = _has_constant(Xv)
+    tss = float(np.sum((yv - yv.mean()) ** 2)) if const else float(yv @ yv)
+    if tss > 0.0:
+        r2 = 1.0 - ssr / tss
+        r2_adj = 1.0 - (n - (1 if const else 0)) / df * (1.0 - r2)
+    else:
+        r2 = r2_adj = float("nan")
+    sv = np.linalg.svd(Xv, compute_uv=False)
+
+    diagnostics = {
+        "rank": k,
+        "condition": float(sv[0] / sv[-1]),
+        "n_dropped": int(dropped.size),
+        "dropped_rows": dropped.astype(np.int64),
+        "overlap": h,
+        "lag_rule": lag_rule,
+        "has_constant": const,
+        "r2_kind": "centred" if const else "uncentred",
+        "r2_undefined": not (tss > 0.0),
+        "negative_variance": tuple(col_names[j] for j in np.flatnonzero(~ok)),
+        "small_sample_factor": float(factor),
+        "s2": float(s2),
+        "missing": missing,
+    }
+    return OLSResult(
+        params=beta, bse=bse, cov=V, tvalues=tv, pvalues=pv, pvalue_dist="t" if t_dist else "normal",
+        resid=resid, fitted=fitted, r2=r2, r2_adj=r2_adj, ssr=ssr, nobs=n, k=k, df_resid=df,
+        cov_type=cov, lags=L, kernel=kernel if cov == "HAC" else None, small_sample=ss,
+        n_groups=n_groups, names=col_names, measure=label, units=_OLS_UNITS, diagnostics=diagnostics,
+        y=yv, X=Xv)
+
+
+# --------------------------------------------------------------------------------------------- #
+# rolling_ols
+# --------------------------------------------------------------------------------------------- #
+def rolling_ols(y: Any, x: Any, *, window: Any, min_obs: Any = None, fit_intercept: bool = True,
+                measure: str = "P") -> RollingOLS:
+    """Trailing-window OLS of ``y`` on one regressor ``x`` over the pairs (t − window, t] (module docstring).
+
+    ``window``: integer in [p + 1, n] (p = 2 with intercept, 1 without); ``min_obs``: valid pairs required in
+    a window (default ``window``; in [p + 1, window]); ``fit_intercept``: True (default) or False (α = 0).
+    NaN pairs are dropped per window and counted; ±inf raises. ``beta[t]`` is the coefficient to hold from
+    close t (point-in-time); a bar-t signal uses ``beta[t − 1]``. Returns a ``RollingOLS``.
+    """
+    fit_intercept = _bool_arg(fit_intercept, "fit_intercept")
+    p = 2 if fit_intercept else 1
+    y_raw, y_lab = _unwrap_series(y)
+    x_raw, x_lab = _unwrap_series(x)
+    label = _resolve_measure(measure, [("y", y_lab), ("x", x_lab)])
+    yv = _numeric(y_raw, "y")
+    xv = _numeric(x_raw, "x")
+    if yv.ndim != 1:
+        raise ValueError(f"y must be 1-D (n,), got shape {yv.shape}")
+    if xv.ndim != 1:
+        raise ValueError(f"x must be 1-D (n,) (one regressor), got shape {xv.shape}")
+    if xv.shape != yv.shape:
+        raise ValueError(f"x must have the length of y ({yv.size}), got {xv.size}")
+    _refuse_inf(yv, "y")
+    _refuse_inf(xv, "x")
+    n = yv.size
+    w = _int_arg(window, "window", lo=p + 1)
+    if w > n:
+        raise ValueError(f"window must be <= len(y) = {n}, got {w}")
+    m_req = w if min_obs is None else _int_arg(min_obs, "min_obs", lo=p + 1)
+    if m_req > w:
+        raise ValueError(f"min_obs must be <= window ({w}), got {m_req}")
+
+    valid_pair = np.isfinite(yv) & np.isfinite(xv)
+    xf = np.where(valid_pair, xv, 0.0)
+    yf = np.where(valid_pair, yv, 0.0)
+    mf = valid_pair.astype(np.float64)
+    Xw = sliding_window_view(xf, w)
+    Yw = sliding_window_view(yf, w)
+    Mw = sliding_window_view(mf, w)
+    Lw = sliding_window_view(np.where(valid_pair, xv, np.inf), w)     # invalid pairs never set the range
+    Hw = sliding_window_view(np.where(valid_pair, xv, -np.inf), w)
+    rows = n - w + 1
+
+    # pass 1: counts, sums and the range of x (position by position: a fixed order per window)
+    cnt = np.zeros(rows)
+    sx = np.zeros(rows)
+    sy = np.zeros(rows)
+    xmin = np.full(rows, np.inf)
+    xmax = np.full(rows, -np.inf)
+    for j in range(w):
+        cnt += Mw[:, j]
+        sx += Xw[:, j]
+        sy += Yw[:, j]
+        np.minimum(xmin, Lw[:, j], out=xmin)
+        np.maximum(xmax, Hw[:, j], out=xmax)
+    enough = cnt >= m_req
+    if fit_intercept:
+        degenerate = ~(xmax > xmin)
+    else:
+        degenerate = (xmin == 0.0) & (xmax == 0.0)
+    good = enough & ~degenerate
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if fit_intercept:
+            mx = np.where(good, sx / cnt, 0.0)
+            my = np.where(good, sy / cnt, 0.0)
+        else:
+            mx = np.zeros(rows)
+            my = np.zeros(rows)
+        # pass 2: centred cross-moments
+        sxx = np.zeros(rows)
+        sxy = np.zeros(rows)
+        for j in range(w):
+            dx = (Xw[:, j] - mx) * Mw[:, j]
+            dy = (Yw[:, j] - my) * Mw[:, j]
+            sxx += dx * dx
+            sxy += dx * dy
+        beta = np.where(good, sxy / np.where(good, sxx, 1.0), np.nan)
+        b0 = np.where(good, beta, 0.0)
+        # pass 3: residual sum of squares
+        ssr = np.zeros(rows)
+        for j in range(w):
+            r = ((Yw[:, j] - my) - b0 * (Xw[:, j] - mx)) * Mw[:, j]
+            ssr += r * r
+        se = np.where(good, np.sqrt(ssr / np.where(good, cnt - p, 1.0) / np.where(good, sxx, 1.0)), np.nan)
+    alpha_w = np.where(good, (my - b0 * mx) if fit_intercept else 0.0, np.nan)
+
+    out = {name: np.full(n, np.nan) for name in ("alpha", "beta", "se_beta", "n_obs")}
+    out["alpha"][w - 1:] = alpha_w
+    out["beta"][w - 1:] = beta
+    out["se_beta"][w - 1:] = se
+    out["n_obs"][w - 1:] = cnt
+    first = np.flatnonzero(good)
+    diagnostics = {
+        "n_nan_pairs": int(np.count_nonzero(~valid_pair)),
+        "var_x_zero": int(np.count_nonzero(enough & degenerate)),
+        "n_insufficient": int(np.count_nonzero(~enough)),
+        "first_valid_index": int(first[0] + w - 1) if first.size else None,
+        "window_rule": "(t - window, t]",
+        "signal_note": _ROLL_NOTE,
+    }
+    return RollingOLS(alpha=out["alpha"], beta=out["beta"], se_beta=out["se_beta"], n_obs=out["n_obs"],
+                      window=w, min_obs=m_req, fit_intercept=fit_intercept, point_in_time=True,
+                      measure=label, units=_ROLL_UNITS, diagnostics=diagnostics)

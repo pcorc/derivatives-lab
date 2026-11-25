@@ -19,7 +19,9 @@ definitions  — Leg, BufferCapTerms, SetStructure, Clock, result dataclasses, s
 marks        — VolMarks, FlatVol, LogMoneynessSkew, PerLegMarks, ShiftedMarks (§4; DO.C02).
 pricing      — PackagePricer adapters (BS marks, lattice, PDE, Merton, Heston), deep-leg check,
                implied smiles, variance_matched_sigma (§5; DO.C04-DO.C06).
-bridge       — a structure as a four-row dlab.exposure Book; price_structure (§3; DO.C10, DO.C12).
+ladder       — QuoteLadder, LadderPricer, LadderArbitrageError (Phase 6 contract §1.2, §10; DO.C03,
+               DO.C07, DO.C14; a stub until Phase 6 gate G9).
+bridge      — a structure as a four-row dlab.exposure Book; price_structure (§3; DO.C10, DO.C12).
 fixtures     — Ticket A / B, the shared mock, F1 / F2 / F5 inputs and pricer builders (§3.2).
 roll         — solve_plug (§6; DO.C08).
 mark         — mark_structure, payoff_profile, mark_curve (§7; DO.C09, DO.C13).
@@ -83,6 +85,7 @@ from .pricing import (
     implied_smile,
     variance_matched_sigma,
 )
+from .ladder import LadderArbitrageError, LadderPricer, QuoteLadder
 from .bridge import (
     StructurePricing,
     price_structure,
@@ -133,6 +136,8 @@ __all__ = [
     # pricing (§5)
     "PackagePricer", "BSMarksPricer", "LatticePricer", "FDMPricer", "MertonPricer", "HestonPricer",
     "DeepLegCheck", "deep_leg_check", "SmileResult", "implied_smile", "variance_matched_sigma",
+    # ladder (Phase 6 contract §1.2, §10.1; G0 stub, B9 at G9)
+    "QuoteLadder", "LadderPricer", "LadderArbitrageError",
     # bridge (§3.1)
     "structure_book", "structure_policy", "structure_snapshot", "price_structure",
     "StructurePricing",

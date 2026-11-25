@@ -2175,3 +2175,159 @@ engine Phase 5 does not edit and stays open (owner decision in CHANGELOG v0.6.0)
 - *Issue:* At large σ√T the exact-terminal-sampling estimator (default antithetic sampling and an in-sample control variate) fails silently. The mean of S_T is carried by draws near Z = σ√T standard deviations, which a sample of practical size never reaches. The estimate misses by many orders of magnitude more than its reported standard error, the result depends on the numpy version, and no warning or error diagnostic is set. The reported SE then measures nothing, which breaks the AGENTS "no silent failure" rule.
 - *Evidence:* `monte_carlo.price(100, 110, 1000, 0.05, 0.4, 0, "call", n_paths=20_000, seed=0)` (σ√T = 12.6) returns 101.933 with stderr 2.8e-16 and `diagnostics["warnings"]` None on numpy 2.5.5 (99.864 on numpy 1.26.4). The exact call is S − K e^{−rT} + put, within 2.1e-20 of 100 (0 ≤ put ≤ K e^{−50}); oracle BS gives 100.0. At σ 0.2 (σ√T 6.3) it returns 99.990 with stderr 5.8e-5 (z = −170 against 100.0). During the build a vector-strike call inside `check_model` returned 920.8 at one strike. The Phase 5 bounds battery flags the first case (B9, Theorem 3: S − K·P ≤ f ≤ S) as an ERROR; `monte_carlo.py` is not edited in Phase 5.
 - *Correction:* The engine must not report a number when the sample cannot represent the payoff distribution: return NaN plus a diagnostic (or at least a warning) when σ√T exceeds a validated limit, or when the sample fails a degeneracy check (for example, the sample mean of the discounted S_T misses S·e^{−qT} by many standard errors, or the SE is at rounding level relative to the payoffs). Until then, keep σ√T modest for Monte Carlo (the Phase 5 battery's MC policy uses τ_long ≤ 10) and check MC prices with `dlab.diagnostics.check_model` (B9).
+
+## Phase 6 additions (2026-11-24)
+
+Found while designing plan Phase 6 (P-measure volatility: econometrics, innovation laws and the law pricer, GARCH-family
+forecasting and evaluation, the forecast bridge and the VRP, rough volatility, Greek surfaces, the quote ladder). Each
+item was first measured by the Phase 6 interface contract's readers and critics with their own numpy/scipy scripts.
+At wave 0 (gate G0) the lead **re-measured every number below** on numpy 2.5.5 / scipy 1.18.1, in two ways:
+- the deterministic values with independent numpy/scipy re-computations: own session counts, own BSM, own
+  Gauss-Legendre law pricer with a log_ndtr · expm1 deep-OTM reference, scipy PCHIP with exact interval f'' and f';
+- the Monte Carlo values by re-running the readers' seeded designs (numpy/scipy only, no `dlab` import); every
+  printed value reproduced.
+
+The same reference computations are ported into the independent Phase 6 test oracle package
+`src/dlab/tests/_p6_oracle/` (one module per domain, self-tested in `tests/infra/test_p6_oracle_<domain>.py`; it
+imports no `dlab` code beyond the repository's earlier test oracles). The tests take their goldens from that package.
+Values labelled "dlab" are read-only measurements of the pre-Phase-6 library.
+
+Id map at kickoff, re-derived from the entry headings at commit 2cc035c (next free ids GV-23, RV-23, MS-32, DO-28,
+HP-30, VS-24, ME-29, BS-26): GV-23 … GV-30 → GV-23 … GV-30, RV-23 … RV-27 → RV-23 … RV-27, DO-28 → DO-28. The
+GARCH index-convention entry drafted as MS-31 is MS-32, because the Phase 5 close-out consumed MS-31.
+
+Notation: A = 252 sessions per year (display annualization only); n = close-to-close sessions in (asof, expiry]
+with an explicit holiday list; T_cal = ACT/365F years; TV = total variance over the n sessions (decimal², summed).
+κ⁻ = E[z²·1(z < 0)]; z_B(m, α) = Φ⁻¹(1 − α/(2m)). GARCH orders follow the `arch` package convention (MS-32).
+
+### New entries
+
+**GV-23** · ADDITIONAL (M) · §6 A13 and §8 Phase 1 acceptance ("EWMA bridge σ flat in n; GARCH bridge σ → long-run")
+- *Issue:* Once total variance is matched (GV-15), the pricing σ_BS = √(TV/T_cal) is not flat for a flat per-session forecast, and its GARCH limit is not the A-annualized long-run vol.
+- *Evidence:* constant per-session variance 0.18²/252:
+  - σ_BS = 0.185511 (2026-11-02 → 12-02, n 22 in 30 calendar days);
+  - 0.181246 (n 21 over Thanksgiving, 2026-11-24 → 12-24 with holiday 2026-11-26);
+  - 0.125071 (Fri → Mon, n 1, T 3/365);
+  - 0.153181 (Wed → Fri over Thanksgiving, n 1, T 2/365);
+  - 0.216630 (Thu → Fri, n 1, T 1/365);
+  - 0.179643 (one year 2026-11-24 → 2027-11-24 with 10 exchange holidays, n 251).
+
+  The material defect is the non-flat σ_BS at short n, from weekend and holiday jumps. Over long horizons GARCH
+  (ω, α, β) = (1e-6, .08, .90) tends to √(σ̄²·n/T_cal). Sessions per calendar year are about 251–252, so the gap to
+  √(252·σ̄²) = 0.1122497216 is only √(n/(A·T_cal)) − 1 (−0.20% at 251 sessions: 0.112027 vs 0.112250).
+- *Correction:* State the flatness and long-run acceptances on the session basis (the per-session path, or √(A·E σ²)), and assert σ_BS²·T_cal = TV exactly.
+
+**GV-24** · ADDITIONAL (L) · §3.9 QLIKE
+- *Issue:* The normalized form h/f − ln(h/f) − 1 is +∞ at a zero proxy, and the squared return of an unchanged close is exactly 0.
+- *Evidence:* proxy 0, f 1e-4: normalized +∞; Patton h/f + ln f = −9.210340371976. On proxy [1, 2, .5, 3]e-4 with f1 [1.2, 1.5, .8, 2.0]e-4 and f2 [.9, 2.5, .4, 2.6]e-4, the normalized and Patton loss differentials agree to ≤ 8.9e-16 (rounding).
+- *Correction:* Use the Patton form for averages and DM. Report the normalized mean only on rows with proxy > 0, with the excluded count.
+
+**GV-25** · ADDITIONAL (M) · §3.9 "DM on loss differentials (HAC variance)" (kernel unspecified)
+- *Issue:* Bartlett with lag h − 1 is oversized for h-step overlapping forecasts.
+- *Evidence:* MA(4) loss differential, n 200, 4000 replications, nominal size .05 (se .0034):
+  - Bartlett + HLN: 0.1067 at L 4 (0.1080 in a second, independently seeded 4000-replication design), 0.0963 at L 8, 0.0815 at L 12;
+  - uniform kernel without HLN: 0.0643;
+  - uniform + HLN + t_{n−1}: 0.0550;
+  - iid differential (h = 1), uniform + HLN: 0.0542.
+- *Correction:* Default to the DM (1995) uniform kernel with lag h − 1, the HLN (1997) correction and t_{n−1}. Use Bartlett only as a flagged fallback when the uniform variance is ≤ 0.
+
+**GV-26** · ADDITIONAL (M) · §3.9 Mincer-Zarnowitz (levels)
+- *Issue:* With a squared-return proxy, the levels HAC Wald test of (a, b) = (0, 1) is oversized even when the forecast is the true conditional variance.
+- *Evidence:* 400 replications, NW94 lags. Levels size 0.165 (n 2000, mean b̂ 0.903) and 0.128 (n 10000, mean b̂ 0.964). The Patton-Sheppard form, h/f regressed on [1/f, 1], gives 0.075 and 0.052 (se .011).
+- *Correction:* Report both forms; use the GLS form for inference and acceptance tests.
+
+**GV-27** · ADDITIONAL (L) · §9.5 / catalog GV.C17 ("true params within 2 SE at n = 5000"); §6 A11 ("params vs arch to 1e-4 relative")
+- *Issue:* A joint 2-SE rule on three parameters fails at a known rate, so a fixed-seed test depends on the seed. Agreement with `arch` to 1e-4 relative in the parameters is set by optimizer stopping, not by the model.
+- *Evidence:* GARCH (1e-6, .08, .90), n 5000, own QMLE, 60 seeds:
+  - per-parameter 2-SE coverage 0.967 / 0.950 / 0.950;
+  - joint coverage 0.933 (seeds 7, 13, 27 and 45 fail);
+  - within z_B(3, .01) = 2.935: 60 of 60;
+  - seed 0: ω̂ 8.29402e-7 (SE 1.936e-7, 23% relative).
+- *Correction:* Use per-parameter Bonferroni bands z_B(3, .01) plus a slow coverage test. Compare with `arch` at fixed parameters (σ² path and log-likelihood, rtol 1e-10), and require fitted parameters within 0.05·SE.
+
+**GV-28** · ADDITIONAL (M) · §6 A9 x_max rule ("tail mass < 1e-14"; extends GV-22)
+- *Issue:* An absolute tail criterion bounds the absolute price error, not the relative one, so deep-OTM prices and wing IVs are corrupted.
+- *Evidence:* Normal law, S 100, T .5, r .03, q .01, σ .2, K on linspace(30, 300, 541), OTM side by composite Gauss-Legendre in payoff form, against a log_ndtr · expm1 reference.
+  - With the absolute limit z_hi = s + 8.5, the relative error is 3.07e-8 for OTM ≥ 1e-10·F, 2.37e-6 for ≥ 1e-12·F, 5.8e-3 for ≥ 1e-16·F, and 101% at the smallest OTM price on the grid (3.9e-20·F, K 30).
+  - With a strike-relative limit (z ≥ z_k + 12), the error is ≤ 5.8e-13 over the whole grid, down to 3.9e-20·F. The implied vol stays flat to 1.6e-15 for OTM ≥ 1e-14·F.
+- *Correction:* Make the limits strike-relative as well (tail ≤ ε_rel × the OTM integral), and integrate the OTM side directly.
+
+**GV-29** · ADDITIONAL (L) · §9.6 ("variance-matched non-normal laws change wings, barely change ATM; expect D2 differences small at ATM")
+- *Issue:* False for the Track D laws.
+- *Evidence:* S 100, T .5, r .03, q .01, σ .2.
+  - Laplace ATM-forward IV 0.17822626 (−2.18 vol points).
+  - D2 Laplace − BS at K 70 / 85 / 100 / 115 / 130: +0.071075 / +0.055729 / −0.620037 / +0.097137 / +0.279329. The largest absolute difference is at the money.
+  - Truncated t (ν 4, c 10) ATM IV 0.18042693.
+- *Correction:* Expect the ATM IV ≈ σ·E|Z|/√(2/π) to first order (lower) and the wings higher. Only the relative differences peak in the wings.
+
+**GV-30** · ADDITIONAL (L) · §3.6 ("β … from the skew under a sticky-delta assumption")
+- *Issue:* Under sticky-delta a downward skew gives s > 0, the opposite sign to the leverage s < 0 that the §3.6 mechanism assumes. Sticky-strike gives 0.
+- *Evidence:* Defined-outcome mock skew σ(K) = 0.16 − 0.55·0.16·ln(K/F) (slope −0.088 per unit ln K at the money). Sticky-delta gives dσ_K/d ln S = +0.088; sticky-local-vol gives ≈ dσ/d ln K = −0.088.
+- *Correction:* Name the smile-dynamics rule and its sign. Phase 6 ships only the historical trailing β; the skew-implied rules move to Phase 7 with `vol.surface`.
+
+**RV-23** · ADDITIONAL (M) · §1.4 / §3.2 step 3 ("estimates with standard errors")
+- *Issue:* The OLS SEs of the scaling regression ignore the dependence across Δ, so they understate the sampling sd of Ĥ.
+- *Evidence:* T 3500, ν .3, 200 seeds. At H .10 / .14 / .30 the Monte Carlo sd(Ĥ) is 0.00889 / 0.01088 / 0.01578, against median OLS SE(ζ₂)/2 of 0.00171 / 0.00175 / 0.00179 (ratio 5.2 / 6.2 / 8.8).
+- *Correction:* Label the OLS SEs descriptive, and offer a simulation (parametric bootstrap) SE.
+
+**RV-24** · ADDITIONAL (M) · catalog RV.C03 E10 quadrature recipe (quad on [0, 1] + `weight="cos"` on [1, ∞))
+- *Issue:* At large Δ the recipe silently returns covariances of the wrong sign, with only an IntegrationWarning.
+- *Evidence:* H .14, α .5, Δ 5000: +5.786e-6 against the true −1.5759e-8. H .3, α .2, Δ 5000: +3.523e-6 against −1.7898e-6. The split at ε = min(1, 1/Δ) (alg on [0, ε], QAWO on [ε, 1], QAWF on [1, ∞)) gives ratios 0.99998618 and 1.0000006 to the two-term asymptote.
+- *Correction:* Mandate the ε-split, scale `epsabs` to Var, and return NaN plus a diagnostic on any IntegrationWarning.
+
+**RV-25** · ADDITIONAL (L) · §3.9 procedure 2 (fractional differencing)
+- *Issue:* Without demeaning, the truncated-weight transient −m·Σ_{j≤t}π_j dominates the ACF.
+- *Evidence:* RFSV daily reference simulations, d 0.4.
+  - Undemeaned: lag-1 ACF 0.27–0.34 (0.13–0.16 with 100 burn-in), and 98–100% of lags 1..50 outside the Bartlett bands.
+  - Demeaned: max |ACF| over lags 1..50 is 0.079–0.124 (20 seeds), and the share outside the bands is 0.16–0.54, against 0.047 for iid data.
+- *Correction:* Demean before differencing. Assert the Fig 4.2 whiteness qualitatively (max |ACF| ≤ 0.2), not by band coverage.
+
+**RV-26** · ADDITIONAL (L) · §9.1 iid V(t) fixture (refines RV-08)
+- *Issue:* The ±0.05 tolerance on a single N = 3500 path is infeasible.
+- *Evidence:* The exact expected slope is 0.991755 (N 3500). The Monte Carlo single-path sd is 0.057–0.062, so the tolerance fails for about 35–40% of seeds; at N = 1e5 the sd is 0.011.
+- *Correction:* Test the 20-seed mean (in [0.94, 1.04]) or one N = 1e5 path (|slope − 1| ≤ 0.05).
+
+**RV-27** · ADDITIONAL (L) · §6.3 / §8 Phase 1 (R² ≥ 0.95 gate)
+- *Issue:* Exact fBM fails the gate at low H.
+- *Evidence:* T 3500, 200 seeds, Δ 1..30.
+  - At H .06 the share of fits with R² < 0.95 is 0.275 (q .5), 0.08 (q 1), 0.045 (q 2) and 0.06 (q 3), with a minimum R² of 0.865.
+  - The share is ≤ 0.01 at H .10, ≤ 0.005 at H .14 and 0 at H .30.
+- *Correction:* Make R² < 0.95 a warning only.
+
+**MS-32** · ADDITIONAL (L) · MASTER §3.10 / §6.10 GARCH(p, q) and spec search "p ≥ 1"
+- *Issue:* The formula indexes p over the ε² lags and q over the σ² lags (the `arch` package convention). Bollerslev (1986) does the opposite: there p counts the σ² lags. "p ≥ 1" therefore means at least one ARCH term.
+- *Evidence:* MASTER §3.10 writes σ²_t = ω + Σ_{i≤p} α_i ε²_{t−i} + Σ_{j≤q} β_j σ²_{t−j}. On a simulated GARCH(1,1) (n 5000, seed 0), BIC on decimal returns has its argmin at (p, q) = (1, 1) in this convention: −35724.231 (1,0), −36151.891 (1,1), −36143.374 (1,2), −35813.823 (2,0), −36148.166 (2,1), −36139.649 (2,2).
+- *Correction:* Every API states the convention; dlab uses the `arch` one so that the oracle compares directly.
+
+**DO-28** · ADDITIONAL (M) · SPEC_DEFINED_OUTCOME §5.2 QuoteLadder (PCHIP on call prices; extends DO-20)
+- *Issue:* PCHIP can breach the call-slope bound dC/dK ≥ −e^{−rT} between nodes even though every node secant satisfies it. For convex data, the endpoint derivative rule is steeper than the first secant.
+- *Evidence:* Ticket-A mock (S0 = L = 745.38, r .042, q .0118, T 1, skew (.16, .55, .09)).
+  - Ladder 0.6–1.5 L, step 0.1 L: m₀ = −0.964713 against −e^{−rT} = −0.958870 (excess −5.843101e-3) on [447.228, 460.065], while the node secants keep a +1.135690e-2 margin.
+  - Other ladders: 0.4–1.5 L step 0.2 gives −1.261260e-2; 0.5–1.5 L step 0.1 gives −2.695497e-3; 0.7–1.5 L step 0.1 has no breach.
+  - On the mock every slope breach comes with a convexity breach: min f''h² is −1.960209 at 0.7 L for 0.6–1.5 / 0.1 and 0.5–1.5 / 0.1, and −33.65879 at 0.8 L for 0.4–1.5 / 0.2. A scan over lo ∈ [0.3, 0.7] and step ∈ [0.025, 0.2] finds 43 slope-breaching ladders and none that breach the slope alone.
+  - A convex ladder can breach the slope alone: K = [100, 200, 300], C = [300, 205, 175] (node-feasible at S 380, r .042, q 0, T 1) gives the PCHIP m₀ = −1.275 against −e^{−rT} = −0.958870 (excess −0.316130), with min f'' = +2.4e-4.
+- *Correction:* Check the interpolant's slope bound exactly, as well as its convexity, and report every failing check.
+
+### Clarifications to existing entries (no new id)
+
+- **GV-15:** the mismatch of the A-annualized σ²·n/A against T_cal (ratio of delivered to true total variance = A·T_cal/n, A 252):
+  - 0.941469 (2026-11-02 → 12-02, n 22) and 0.986301 (2026-11-24 → 12-24 with 2026-11-26, n 21);
+  - 2.071233 (Fri → Mon), 1.380822 (Wed → Fri over Thanksgiving) and 0.690411 (Thu → Fri);
+  - 1.003984 (one year, n 251).
+
+  GV-15's 365/252 = 1.448413 arises only when sessions are passed as calendar days. ATM call S = K = 100, r 4%, q 1%: spec 2.179644 vs matched 2.242453 (n 22); 0.663283 vs 0.464696 (weekend). Catalog GV.C23's "τ basis must equal n/A" is superseded: carry and discounting stay on T_cal.
+- **HP-21:** the VRP mixed-basis error with MFIV 0.04 and a constant forecast 0.18²/252 is +6.29% (n 21, T 30/365: VRP 0.00715000 vs mixed 0.00760), +36.06% (n 22: 0.00558571) and −68.80% (Fri → Mon: 0.02435714). In vol points: 1.875431 / 1.448912 / 7.492859.
+- **GV-07:** forecast-domain evidence. The standardized skew-normal (a = −4) has P(z<0) 0.4388563096 and κ⁻ 0.6090867017. For GJR (1e-6, .03, .09, .90): persistence 0.984818 (κ⁻) vs 0.969497 (P(z<0)), and σ̄² 6.586662e-5 vs 3.278373e-5. Monte Carlo (1e5 paths): E σ²_{t+60} 7.935779e-5 (se 4.2e-7), against 7.922128e-5 with κ⁻ (z +0.32) and 4.339810e-5 with P(z<0) (z +84.8).
+- **GV-10:** ℓ_pct = ℓ_dec − n·ln 100 verified at n 2000: ℓ(100r; 1e4ω) − ℓ(r; ω) = −9210.3403719762 for GARCH, GJR and std-t. BIC_pct = BIC_dec + 2n·ln 100 (simulated GARCH(1,1), n 5000: 9899.811 on ×100 returns).
+- **GV-08:** the location of the volga extremum depends on the grid: 11.908 sessions on geomspace(1, 60, 120), 11.989 on 240 points, 11.9414 continuous. The value −22.3903 $k and the vanna and charm ranges stand.
+- **DO-20:** node-clean ladders whose PCHIP is not convex (Phase 5 `check_chain` passes their nodes): 0.7–1.5 L at 10% has min f'' −1.973966e-4 at 596.304 (Breeden-Litzenberger density −2.0586e-4); 0.5–1.5 L at 5% has −1.414165e-5 at 0.55 L.
+- **RV-01:** the paper's E12 correction is low by 1.75% / 0.91% / 0.51% at Δ 1 / 5 / 20. The exact unconditional E[σ²]/forecast is 1.017503 / 1.009086 / 1.005128 (H .14, ν .3, left kernel K 1000, point-sampled); Monte Carlo gives 1.028 / 1.012 / 1.010 (SE 0.03–0.045).
+- **RV-09:** the sds of Ĥ − H over 400 seeds are 0.0087 / 0.0107 / 0.0159 at H .10 / .14 / .30 (99th percentile |err| 0.023 / 0.027 / 0.043).
+- **RV-11:** on daily-averaged proxies (steps_per_day 8), RFSV has the lowest P at every Δ ∈ {1, 5, 20} in 8 of 8 seeds. On point-sampled data it is worst at Δ = 1 in 8 of 8. HAR beats every AR at Δ = 20 in only 3 of 8.
+- **RV-13:** the large-lag leading term is ν²α^{−2}H(2H − 1)Δ^{2H−2}, twice RV-13's printed ½ν²α^{−2}H(2H − 1)Δ^{2H−2} (spectral / printed = 2.0009 at H .14, α .5, Δ 200; spectral / corrected = 1.00047). The sign and the negativity conclusion stand.
+- **RV-22:** the Euler stationary-variance excess is ≈ 0.74·αδt for small αδt (H .14, α .5: +42.5% at δt 1, +3.71% at .1, +0.39% at .01). Tests compare against the exact discrete-scheme variance.
+- **Catalog RV.C02 / RV.C04:** the gap between the offset average and the overlap estimate is path-dependent, not ≤ 3e-4 for every q. Its 100-seed maximum is ≈ 0.13·Δ/T (1.01e-3 / 1.08e-3 / 1.06e-3 at H .10 / .14 / .30, with T 3500 and Δ ≤ 30). Tests use the bound 0.5·Δ/T. The exact left / centered kernel MSE/Δ^{2H} at Δ = 1 (K 1000, H .14) is 0.7911 / 0.7639.
+- **MS stale claims ("statarb uses statsmodels coint"; `_EG_CRIT` "MacKinnon (2010) asymptotic"):**
+  - Values: the 1% and 5% `_EG_CRIT` values −3.90 / −3.34 equal the MacKinnon (2010) N = 2 `c` τ∞ (−3.89644 / −3.33613) rounded to 2 dp. The 10% value −3.05 does **not**: the 2010 τ∞ −3.04445 rounds to −3.04.
+  - Source: all three equal MacKinnon (1991) Table 1, N = 2, constant (β∞ = −3.9001 / −3.3377 / −3.0462), rounded to 2 dp. This was checked at G0 against an independent transcription of the 1991 table, Estima's RATS `MacKinnonCV` procedure, which reproduces the N = 1 constant row −3.4335 / −2.8621 / −2.5671 as well; the paper itself was not available in the repository.
+  - Fix: the `statarb/hedge_ratios.py` comments that cite "MacKinnon (2010)" for these values are corrected to "MacKinnon (1991)" in Phase 6. The values and the `note` string are unchanged.

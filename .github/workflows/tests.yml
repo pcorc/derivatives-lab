@@ -33,6 +33,13 @@ jobs:
             python: "3.11"
             extras: "test,data,plot"
             pins: "'numpy==1.26.*' 'scipy==1.11.*' 'pandas==2.2.*'"
+          # Phase 6: the statsmodels / arch test oracles (tests/stats_oracles/, marker stats_oracle).
+          # statsmodels and arch pull in pandas, so this leg also runs the dlab.data.io tests.
+          # Library code never imports them (owner decision D2).
+          - name: stats-oracles
+            python: "3.12"
+            extras: "test,stats"
+            pins: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

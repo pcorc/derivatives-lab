@@ -52,7 +52,9 @@ read `AGENTS.md` (repo root) before doing anything.
      is rejected, another run won: stop.
 3. **Environment** (about 5 min; Linux paths):
    - `python3 --version`. numpy 1.26.4 needs Python ≤ 3.12 for wheels.
-   - `python3 -m venv .venv && .venv/bin/pip install -q -e ".[test,plot]" "statsmodels>=0.14" "arch>=6.2" "pandas<3"`.
+   - `python3 -m venv .venv && .venv/bin/pip install -q -e ".[test,plot]" numpy==2.5.5 scipy==1.18.1
+     matplotlib==3.11.2 statsmodels==0.15.0 arch==9.0.0 pandas==2.3.3`. These are the owner's pinned versions; if a
+     pin is unavailable for this Python, install the nearest version and record the substitution in `STATE.md`.
    - Floor venv:
      `python3.12 -m venv .venv126 && .venv126/bin/pip install -q numpy==1.26.4 scipy==1.11.4 pytest`.
      Use `python3` if it is 3.12. If no 3.12 interpreter exists, try `uv`:

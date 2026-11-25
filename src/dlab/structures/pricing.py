@@ -59,6 +59,10 @@ Deep-leg check (S5; ERRATA DO-14, DO-15, DO-26)
     tail). ``diagnostics`` records engine_nan and, for a non-finite price, the wrapped engine's
     own warning / error texts (the cause of a NaN, e.g. Heston quadrature non-convergence).
     ``deep_leg_check`` never raises on a failed check; callers raise ``DeepLegError``.
+    Quote ladders (kind "quotes", Phase 6 contract QL5): reference FI ("negligible deep put")
+    whatever the vol basis, plus the deep put's arbitrage bounds from the quotes
+    (``diagnostics["deep_put_bounds"]``, ``bounds_exceed_tolerance`` when the upper bound >
+    DEEP_LEG_ATOL, recorded with a warning text, never refused).
 
 Implied smiles
     implied_smile(pricer, strikes): calls (role None) inverted with
@@ -86,6 +90,7 @@ Shapes and input policy
     ``deep_leg_check`` records the engine's own explanation (DeepLegCheck.diagnostics).
 
 Sources: Phase 4 interface contract §5, §0.2 (D-inf, D-measure), §0.3 (S5, S6, S7, S9), §0.5;
+    Phase 6 interface contract §10.2 (QL5: the "quotes" branch of deep_leg_check);
     SPEC_DEFINED_OUTCOME_STRUCTURES §3.2, §3.7, §5.2 (pricing.py), §6.1, §6.3;
     specs/COMPONENT_CATALOG.md DO.C04, DO.C05, DO.C06; IMPLEMENTATION_PLAN §3 card
     ``structures.pricing``; ERRATA DO-01, DO-02, DO-03, DO-14, DO-15, DO-21, DO-23, DO-26, MC9,
@@ -93,7 +98,7 @@ Sources: Phase 4 interface contract §5, §0.2 (D-inf, D-measure), §0.3 (S5, S6
 
 Limitations
     * European legs only (FLEX European cash-settled); no American adapters, no Monte Carlo
-      (S12), no quote ladder (DO.C07, plan Phase 6).
+      (S12); the quote ladder (DO.C07) is ``structures.ladder.LadderPricer`` (Phase 6).
     * FDMPricer deep-leg tolerance (S5: DEEP_LEG_RTOL_GRID x S = 1e-5 S vs the BS closed form).
       The residual at K_d is the SPATIAL truncation error of the log-space central differences on
       the (linear-in-S) deep call; to leading order (review R2-F1; ERRATA DO-26 as restated)
@@ -820,6 +825,14 @@ def deep_leg_check(pricer: PackagePricer, strike: float, *, role: str | None = "
     A price that is not finite records ``diagnostics["engine_warnings"]``: a dlab adapter is
     re-run through its engine (deterministic, failure path only) to read the engine's own
     diagnostic texts; ``diagnostics["engine_nan"]`` says whether the price is NaN.
+    Quote ladders (``pricer.kind == "quotes"``; Phase 6 contract QL5, ERRATA DO-26): the
+    reference is always the forward intrinsic (assumption "negligible deep put"; a LadderPricer
+    prices a deep leg below its lowest quoted strike at exactly that value, so the residual is 0
+    by construction there). When the pricer offers ``deep_put_bounds`` and K_d <= K_min of its
+    ``strike_range``, ``diagnostics["deep_put_bounds"]`` holds the arbitrage bounds (lo, hi) of
+    the deep put from the quotes and ``diagnostics["bounds_exceed_tolerance"]`` is True when hi >
+    DEEP_LEG_ATOL, with a recorded ``diagnostics["warnings"]`` text (record and warn, never
+    refuse; otherwise the bounds are None and the flag False). Other kinds are unchanged.
     """
     if not isinstance(pricer, PackagePricer):
         raise ValueError(f"pricer must satisfy the PackagePricer protocol, got "
@@ -835,7 +848,26 @@ def deep_leg_check(pricer: PackagePricer, strike: float, *, role: str | None = "
     diagnostics = {"engine_nan": math.isnan(price), "engine_warnings": engine_warnings}
     fi = S * math.exp(-q * T) - K * math.exp(-r * T)
     log_m = math.log(S / K) + (r - q) * T
-    if pricer.vol_basis == "bs_iv":
+    if pricer.kind == "quotes":                       # Phase 6 QL5: quote ladders
+        reference = "forward_intrinsic"
+        sig = math.nan
+        ref_price = fi
+        ref_label = (_MODEL_FREE,)
+        bounds_fn = getattr(pricer, "deep_put_bounds", None)
+        rng = getattr(pricer, "strike_range", None)
+        bounds = None
+        if callable(bounds_fn) and rng is not None and K <= float(rng[0]):
+            lo_b, hi_b = bounds_fn(K)
+            bounds = (float(lo_b), float(hi_b))
+        exceed = bounds is not None and bounds[1] > DEEP_LEG_ATOL
+        diagnostics["deep_put_bounds"] = bounds
+        diagnostics["bounds_exceed_tolerance"] = bool(exceed)
+        diagnostics["warnings"] = ((
+            f"deep put bounds from the quotes [{bounds[0]:.6g}, {bounds[1]:.6g}] at K_d = "
+            f"{K:.10g}: the upper bound exceeds DEEP_LEG_ATOL = {DEEP_LEG_ATOL:g}, so the "
+            "forward-intrinsic deep leg (negligible deep put) is an assumption the ladder does "
+            "not confirm (ERRATA DO-26)",) if exceed else ())
+    elif pricer.vol_basis == "bs_iv":
         reference = "bs_closed_form"
         sig = _one(pricer.leg_sigma(K, role=role), "pricer.leg_sigma")
         ref_price = _one(_bsm.price(S, K, T, r, sig, q, "call").price, "bsm.price")
@@ -868,6 +900,10 @@ def deep_leg_check(pricer: PackagePricer, strike: float, *, role: str | None = "
              "diagnostics": ("engine_nan: bool (the engine deep call is NaN); engine_warnings: "
                              "tuple of str (the wrapped engine's warnings and error texts when "
                              "the price is not finite)")}
+    if pricer.kind == "quotes":
+        units["diagnostics"] += ("; deep_put_bounds: (lo, hi) currency per share or None; "
+                                 "bounds_exceed_tolerance: bool (hi > DEEP_LEG_ATOL); warnings: "
+                                 "tuple of str")
     measures = {"price": (pm,), "reference_price": ref_label,
                 "forward_intrinsic": (_MODEL_FREE,), "deep_put_value": (pm,), "residual": (pm,)}
     return DeepLegCheck(strike=K, price=price, reference=reference, reference_price=ref_price,
