@@ -10,6 +10,12 @@ Equations (VF11; ERRATA GV-15, GV-23)
     n        = sessions in (asof, expiry] (``core.daycount.busdays_between(..., inclusive="end")``) or the given
                ``sessions``;
     TV(n)    = forecast.total_at(n) = sum_{h=1}^{n} E_t sigma^2_{t+h}          (decimal^2)
+               with (asof, expiry) the forecast's origin is checked against asof (VF12): an origin AFTER asof
+               raises naming ``forecast`` (look-ahead); an origin g sessions before asof (g =
+               ``busdays_between(origin, asof, inclusive="end")``, 0 < g <= ``max_stale_sessions``, default 3)
+               gives TV = total_at(g + n) - total_at(g), flagged ``stale_origin`` / ``gap_sessions``; g above the
+               maximum raises naming ``asof``. An ordinal (int) origin has g = 0. With ``sessions=n`` the n
+               sessions count from the forecast's own origin (no asof to check against: the caller's choice).
     sigma_BS = sqrt(TV(n) / T_cal)  (``core.daycount.total_variance_match``; sigma_BS^2 T_cal = TV exactly)
     V        = ``greeks.bsm.price(S, K, T_cal, r, sigma_BS, q, right)``; price, discounting and carry all use
                T_cal (ACT/365F), never n / A (catalog GV.C23's "tau basis = n/A" is superseded, GV-15).
@@ -26,18 +32,20 @@ Labels
     ``PricingResult.measure`` = the forecast's ``"P-forecast:<model_id>"``; ``model_id`` =
     ``"black_scholes:forecast_bridge"`` (a NEW PricingResult: the label is validated at construction).
     ``diagnostics``: sigma_bs, total_variance, n_sessions, T_cal, forecast_model_id, forecast_origin,
-    no_sessions, greeks_note ("sticky-sigma at sigma_BS; theta is not forecast-consistent"), and ``code`` when
-    the price is NaN, plus bsm's own diagnostics.
+    gap_sessions and stale_origin (VF12; 0 / False for ``sessions=n``), no_sessions, greeks_note ("sticky-sigma at
+    sigma_BS; theta is not forecast-consistent"), and ``code`` when the price is NaN, plus bsm's own diagnostics.
 
 Input policy
     ``forecast`` a ``ForecastResult`` (sits in the frozen functional signature's sigma slot: recorded deviation
     §12 (20); ``numerical_greeks`` never drives this function). ``T`` a real scalar >= 0 (T = 0 prices the payoff
     and needs n = 0). Exactly one of ``sessions`` (an int >= 0) or (``asof``, ``expiry``) (session dates; an
     intraday instant raises; then |T - year_fraction(asof, expiry)| <= one calendar day, else ValueError naming
-    ``T``). n > forecast H raises naming ``sessions``. n = 0 with T > 0 gives sigma_BS = 0 (the forward-moneyness
-    limit of bsm) with flag ``no_sessions``. A NaN total (a forecast NaN cell with its code) gives a NaN price
-    with that code; a negative total gives NaN with code ``negative_total_variance``. S, K, r, q follow R1
-    (broadcast; bsm validates them, +/-inf raises naming the argument).
+    ``T``). n (g + n for a stale origin) > forecast H raises naming ``sessions``; a dated forecast origin after
+    ``asof`` raises naming ``forecast``; a gap g > ``max_stale_sessions`` (an int >= 0) raises naming ``asof``.
+    n = 0 with T > 0 gives sigma_BS = 0 (the forward-moneyness limit of bsm) with flag ``no_sessions``. A NaN
+    total (a forecast NaN cell with its code) gives a NaN price with that code; a negative total gives NaN with
+    code ``negative_total_variance``. S, K, r, q follow R1 (broadcast; bsm validates them, +/-inf raises naming
+    the argument).
 
 Sources: Phase 6 interface contract §0.3 VF11, VF12, §0.5, §6.2, §6.3, §12 (20); SPEC_GREEKS_DISTRIBUTIONS_
     VOLFORECAST Track V §3.9 (bridge), §6 A13; specs/COMPONENT_CATALOG.md GV.C23; docs/conventions.md §1 (total
@@ -109,16 +117,38 @@ def _sessions(n: Any) -> int:
     return int(n)
 
 
+def _gap_sessions(forecast: ForecastResult, asof: Any, holidays: Any, weekmask: str, max_stale: Any) -> int:
+    """VF12 gap g = sessions in (origin, asof] of a dated forecast (0 for an ordinal origin); an origin after asof
+    raises naming ``forecast`` (look-ahead), g > ``max_stale_sessions`` raises naming ``asof``."""
+    if isinstance(max_stale, (bool, np.bool_)) or not isinstance(max_stale, (int, np.integer)) or int(max_stale) < 0:
+        raise ValueError(f"max_stale_sessions must be an int >= 0, got {_short(max_stale)}")
+    origin = forecast.origin
+    if isinstance(origin, (int, np.integer)):
+        return 0
+    o = np.datetime64(origin, "D")
+    if o > asof:
+        raise ValueError(f"forecast origin {o} of {forecast.model_id!r} is after asof {asof}: the forecast used data "
+                         "after asof (point-in-time violation, contract VF12)")
+    g = int(busdays_between(o, asof, holidays, weekmask=weekmask, inclusive="end"))
+    if g > int(max_stale):
+        raise ValueError(f"asof {asof}: the forecast origin {o} of {forecast.model_id!r} is {g} sessions before asof, "
+                         f"more than max_stale_sessions={int(max_stale)} (contract VF12)")
+    return g
+
+
 def forecast_value(S: Any, K: Any, T: Any, r: Any, forecast: Any, q: Any = 0.0, right: Any = "call", *,
                    sessions: Any = None, asof: Any = None, expiry: Any = None, holidays: Any = (),
-                   weekmask: str = "1111100", greeks: bool = False, order: int = 1) -> PricingResult:
+                   weekmask: str = "1111100", max_stale_sessions: int = 3, greeks: bool = False,
+                   order: int = 1) -> PricingResult:
     """Black-Scholes value at the volatility that matches the forecast's total variance (module docstring).
 
-    sigma_BS = sqrt(TV(n) / T) with TV(n) = ``forecast.total_at(n)``; price = ``greeks.bsm.price(S, K, T, r,
+    sigma_BS = sqrt(TV / T) with TV = ``forecast.total_at(g + n) - forecast.total_at(g)`` (g = 0 unless a dated
+    call meets a stale origin, VF12); price = ``greeks.bsm.price(S, K, T, r,
     sigma_BS, q, right, greeks, order=order)`` relabelled ``forecast.measure`` / ``"black_scholes:forecast_bridge"``.
     n is ``sessions`` or the sessions in (``asof``, ``expiry``] under ``holidays`` / ``weekmask`` (exactly one
-    of the two; with dates, T must match year_fraction(asof, expiry) within one calendar day). R1 over S, K, r,
-    q; T scalar. Returns a NEW ``PricingResult``.
+    of the two; with dates, T must match year_fraction(asof, expiry) within one calendar day, and the forecast's
+    origin is checked against asof: after asof raises naming ``forecast``, g sessions before it bridges the gap up
+    to ``max_stale_sessions``). R1 over S, K, r, q; T scalar. Returns a NEW ``PricingResult``.
     """
     if not isinstance(forecast, ForecastResult):
         raise ValueError(f"forecast must be a ForecastResult (the P-forecast whose total variance is matched), got "
@@ -128,6 +158,7 @@ def forecast_value(S: Any, K: Any, T: Any, r: Any, forecast: Any, q: Any = 0.0, 
     if sessions is not None and dated:
         raise ValueError("sessions: give exactly one of sessions=n or (asof, expiry), not both")
     info: dict[str, Any] = {}
+    g = 0
     if sessions is not None:
         n = _sessions(sessions)
     else:
@@ -147,16 +178,19 @@ def forecast_value(S: Any, K: Any, T: Any, r: Any, forecast: Any, q: Any = 0.0, 
             raise ValueError(f"T = {T_cal!r} years differs from year_fraction(asof, expiry) = {yf!r} by more than one "
                              f"calendar day ({a} -> {e}); price, discount and carry use T, the forecast covers the "
                              "sessions between the dates (ERRATA GV-15)")
-        info.update(asof=a, expiry=e, year_fraction=yf)
+        g = _gap_sessions(forecast, a, holidays, weekmask, max_stale_sessions)
+        info.update(asof=a, expiry=e, year_fraction=yf, gap_sessions=g, stale_origin=g > 0)
     H = forecast.horizon
-    if n > H:
-        raise ValueError(f"sessions: n = {n} sessions exceed the forecast horizon H = {H} of "
+    if g + n > H:
+        need = f"g + n = {g} + {n}" if g else f"n = {n}"
+        raise ValueError(f"sessions: {need} sessions exceed the forecast horizon H = {H} of "
                          f"{forecast.model_id!r}")
-    tv = forecast.total_at(n)
+    with np.errstate(invalid="ignore"):
+        tv = forecast.total_at(g + n) - (forecast.total_at(g) if g else 0.0)
     code = None
     if math.isnan(tv):
         code = _code_of(forecast.diagnostics) or "nan_total_variance"
-    elif tv < 0.0 or bool((forecast.variance[:n] < 0.0).any()):
+    elif tv < 0.0 or bool((forecast.variance[g:g + n] < 0.0).any()):
         tv, code = math.nan, "negative_total_variance"
     if T_cal == 0.0 and not (tv == 0.0 or math.isnan(tv)):
         raise ValueError(f"T = 0 with n = {n} sessions of forecast variance (TV {tv!r}) is inconsistent: at expiry "
@@ -165,6 +199,8 @@ def forecast_value(S: Any, K: Any, T: Any, r: Any, forecast: Any, q: Any = 0.0, 
     res = bsm.price(S, K, T_cal, r, sigma, q, right, greeks, order=order)
     diag = dict(res.diagnostics)
     diag.update(info)
+    diag.setdefault("gap_sessions", 0)
+    diag.setdefault("stale_origin", False)
     diag.update(sigma_bs=sigma, total_variance=float(tv), n_sessions=n, T_cal=T_cal,
                 forecast_model_id=forecast.model_id, forecast_origin=forecast.origin, no_sessions=n == 0,
                 greeks_note=GREEKS_NOTE, forecast_point_in_time=forecast.point_in_time)

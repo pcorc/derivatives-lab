@@ -7,14 +7,16 @@
 #
 # 1. the simulations: RFSV log σ with H 0.14, ν 0.3, α 5e-4, m −5 (spec §3.10 reference), one seed;
 # 2. Figs 2.4 / 2.6 (log m(q, Δ) vs log Δ; ζ_q vs q) and Fig 2.7 (increment histograms);
-# 3. Figs 3.1-3.3 (autocovariance on Δ^(2H); the log-log plot is not straight) and Fig 3.4 (FSV m2 vs the
-#    RFSV line);
+# 3. Figs 3.1-3.3 (autocovariance on Δ^(2H); the log-log view with its R² and computed curvature) and Fig 3.4
+#    (FSV m2 vs the RFSV line);
 # 4. Fig 3.5 RV branch (point / 8-hour / full-day proxy bias) and Fig 3.6 (a simulated σ path);
 # 5. Fig 4.1 (V(t), RFSV and an iid reshuffle) and Fig 4.2 (ACF and demeaned fractional difference);
 # 6. Figs C.1 / C.2 and Table C.1 (closed forms), the [X] kernel weights;
 # 7. the split-sample H table (Table B.2 analogue) and the synthetic P tables (`BacktestTable.table()`,
 #    targets `log_var` and `total_var`; the paper's look-ahead Ĥ, labelled);
-# 8. real data: data-gated (an optional `$DLAB_RV_CSV`, read through `dlab.data.io.rv_series_from_pandas`).
+# 8. real data: data-gated (an optional `$DLAB_RV_CSV` with a header row `date,<estimator>` and one row per
+#    session, read with the standard-library `csv` module into a `dlab.data.RVSeries`: pandas is allowed only in
+#    `dlab/data/io.py`, AGENTS.md).
 #
 # Figures go to `$DLAB_FIGURE_DIR`, or `docs/figures/roughvol/` by default, with the printed tables in
 # `rough_tables.txt`. `DLAB_ROUGH_VOLATILITY_QUICK=1` runs reduced sizes (the non-slow test). Every number
@@ -133,6 +135,7 @@ F31 = vr.rough_autocov_data(x, H=F24.H)
 print(F31.caption)
 print(f"3.1 H_used {F31.H!r} e8_slope {F31.e8_slope!r} e8_r2 {F31.e8_r2!r} e9_slope {F31.e9_slope!r} "
       f"e9_r2 {F31.e9_r2!r} loglog_slope {F31.loglog_slope!r} loglog_r2 {F31.loglog_r2!r}")
+print(f"3.3 loglog_curvature {F31.loglog_curvature!r} t {F31.loglog_curvature_t!r}")
 save(vr.plot_rough_autocov(F31), "rough_fig3_1_3_3_autocov.png")
 F34 = vr.rough_fsv_m2_data()
 print(F34.caption)
@@ -225,13 +228,16 @@ CSV = os.environ.get("DLAB_RV_CSV", "").strip()
 if not CSV:
     print("data-gated: DLAB_RV_CSV not set (runbook phase6_data_gated.md §1.5 (6)); synthetic figures only")
 else:
-    import pandas as pd
+    import csv
 
-    from dlab.data.io import rv_series_from_pandas
+    from dlab.data.schemas import RVSeries
     from dlab.roughvol.adapters import prepare_rv
 
-    frame = pd.read_csv(CSV, index_col=0, parse_dates=True)
-    series = rv_series_from_pandas(frame.iloc[:, 0], estimator=str(frame.columns[0]))
+    with open(CSV, newline="", encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    header, body = rows[0], [r for r in rows[1:] if r]
+    series = RVSeries(np.array([r[0].strip() for r in body], dtype="datetime64[D]"),
+                      np.array([float(r[1]) for r in body]), estimator=header[1].strip())
     prep = prepare_rv(series)
     label = f"data: {pathlib.Path(CSV).name}"
     real = vr.rough_scaling_data(np.asarray(prep.log_sigma), input_scale="log_sigma", data=label)

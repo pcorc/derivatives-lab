@@ -24,7 +24,7 @@ import pytest
 from dlab.core.result import GreekVector
 from dlab.greeks import bsm
 from dlab.greeks import shadow as SH
-from dlab.greeks.units import ConventionSet
+from dlab.greeks.units import ConventionSet, DisplayGreeks, from_display
 from dlab.tests._helpers import assert_close
 from dlab.tests._p6_oracle import greeks_ladder as O
 
@@ -208,6 +208,49 @@ def test_display_goes_through_units_with_the_shadow_delta_and_gamma():
     for k in ("delta_units", "delta_dollars", "gamma_units", "gamma_pnl_1pct", "vega", "vanna",
               "volga"):
         assert_close(d[k], want[k], rtol=1e-13, label=k)
+
+
+@pytest.mark.parametrize("gamma_conv, gamma_key", [("pnl_1pct", "gamma_pnl_1pct"),
+                                                     ("cash_1pct", "cash_gamma_1pct")])
+@pytest.mark.parametrize("gm", ["Q", "Q-model:heston"])
+def test_display_values_carry_the_mixed_label_of_their_source(gm, gamma_conv, gamma_key):
+    """Review R5-01: every display key carries a measure label (AGENTS hard rule; contract §9.2
+    "labelled with the mixed tuple", §0.5). Expected labels written out from the contract table, not
+    read from the code: delta / gamma display keys come from Delta_sh / Gamma_sh -> (gm, "P"); vega,
+    vanna, volga keys are unchanged Q Greeks -> (gm,)."""
+    sh = SH.shadow_greeks(_lib("call"), spot=S0, beta=-0.8, greeks_measure=gm)
+    conv = ConventionSet(futures_multiplier=50.0, gamma=gamma_conv)
+    d = sh.to_display(quantity=-10.0, multiplier=100.0, conventions=conv)
+    mixed, plain = (gm, "P"), (gm,)
+    want = {"delta_units": mixed, "delta_dollars": mixed, "delta_futures": mixed,
+            "gamma_units": mixed, gamma_key: mixed, "gamma_futures_1pct": mixed, "vega": plain,
+            "vanna": plain, "vanna_futures": plain, "volga": plain}
+    assert set(d.values) == set(want)
+    assert dict(d.measures) == want
+    with pytest.raises(TypeError):
+        d.measures["vega"] = ("P",)
+    assert str(mixed) in repr(d)
+    assert isinstance(d, DisplayGreeks)                       # still a DisplayGreeks: round trip
+    back = from_display(d)
+    assert_close(back.delta, sh.delta_shadow, rtol=1e-13, label="delta round trip")
+    assert_close(back.gamma, sh.gamma_shadow, rtol=1e-13, label="gamma round trip")
+
+
+def test_shadow_display_refuses_missing_or_malformed_labels():
+    """ShadowDisplayGreeks validates its labels: exactly one label tuple per display key, each a
+    non-empty tuple of valid measure labels (no silent unlabelled value)."""
+    d = SH.shadow_greeks(_lib("call"), spot=S0, beta=-0.8).to_display()
+    base = dict(spot=d.spot, quantity=d.quantity, multiplier=d.multiplier,
+                conventions=d.conventions, vega_kind=d.vega_kind)
+    full = dict(d.measures)
+    SH.ShadowDisplayGreeks(d.values, **base, measures=full)               # the valid case
+    short = {k: v for k, v in full.items() if k != "vega"}
+    with pytest.raises(ValueError, match="measures"):
+        SH.ShadowDisplayGreeks(d.values, **base, measures=short)
+    with pytest.raises(ValueError, match="measures"):
+        SH.ShadowDisplayGreeks(d.values, **base, measures={**full, "vega": ()})
+    with pytest.raises(ValueError):
+        SH.ShadowDisplayGreeks(d.values, **base, measures={**full, "vega": ("nonsense",)})
 
 
 def test_result_is_frozen_and_identity_compared():

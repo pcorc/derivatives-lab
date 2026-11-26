@@ -22,9 +22,12 @@ Equations (contract DL4; F = S e^{(r−q)T}, DF = e^{−rT}, k = ln(K/F), z_k = 
     Quadrature: deterministic composite Gauss-Legendre, ``nodes_per_panel`` nodes on equal panels no wider
     than ``panel_width`` (in z), breakpoints at the payoff kink z_k, the law's kinks (Laplace: 0) and the
     support ends (truncated t: ±c). Panel widths are capped by the law's own scale where it is narrower
-    (truncated t: 2√(ν−2)·rescale, the distance of the density's complex poles; mixture: 4·min sd_n), so
-    the rule is exact to rounding for these analytic integrands; it is non-adaptive, so prices are smooth in
-    the inputs (finite-difference Greeks).
+    (truncated t: 2√(ν−2)·rescale, the distance of the density's complex poles). Mixture (R2-DIST-1): every
+    component with 4·sd_n < ``panel_width`` gets its own zone [m_n ∓ R_n sd_n], R_n = max(12,
+    √(2(ln(1/sd_n) + 45))), of panels ≤ 4·sd_n, evaluated in coordinates local to m_n (z − m_n formed
+    exactly), so a spike of any width (σ_d → 0, or δ = 0: a comb of spikes) is resolved at a cost
+    independent of sd_n; the other panels keep ``panel_width``. The rule is exact to rounding for these
+    analytic integrands; it is non-adaptive, so prices are smooth in the inputs.
     Limits (ERRATA GV-22, GV-28): both the Q tail ∫ f_Z and the share-measure tail ∫ e^{μ+sz} f_Z beyond the
     truncated end are ≤ ``tail_abs``, and the price error bound (DF·F × share tail for a call, DF·K × Q tail
     for a put) is ≤ ``tail_rel`` × the OTM price. Every law supplies exact analytic tails:
@@ -48,13 +51,24 @@ Equations (contract DL4; F = S e^{(r−q)T}, DF = e^{−rT}, k = ln(K/F), z_k = 
         Γ = DF·K·f_X(k)/S² = DF·K·f_Z(z_k)/(s S²); vega (scale-vega at fixed law shape; equal for put and call)
         = DF·F·√T·∫_{z_k}^∞ e^{μ+sz}(z + μ'(s)) f_Z dz, μ'(s) = −M_Z'(s)/M_Z(s) (the ITM half by the identity
         ∫ e^{μ+sz}(z + μ') f_Z = 0 over the whole line); Laplace closed-form Δ, Γ and the β-derivative of the
-        compact form. θ = ∂V/∂t (per calendar year), ρ (q fixed), ε = ∂V/∂q and ``extras["rho_b"]`` = ρ + ε by
-        Richardson-extrapolated central differences of the price at fixed law shape, (4·D(h) − D(2h))/3 with
-        h_T = 1e-4·T, h_r = h_q = 1e-4 (O(h⁴); 12 extra price evaluations) [H]; higher orders
-        only through ``greeks.numerical.numerical_greeks(law_price, ..., model_kwargs={"law": law})``.
+        compact form. θ, ρ (q fixed), ε at fixed law shape [H], analytic from the share and Q masses of the
+        same nodes (R2-DIST-2b; r and q move only F, and the k-derivative S e^{−qT} f^share − K DF f_X vanishes
+        at k): with P_C = P^share(X > k), Q_C = Q(X > k) (P_P, Q_P the complements),
+            ρ_C = T K DF Q_C,  ρ_P = −T K DF Q_P,  ε_C = −T S e^{−qT} P_C,  ε_P = T S e^{−qT} P_P,
+            θ_C = q S e^{−qT} P_C − r K DF Q_C − vega·σ/(2T),  θ_P = r K DF Q_P − q S e^{−qT} P_P − vega·σ/(2T)
+        (θ = ∂V/∂t per calendar year; the last term is ∂V/∂s·∂s/∂T, s = σ√T), ``extras["rho_b"]`` = ρ + ε.
+        Laplace closed form: Q(X > k) = ½e^{−(k−μ)/β} (k ≥ μ), Q(X < k) = ½e^{(k−μ)/β} (k < μ). (Before the
+        review fix these were Richardson central differences with fixed absolute steps h_r = h_q = 1e-4,
+        step-dependent once s is small: ρ, ε relative error 0.22 at σ 1e-5.) Higher orders only through
+        ``greeks.numerical.numerical_greeks(law_price, ..., model_kwargs={"law": law})``.
     Degenerate cells follow the lognormal policy through ``dlab.greeks.bsm`` (σ ≤ 1e-12: DF(F − K)⁺; T ≤ 1e-12:
-        the payoff; S = 0: the limits; Dirac Γ NaN plus a warning, R2): with s = 0 the law shape plays no role.
-        At the forward kink the one-sided vega is DF·F·√T·E|Z|/2 (bsm's value × E|Z|·√(π/2)).
+        the payoff; S = 0: the limits; Dirac Γ NaN plus a warning, R2): off the kinks the law shape plays no
+        role. At the σ = 0 forward kink (bsm's float kink band) the values are the law's one-sided σ → 0+
+        limits (R2-DIST-2a; z_k = −μ/s → 0): with I_C = 1 − P(Z<0), I_P = P(Z<0) and w = ±1,
+        Δ = w e^{−qT} I_w, θ = w(q S e^{−qT} − r K DF) I_w, ρ = w K T DF I_w, ε = −w S T e^{−qT} I_w, vega =
+        DF·F·√T·E|Z|/2 (bsm's value × E|Z|·√(π/2)); at T = 0, S = K (σ > 0) Δ = w I_w (θ NaN, ρ = ε = 0). For a
+        symmetric law I_w = ½ (bsm's half convention); bsm's kink warnings are replaced by law-specific ones
+        that state P(Z<0).
 
 Units
     Prices in currency (per unit of underlying); S, K currency; T ACT/365F years; r, q, σ decimal annualized.
@@ -82,7 +96,8 @@ Diagnostics
     T ≠ horizon; a flag and a warning, not an error, DL7); ``warnings`` (degenerate R2 cells, the flags).
 
 Input policy
-    ValueError for S < 0, K ≤ 0, T < 0, σ < 0, ±inf in any numeric input (D-inf), non-numeric or None input,
+    ValueError for S < 0, K ≤ 0, T < 0, σ < 0, ±inf in any numeric input (D-inf), non-numeric, bool or None
+    input (bools, bool arrays and lists holding a bool: contract §0.2 D-inf),
     an unknown ``right``, a ``law`` that is not a ``StandardizedLaw``, ``method`` not in {"auto", "quad",
     "closed_form"} (or "closed_form" for a law without one: only Laplace has one), a non-bool ``greeks``,
     ``nodes_per_panel`` not an int in [2, 256], ``panel_width`` not finite in (0, 10], tail tolerances not
@@ -97,16 +112,22 @@ Tags
 Sources: Phase 6 interface contract §0.3 DL4–DL7, §0.5, §4.2, §4.4; SPEC_GREEKS_DISTRIBUTIONS_VOLFORECAST
 §3.8 (model, price, Greeks), §5.2, §5.3 (``price_european``), §6 A9 (x_max rule), §9.4; catalog GV.C14;
 ERRATA GV-06 (Laplace closed form, tilted tail), GV-11 (mixture ≡ Merton at σ_total), GV-22 (share-measure
-x_max), GV-28 (strike-relative limits, direct OTM integration), M6 (Greek formulas, verified correct).
+x_max), GV-28 (strike-relative limits, direct OTM integration), M6 (Greek formulas, verified correct); Phase 6
+review findings R2-DIST-1 (narrow mixture components), R2-DIST-2 (kink limits, analytic θ/ρ/ε), R2-DIST-5
+(bool inputs refused).
 
 Limitations
-    Greeks θ, ρ, ε are shape-fixed finite differences (the law's shape does not move with T, r or q; for the
-    mixture this is not Merton's θ, DL7). The mixture law is one-horizon: priced at T ≠ horizon it is the
+    Greeks θ, ρ, ε are shape-fixed (the law's shape does not move with T, r or q; for the mixture this is not
+    Merton's θ, DL7). A mixture comb of spikes (δ = 0, σ_d → 0) prices exactly, but deep OTM cells whose
+    value rests on components lighter than tail_abs/N fail the relative tail check (NaN,
+    ``tail_bound_exceeded``). Δ and the masses are ill-conditioned when a spike far narrower than the float
+    spacing of z sits at the strike (the law is then nearly atomic there). The mixture law is one-horizon: priced at T ≠ horizon it is the
     variance-matched shape of horizon ``horizon`` (flagged). The truncated-t price depends on c (truncation
     sensitivity, spec §7.3 U9; ``edge_share_mass``). Laplace by quadrature near s → √2 needs very long
     intervals (the tilted rate √2 − s): ``method="auto"`` uses the closed form. No COS pricer, no ``cf()``,
     no NIG / VG / skew-t (contract §14). Cost grows with the interval length: about 30–60 panels per cell
-    (``performance`` test: 1000 strikes in well under 1 s; the mixture evaluates N ≈ 30 components per node).
+    (``performance`` test: 1000 strikes in well under 1 s; the mixture evaluates N ≈ 30 components per node;
+    each narrow mixture component adds about 2R_n/4 panels per cell).
 """
 from __future__ import annotations
 
@@ -117,7 +138,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from scipy import special
 
-from .._util.arrays import all_scalar, as_float_array, finalize
+from .._util.arrays import all_scalar, as_real_array, finalize
 from .._util.validate import check_lognormal_inputs
 from ..core.result import GreekVector, PricingResult
 from ..greeks import bsm
@@ -149,8 +170,6 @@ _REL_WIDTH = 12.0                   # strike-relative half-width (in units of th
 _EDGE_WIDTH = 1.0                   # truncated-t edge band [c - 1, c]
 _EDGE_WARN = 1e-3                   # truncation_sensitive threshold on edge_share_mass
 _CHUNK = 262_144                    # node evaluations per chunk (times the mixture component count)
-_H_T_REL = 1e-4                     # theta step relative to T
-_H_RATE = 1e-4                      # rho / epsilon steps (absolute)
 _TAIL_SLACK = 1.0 + 1e-6            # rounding slack of the absolute tail check
 _TIGHT_WEIGHT = 1e-6                # mixture first pass: strike-relative width from components above this weight
 _CLOSED_FORM_LAWS = (Laplace,)
@@ -255,15 +274,21 @@ def _logpdf(law: Any, z: np.ndarray) -> np.ndarray:
     return law._logpdf(z)
 
 
-def _density(law: Any, z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(f_Z, ln f_Z) at the nodes. The mixture sums its components directly (one exp per component and
+def _density(law: Any, z: np.ndarray, u: np.ndarray | None = None,
+             org: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """(f_Z, ln f_Z) at the nodes z. The mixture sums its components directly (one exp per component and
     node; 3x faster than log-sum-exp); a density below the float range is 0 there (ln f = −inf), which
-    only drops terms smaller than 1e-308 relative to the node weights."""
+    only drops terms smaller than 1e-308 relative to the node weights. With the local coordinates u and
+    origins org (z = org + u; ``_layout``) the mixture forms z − m_n as (org − m_n) + u, exact for the
+    component a fine zone is centred on, so a spike far narrower than the float spacing of z is resolved."""
     with np.errstate(under="ignore", divide="ignore"):
         if isinstance(law, PoissonNormalMixture):
             k = law._k
             lc = k.logp - np.log(k.sd) - 0.5 * math.log(2.0 * math.pi)
-            d = z[..., None] - k.m                                   # in place: one temporary
+            if u is None:
+                d = z[..., None] - k.m                               # in place: one temporary
+            else:
+                d = u[..., None] + (org[..., None] - k.m)
             d *= 1.0 / k.sd
             np.square(d, out=d)
             d *= -0.5
@@ -280,11 +305,61 @@ def _kinks(law: Any) -> tuple[float, ...]:
 
 
 def _width(law: Any, width: float) -> float:
+    """Coarse panel width. The mixture keeps ``width``: every component narrower than width/4 gets its
+    own local zone of fine panels (``_zones``) instead of shrinking every panel (R2-DIST-1)."""
     if isinstance(law, TruncatedStudentT):
         return min(width, max(1e-3, 2.0 * math.sqrt(law.nu - 2.0) * law.rescale))
-    if isinstance(law, PoissonNormalMixture):
-        return min(width, max(1e-3, 4.0 * float(law._k.sd.min())))
     return width
+
+
+def _zones(law: Any, width: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Fine-panel zones of the narrow mixture components (4·sd_n < width): [m_n − R_n sd_n, m_n + R_n sd_n]
+    with panels ≤ 4·sd_n, R_n = max(12, √(2(ln(1/sd_n) + 45))). Outside its zone a component's density is
+    ≤ p_n φ(R_n)/sd_n ≤ 1e-19·p_n, so the coarse panels never see it; inside, the panel width is resolved
+    for that component as for the wide ones. None for the other laws or when no component is narrow."""
+    if not isinstance(law, PoissonNormalMixture):
+        return None
+    k = law._k
+    narrow = 4.0 * k.sd < width
+    if not narrow.any():
+        return None
+    sd = k.sd[narrow]
+    half = sd * np.maximum(_REL_WIDTH, np.sqrt(2.0 * (np.log(1.0 / sd) + 45.0)))
+    return k.m[narrow] - half, k.m[narrow] + half, 4.0 * sd, k.m[narrow]
+
+
+def _layout(law: Any, a: np.ndarray, b: np.ndarray, width: float
+            ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    """Panels of every [a_i, b_i] (a_i < b_i): ``_panels`` at the law's kinks and coarse width, plus the
+    mixture's narrow-component zones (finer panels inside them). Returns the panel lower ends in local
+    coordinates, widths, owning intervals and origins (panel z = origin + local; origin None = 0 for every
+    panel). A zone's panels use the centre m_n of the narrowest zone containing them as origin, so their
+    nodes sit exactly relative to that component even when sd_n is below the float spacing of z."""
+    coarse = _width(law, width)
+    zones = _zones(law, coarse)
+    if zones is None:
+        return (*_panels(a, b, _kinks(law), coarse), None)
+    zlo, zhi, zw, zc = zones
+    brk = np.unique(np.concatenate([np.asarray(_kinks(law), dtype=np.float64), zlo, zhi]))
+    m = a.size
+    pts = np.concatenate([a[:, None], np.clip(brk[None, :], a[:, None], b[:, None]), b[:, None]], axis=1)
+    lo, hi = pts[:, :-1].ravel(), pts[:, 1:].ravel()
+    own = np.repeat(np.arange(m), pts.shape[1] - 1)
+    keep = hi > lo
+    lo, hi, own = lo[keep], hi[keep], own[keep]
+    mid = 0.5 * (lo + hi)
+    wpc = np.full(lo.size, coarse)
+    org = np.zeros(lo.size)
+    for j in range(zlo.size):                          # pieces lie inside or outside each zone (breakpoints)
+        inside = (mid > zlo[j]) & (mid < zhi[j]) & (zw[j] < wpc)
+        wpc = np.where(inside, zw[j], wpc)
+        org = np.where(inside, zc[j], org)
+    npan = np.maximum(1, np.ceil((hi - lo) / wpc)).astype(np.int64)
+    piece = np.repeat(np.arange(lo.size), npan)
+    start = np.repeat(np.cumsum(npan) - npan, npan)
+    j = np.arange(piece.size) - start
+    h = (hi - lo) / npan                               # hi − lo exact inside a zone (Sterbenz)
+    return (lo - org)[piece] + j * h[piece], h[piece], own[piece], org[piece]
 
 
 def _upper_q(p: float) -> float:
@@ -401,13 +476,15 @@ def _panels(a: np.ndarray, b: np.ndarray, kinks: tuple[float, ...], width: float
 def _integrate(law: Any, s: np.ndarray, mu: np.ndarray, mup: np.ndarray, zk: np.ndarray, a: np.ndarray,
                b: np.ndarray, call: np.ndarray, cfg: _Cfg, greeks: bool) -> dict[str, np.ndarray]:
     """Per-cell payoff integral I (price = DF·K·I) on [a, b]; with ``greeks`` also the share mass J =
-    ∫ e^{μ+sz} f_Z and the vega integral V = ∫ e^{μ+sz}(z + μ') f_Z on the same nodes; node counts."""
+    ∫ e^{μ+sz} f_Z, the Q mass Qm = ∫ f_Z and the vega integral V = ∫ e^{μ+sz}(z + μ') f_Z on the same
+    nodes; node counts."""
     m = s.size
-    out = {"I": np.zeros(m), "J": np.zeros(m), "V": np.zeros(m), "n_nodes": np.zeros(m, dtype=np.int64)}
+    out = {"I": np.zeros(m), "J": np.zeros(m), "Qm": np.zeros(m), "V": np.zeros(m),
+           "n_nodes": np.zeros(m, dtype=np.int64)}
     live = np.flatnonzero(a < b)
     if live.size == 0:
         return out
-    plo, ph, own = _panels(a[live], b[live], _kinks(law), _width(law, cfg.width))
+    plo, ph, own, porg = _layout(law, a[live], b[live], cfg.width)
     cell = live[own]
     xg, wg = _gl(cfg.nodes)
     ncomp = law._k.n.size if isinstance(law, PoissonNormalMixture) else 1
@@ -415,9 +492,15 @@ def _integrate(law: Any, s: np.ndarray, mu: np.ndarray, mup: np.ndarray, zk: np.
     for c0 in range(0, plo.size, step):
         sl = slice(c0, c0 + step)
         ci = cell[sl]
-        z = plo[sl, None] + 0.5 * ph[sl, None] * (xg + 1.0)
+        u = plo[sl, None] + 0.5 * ph[sl, None] * (xg + 1.0)
         w = 0.5 * ph[sl, None] * wg
-        f, lf = _density(law, z)
+        if porg is None:
+            z = u
+            f, lf = _density(law, z)
+        else:
+            oc = porg[sl, None]
+            z = oc + u
+            f, lf = _density(law, z, u, oc)
         sc, zkc = s[ci, None], zk[ci, None]
         arg = sc * (z - zkc)
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
@@ -428,6 +511,7 @@ def _integrate(law: Any, s: np.ndarray, mu: np.ndarray, mup: np.ndarray, zk: np.
             with np.errstate(over="ignore", under="ignore"):
                 e = np.exp(mu[ci, None] + sc * z + lf) * w
             out["J"] += np.bincount(ci, weights=np.sum(e, axis=1), minlength=m)
+            out["Qm"] += np.bincount(ci, weights=np.sum(f * w, axis=1), minlength=m)
             out["V"] += np.bincount(ci, weights=np.sum(e * (z + mup[ci, None]), axis=1), minlength=m)
     out["n_nodes"] = np.bincount(cell, minlength=m) * cfg.nodes
     return out
@@ -462,12 +546,17 @@ def _quad_moments(law: Any, s: Any, *, nodes_per_panel: int = 32, panel_width: f
     zk = np.zeros(s.shape)
     lo, _ = _limits(law, s, mu, zk, np.zeros(s.shape, dtype=bool), cfg)
     _, hi = _limits(law, s, mu, zk, np.ones(s.shape, dtype=bool), cfg)
-    plo, ph, cell = _panels(lo, hi, _kinks(law), _width(law, cfg.width))
+    plo, ph, cell, porg = _layout(law, lo, hi, cfg.width)
     xg, wg = _gl(cfg.nodes)
-    z = plo[:, None] + 0.5 * ph[:, None] * (xg + 1.0)
+    u = plo[:, None] + 0.5 * ph[:, None] * (xg + 1.0)
     w = 0.5 * ph[:, None] * wg
-    with np.errstate(under="ignore", over="ignore"):
-        lf = _logpdf(law, z)
+    with np.errstate(under="ignore", over="ignore", divide="ignore"):
+        if porg is None:
+            z = u
+            lf = _logpdf(law, z)
+        else:
+            z = porg[:, None] + u
+            lf = _density(law, z, u, porg[:, None])[1]
         mass = np.bincount(cell, weights=np.sum(np.exp(lf) * w, axis=1), minlength=s.size)
         share = np.bincount(cell, weights=np.sum(np.exp(mu[cell, None] + s[cell, None] * z + lf) * w, axis=1),
                             minlength=s.size)
@@ -497,7 +586,9 @@ def _laplace_closed(s, k, DF, K, eq, T, greeks):
             dlog_p = 1.0 / beta - d / beta ** 2 + 2.0 / (1.0 - beta * beta) - 1.0 / (1.0 + beta)
             vega = otm * np.where(side, dlog_c, dlog_p) * np.sqrt(0.5 * T)
             fx = np.exp(-np.abs(d) / beta) / (2.0 * beta)
+            qtail = 0.5 * np.exp(-np.abs(d) / beta)                       # Q mass of the OTM side
         out.update(share_c=np.where(side, above, 1.0 - below), share_p=np.where(side, 1.0 - above, below),
+                   q_c=np.where(side, qtail, 1.0 - qtail), q_p=np.where(side, 1.0 - qtail, qtail),
                    vega=vega, fx=fx)
     return out
 
@@ -560,42 +651,32 @@ def _price_live(law: Any, method: str, S, K, T, r, sig, q, w, cfg: _Cfg, greeks:
         out.update(s=s, mu=mu, log_mgf=lm, z_lo=a, z_hi=b, n_nodes=n_nodes)
     if greeks:
         if method == "closed_form":
-            dc = eq * cf["share_c"]
-            dp = -eq * cf["share_p"]
+            pc, pp = cf["share_c"], cf["share_p"]              # P^share(X > k), P^share(X < k)
+            qc, qp = cf["q_c"], cf["q_p"]                      # Q(X > k), Q(X < k)
             vega = cf["vega"]
             gamma = DF * K * cf["fx"] / (S * S)
         else:
-            J = res["J"]
-            dc = np.where(side, eq * J, eq - eq * J)
-            dp = np.where(side, eq * J - eq, -eq * J)
+            J, Qm = res["J"], res["Qm"]                        # masses of the OTM side
+            pc, pp = np.where(side, J, 1.0 - J), np.where(side, 1.0 - J, J)
+            qc, qp = np.where(side, Qm, 1.0 - Qm), np.where(side, 1.0 - Qm, Qm)
             vega = DF * F * sqT * np.where(side, res["V"], -res["V"])
             with np.errstate(under="ignore"):
                 gamma = DF * K * np.exp(_logpdf(law, zk)) / (s * S * S)
+        call = w > 0.0
+        Seq, KDF = S * eq, K * DF
+        decay = vega * sig / (2.0 * T)                         # ∂V/∂s · ∂s/∂T (s = σ√T)
         nan = np.isnan(otm)
-        out["delta"] = np.where(nan, np.nan, np.where(w > 0.0, dc, dp))
-        out["gamma"] = np.where(nan, np.nan, gamma)
-        out["vega"] = np.where(nan, np.nan, vega)
+        greek = {
+            "delta": np.where(call, eq * pc, -eq * pp),
+            "gamma": gamma,
+            "vega": vega,
+            "theta": np.where(call, q * Seq * pc - r * KDF * qc, r * KDF * qp - q * Seq * pp) - decay,
+            "rho": np.where(call, T * KDF * qc, -T * KDF * qp),
+            "epsilon": np.where(call, -T * Seq * pc, T * Seq * pp),
+        }
+        for f, v in greek.items():
+            out[f] = np.where(nan, np.nan, v)
     return out
-
-
-def _fd_greeks(law, method, S, K, T, r, sig, q, w, cfg) -> dict[str, np.ndarray]:
-    """θ (per calendar year), ρ (q fixed), ε by Richardson-extrapolated central differences at fixed law
-    shape [H]: D = (4·D(h) − D(2h))/3, each D the central quotient over the step actually taken (O(h⁴); a
-    plain O(h²) quotient has 5e-7 relative truncation error on deep-OTM ρ at h = 1e-4)."""
-    def px(TT, rr, qq):
-        return _price_live(law, method, S, K, TT, rr, sig, qq, w, cfg, False, False)["price"]
-
-    def central(f, x, h):
-        up, dn = x + h, x - h
-        return (f(up) - f(dn)) / (up - dn)
-
-    def rich(f, x, h):
-        return (4.0 * central(f, x, h) - central(f, x, 2.0 * h)) / 3.0
-
-    theta = -rich(lambda TT: px(TT, r, q), T, _H_T_REL * T)
-    rho = rich(lambda rr: px(T, rr, q), r, _H_RATE)
-    eps = rich(lambda qq: px(T, r, qq), q, _H_RATE)
-    return {"theta": theta, "rho": rho, "epsilon": eps}
 
 
 def _edge_share_mass(law: TruncatedStudentT, s: np.ndarray, mu: np.ndarray) -> np.ndarray:
@@ -612,9 +693,54 @@ def _edge_share_mass(law: TruncatedStudentT, s: np.ndarray, mu: np.ndarray) -> n
         return np.sum(np.exp(mu[:, None] + s[:, None] * z[None, :] + lf[None, :]) * wz[None, :], axis=1)
 
 
+_BSM_KINK_PREFIXES = ("sigma=0 at the forward", "T=0 at S=K")
+
+
+def _law_kink_limits(law: Any, G: dict, di: np.ndarray, S, K, T, r, sig, q, w, price,
+                     bwarn: list[str]) -> list[str]:
+    """Replace bsm's half-convention values at the degenerate kink cells by the law's one-sided limits
+    (R2-DIST-2a). At the σ = 0 forward kink z_k = −μ/s → 0 as s → 0+, so Q(X > k) and P^share(X > k) → 1 −
+    P(Z<0) =: I_C (I_P = P(Z<0)): Δ = w e^{−qT} I_w, θ = w(q S e^{−qT} − r K e^{−rT}) I_w, ρ = w K T e^{−rT} I_w,
+    ε = −w S T e^{−qT} I_w. At T = 0, S = K (σ > 0) z_k → 0 as T → 0+ too: Δ = w I_w (θ NaN, ρ = ε = 0 as
+    bsm). bsm's kink warnings (which state the ½ convention) are replaced by law-specific ones."""
+    gam = G["gamma"][di]
+    dirac = np.isnan(gam) & ~np.isnan(price[di])
+    if not dirac.any():
+        return bwarn
+    pneg = float(law.prob_negative())
+    Sd, Kd, Td, rd, qd, wd = S[di], K[di], T[di], r[di], q[di], w[di]
+    flat = dirac & (sig[di] <= _TINY)
+    expired = dirac & ~flat
+    Iw = np.where(wd > 0.0, 1.0 - pneg, pneg)
+    with np.errstate(over="ignore", invalid="ignore"):
+        eq, DF = np.exp(-qd * Td), np.exp(-rd * Td)
+        vals = {"delta": wd * eq * Iw, "theta": wd * (qd * Sd * eq - rd * Kd * DF) * Iw,
+                "rho": wd * Kd * Td * DF * Iw, "epsilon": -wd * Sd * Td * eq * Iw}
+    for f, v in vals.items():
+        G[f][di] = np.where(flat, v, G[f][di])
+    G["delta"][di] = np.where(expired, wd * Iw, G["delta"][di])
+    out = [x for x in bwarn if not x.startswith(_BSM_KINK_PREFIXES)]
+    lim = (f"law {law.name!r} one-sided limits: the call side is weighted by 1 - P(Z<0) = {1.0 - pneg:.15g} "
+           f"and the put side by P(Z<0) = {pneg:.15g} (1/2 only for a symmetric law)")
+    if flat.any():
+        out.append("sigma=0 at the forward-ATM kink (S e^{-qT} == K e^{-rT}, within rounding): gamma (a Dirac "
+                   "mass) is NaN; delta, theta, rho and epsilon are the law's sigma->0+ limits, " + lim
+                   + "; vega is its sigma->0+ limit e^{-rT} F sqrt(T) E|Z| / 2")
+    if expired.any():
+        out.append("T=0 at S=K with sigma>0: gamma (a Dirac mass) and theta diverge and are NaN; delta is the "
+                   "law's T->0+ limit, " + lim + "; vega = rho = epsilon = 0")
+    return out
+
+
 # --------------------------------------------------------------------------------------------------- #
 # public API
 # --------------------------------------------------------------------------------------------------- #
+#: ``as_float_array`` that also refuses bools (contract §0.2 D-inf), shared with ``greeks.bsm`` since the Phase 6
+#: review (R2-DIST-5 cross-area): Python / numpy bools, bool arrays and lists or tuples holding a bool raise
+#: ValueError naming the argument.
+_as_real = as_real_array
+
+
 def _admissibility(law: Any, s: np.ndarray, known: np.ndarray) -> None:
     """DL5: raise before any integration when M_Z(s) is not finite in a cell or the law is not
     standardizable. ``known``: cells whose inputs are not NaN."""
@@ -639,7 +765,8 @@ def law_price(S, K, T, r, sigma, q=0.0, right="call", *, law, greeks=False, meth
 
     Fully broadcast over S, K, T, r, sigma, q and an array-like ``right`` (R1 shapes). Returns a
     PricingResult with measure "Q-model:law:<law.name>" and model_id "law:<law.name>"; raw Greeks with
-    ``greeks=True`` (Δ, Γ, scale-vega analytic; θ, ρ, ε shape-fixed central differences; extras["rho_b"]).
+    ``greeks=True`` (Δ, Γ, scale-vega analytic; θ, ρ, ε shape-fixed, analytic from the node masses;
+    extras["rho_b"]).
     Raises ``InadmissibleLawError`` before any integration for an inadmissible law / cell (DL5).
     ``shape_provenance`` (keyword-only, optional) is recorded in the diagnostics.
     """
@@ -651,7 +778,7 @@ def law_price(S, K, T, r, sigma, q=0.0, right="call", *, law, greeks=False, meth
         raise ValueError(f"shape_provenance must be None or a non-empty string, got {_short(shape_provenance)}")
     scalar = all_scalar(S, K, T, r, sigma, q, right)
     w = _right_sign(right)
-    S, K, T, r, sigma, q = (as_float_array(x, n) for x, n in
+    S, K, T, r, sigma, q = (_as_real(x, n) for x, n in
                             ((S, "S"), (K, "K"), (T, "T"), (r, "r"), (sigma, "sigma"), (q, "q")))
     check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma, r=r, q=q)
     try:
@@ -688,25 +815,24 @@ def law_price(S, K, T, r, sigma, q=0.0, right="call", *, law, greeks=False, meth
             per_cell[key][li] = res[key]
         n_nodes[li] = res["n_nodes"]
         if want:
-            for f in ("delta", "gamma", "vega"):
+            for f in G:
                 G[f][li] = res[f]
-            fd = _fd_greeks(law, meth, S[li], K[li], T[li], r[li], sig[li], q[li], w[li], cfg)
-            for f, v in fd.items():
-                G[f][li] = np.where(np.isnan(res["price"]), np.nan, v)
     di = np.flatnonzero(degenerate)
     if di.size:
         rights = np.where(w[di] > 0.0, "call", "put")
         bres = bsm.price(S[di], K[di], T[di], r[di], sig[di], q[di], rights, want)
         price[di] = np.asarray(bres.price, dtype=np.float64)
-        warnings.extend(str(x) for x in (bres.diagnostics or {}).get("warnings", ()) or ())
         with np.errstate(invalid="ignore", over="ignore"):
             per_cell["s"][di] = s_all[di]
+        bwarn = [str(x) for x in (bres.diagnostics or {}).get("warnings", ()) or ()]
         if want:
             for f in G:
                 G[f][di] = np.asarray(getattr(bres.greeks, f), dtype=np.float64)
             ea = law.mean_abs()
             if math.isfinite(ea):            # one-sided kink vega: DF F sqrt(T) E|Z| / 2
                 G["vega"][di] = G["vega"][di] * (ea * math.sqrt(0.5 * math.pi))
+            bwarn = _law_kink_limits(law, G, di, S, K, T, r, sig, q, w, price, bwarn)
+        warnings.extend(bwarn)
 
     with np.errstate(invalid="ignore"):
         excess = per_cell["log_mgf"] - 0.5 * per_cell["s"] ** 2

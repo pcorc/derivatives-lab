@@ -445,3 +445,37 @@ def test_from_snapshot_refuses_an_unknown_expiry_and_bad_input():
     bad = dataclasses.replace(snap, mid=np.where(snap.K > 1000.0, np.nan, snap.mid))
     with pytest.raises(ValueError, match="snapshot"):
         QuoteLadder.from_snapshot(bad, 1.0)
+
+
+def _bs_put_direct(K):
+    """BS put at the mock skew from the put formula (in-test scipy; no parity, no ladder)."""
+    from scipy.stats import norm
+    K = np.asarray(K, dtype=float)
+    sig = O.mock_skew(K)
+    u = sig * math.sqrt(T)
+    d1 = (np.log(S0 / K) + (R - Q + 0.5 * sig * sig) * T) / u
+    return K * math.exp(-R * T) * norm.cdf(-(d1 - u)) - S0 * math.exp(-Q * T) * norm.cdf(-d1)
+
+
+@pytest.mark.parametrize("frac", [0.69, 0.695, 0.70])
+def test_g18_deep_put_lower_bound_is_the_positive_chord_just_below_k_min(frac):
+    """Review R5-05: every other G18 case has lower bound 0 (the chord is negative at
+    0.01 L), so the chord formula was never exercised. Just below K_1 = 0.70 L the chord
+    P_1 + (K_d - K_1)(P_2 - P_1)/(K_2 - K_1) is positive. Expected values: puts at 0.70 L / 0.75 L
+    from the BS put formula at the mock skew (in-test scipy, not parity), hand chord and ratio."""
+    K, C = nodes()
+    lad = ladder()
+    K1, K2 = float(K[0]), float(K[1])
+    P1, P2 = (float(v) for v in _bs_put_direct([K1, K2]))
+    K_d = frac * L
+    want_lo = P1 + (K_d - K1) * (P2 - P1) / (K2 - K1)
+    want_hi = K_d / K1 * P1
+    assert want_lo > 0.0                                        # the case the review asked for
+    lo, hi = lad.deep_put_bounds(K_d)
+    # parity puts vs direct puts differ by rounding of a ~600 call: absolute currency tolerance
+    assert_close(lo, want_lo, rtol=1e-12, atol=1e-11, label="lower (chord)")
+    assert_close(hi, want_hi, rtol=1e-12, atol=1e-11, label="upper (ratio)")
+    assert_close((lo, hi), O.deep_put_bounds(K, C, K_d), rtol=1e-12, atol=1e-13, label="oracle")
+    assert 0.0 < lo <= hi
+    if frac == 0.70:
+        assert_close(lo, hi, rtol=1e-14, label="K_d = K_1 pins the put")

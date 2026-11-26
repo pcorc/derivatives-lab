@@ -35,7 +35,10 @@ Equations
                 = −ln B(ν/2, ½) − ½ln(ν−2) − (ν+1)/2·ln(1 + z²/(ν−2)),
         using lnΓ((ν+1)/2) − lnΓ(ν/2) = ½ln π − ln B(ν/2, ½). The B form (``scipy.special.betaln``) is the
         same number without the catastrophic cancellation of the Γ difference at large ν (spec form error
-        1.0e-8 at ν 1e8, 1.9e-4 at ν 1e12; B form exact to rounding). ln(1 + r²) with r = |z|/√(ν−2) is
+        1.0e-8 at ν 1e8, 1.9e-4 at ν 1e12). ``betaln`` itself is not exact to rounding for large arguments
+        (absolute error up to ≈ 1e-9 for ν/2 in [1e4, 1e6] on scipy 1.11 and 1.18; R2-DIST-3), so for
+        ν/2 ≥ 50 the constant uses the asymptotic series lnΓ(x + ½) − lnΓ(x) = ½ln x − 1/(8x) + 1/(192x³)
+        − 1/(640x⁵) + 17/(14336x⁷), x = ν/2 (truncation ≤ 1e-18; ``_neg_log_beta_half``). ln(1 + r²) with r = |z|/√(ν−2) is
         evaluated as 2 ln r + log1p(r⁻²) for r > 1, so ln f stays finite (≈ −(ν+1)·ln|z|) beyond the
         overflow of z².
         E|Z| = 2√(ν−2)·Γ((ν+1)/2)/((ν−1)Γ(ν/2)√π) = 2√(ν−2)/((ν−1)·B(ν/2, ½))  (M9);
@@ -407,10 +410,33 @@ def _normal_logpdf(z: np.ndarray) -> np.ndarray:
         return -0.5 * z * z - 0.5 * _LN_2PI
 
 
+_LN_PI = math.log(math.pi)
+_BETA_SERIES_X = 50.0          # x = ν/2 from which −ln B(x, ½) uses the asymptotic series
+
+
+def _neg_log_beta_half(x: Any) -> Any:
+    """−ln B(x, ½) = lnΓ(x + ½) − lnΓ(x) − ½ln π (x > 0; scalar or array).
+
+    ``scipy.special.betaln`` loses accuracy for large x (absolute error up to ≈ 1e-9 near x = 5e5 on scipy
+    1.11 and 1.18; 3e-13 at x = 250), so for x ≥ 50 the asymptotic series
+    lnΓ(x + ½) − lnΓ(x) = ½ln x − 1/(8x) + 1/(192x³) − 1/(640x⁵) + 17/(14336x⁷) + O(1.7e-3/x⁹)
+    (from B_{2j}(½) − B_{2j}) is used: truncation ≤ 1e-18 at x = 50, rounding ≈ 1e-16 (R2-DIST-3)."""
+    xa = np.asarray(x, dtype=np.float64)
+    big = xa >= _BETA_SERIES_X
+    with np.errstate(invalid="ignore", divide="ignore"):
+        xs = np.where(big, xa, _BETA_SERIES_X)
+        i = 1.0 / xs
+        i2 = i * i
+        ser = (0.5 * np.log(xs) - 0.5 * _LN_PI
+               - i * (0.125 - i2 * (1.0 / 192.0 - i2 * (1.0 / 640.0 - i2 * (17.0 / 14336.0)))))
+        out = np.where(big, ser, -special.betaln(np.where(big, 1.0, xa), 0.5))
+    return float(out) if out.ndim == 0 else out
+
+
 def _t_log_const(nu: Any) -> Any:
     """ln of the unit-variance t density at 0: −ln B(ν/2, ½) − ½ln(ν − 2) (= the M9 constant)."""
     with np.errstate(invalid="ignore"):
-        return -special.betaln(0.5 * nu, 0.5) - 0.5 * np.log(nu - 2.0)
+        return _neg_log_beta_half(0.5 * np.asarray(nu, dtype=np.float64)) - 0.5 * np.log(nu - 2.0)
 
 
 def _t_logpdf(z: np.ndarray, nu: Any) -> np.ndarray:
@@ -458,7 +484,7 @@ def _t_abs_quantile(p: np.ndarray, nu: float, *, tail: bool) -> np.ndarray:
     root is resolved to a few ulps of |t| even where ln|t| is large (|t| up to ~1e160)."""
     a = 0.5 * nu
     ln_nu = math.log(nu)
-    log_c_raw = -float(special.betaln(a, 0.5)) - 0.5 * ln_nu          # ln f_T(0) of the raw t
+    log_c_raw = float(_neg_log_beta_half(a)) - 0.5 * ln_nu          # ln f_T(0) of the raw t
     with np.errstate(divide="ignore", invalid="ignore"):
         ln_p = np.log(p)
         q = 0.5 - p                                                        # exact for p >= 1/4
@@ -762,7 +788,7 @@ class StudentT:
     def mean_abs(self) -> float:
         """E|Z| = 2√(ν−2)·Γ((ν+1)/2)/((ν−1)Γ(ν/2)√π) = 2√(ν−2)/((ν−1)·B(ν/2, ½)) (spec M9)."""
         nu = self.nu
-        return float(2.0 * math.sqrt(nu - 2.0) * math.exp(-float(special.betaln(0.5 * nu, 0.5))) / (nu - 1.0))
+        return float(2.0 * math.sqrt(nu - 2.0) * math.exp(float(_neg_log_beta_half(0.5 * nu))) / (nu - 1.0))
 
     def prob_negative(self) -> float:
         """P(Z < 0) = ½ (diagnostic)."""
@@ -997,7 +1023,7 @@ def _tt_constants(nu: float, c: float) -> _TTConst:
     big_a = a / sc
     ln_x = math.log(nu) - math.log(nu + big_a * big_a)
     m1_raw = (2.0 * math.sqrt(nu) * -math.expm1(0.5 * (nu - 1.0) * ln_x)
-              / ((nu - 1.0) * math.exp(float(special.betaln(0.5, 0.5 * nu)))))
+              / ((nu - 1.0) * math.exp(-float(_neg_log_beta_half(0.5 * nu)))))
     eabs = rescale * sc * m1_raw / kept
     log_c = float(_t_log_const(nu)) - math.log(rescale) - math.log(kept)
     z, w = _composite_gl(-c, c)

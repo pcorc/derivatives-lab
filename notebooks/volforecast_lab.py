@@ -255,7 +255,8 @@ rule("7. Bridge sigma_BS = sqrt(TV(n) / T_cal) across the GV-23 calendars (GV-15
 const = ConstantVarianceProvider(var_per_session=V_CONST)
 g_long = garch.forecast(fit_g, H_MAX + 10)
 say(f"constant per-session variance 0.18^2/A = {V_CONST:.10e} (sqrt(A v) = 0.18 flat in n; sigma_BS is not); "
-    f"fitted GARCH(1,1) forecast from {g_long.origin} with sessions = n")
+    f"fitted GARCH(1,1) forecast from {g_long.origin} with sessions = n counted from that origin (a what-if on n; "
+    "not a forecast as of each calendar's asof, which VF12 would refuse for an origin after asof)")
 say(f"ATM call S = K = {S0:g}, r {R0:g}, q {Q0:g}")
 say(f"{'calendar':<22} {'asof':>10} {'expiry':>10} {'n':>4} {'T_cal d':>7} {'sigma_BS const':>14} "
     f"{'call const':>11} {'sigma_BS garch':>14}")

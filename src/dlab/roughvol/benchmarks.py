@@ -42,7 +42,12 @@ Forecasters (contract VF7, RF8)
     are solved for all horizons 1..H in one batched Householder QR (``numpy.linalg.qr`` on zero-padded stacks:
     zero rows do not change a least-squares solution) instead of H calls to ``econometrics.regression.ols``
     (1.5 ms per call measured, i.e. 90 s per backtest at H 20 and 3000 origins); ``fit_ar`` / ``fit_har`` use
-    ``ols`` and a wiring test pins the two to rtol 1e-12.
+    ``ols`` and a wiring test pins the two to rtol 1e-12. Likewise the forecasters' per-origin Yule-Walker refit
+    (``_yw_window``) computes ``yule_walker``'s estimator (same mean and biased autocovariances, Levinson-Durbin on
+    Python floats, the RF8 Toeplitz condition and warning rule) without its validation and result objects, and
+    falls back to ``fit_ar`` for a constant window or a recursion breakdown; it equals ``fit_ar`` to rtol 1e-12
+    (review R4-01: about 40 % less time per AR refit; ``fit_ar`` itself still calls
+    ``econometrics.timeseries_tests.yule_walker``, contract §8.1).
 
 Units
     y and forecasts: log of decimal² per session (log space) or decimal² per session (variance space); coefficients
@@ -192,17 +197,15 @@ def _yw_coef(mean: float, phi: np.ndarray, horizon: int) -> np.ndarray:
 
     With the companion matrix A (first row φ, ones on the subdiagonal) and z_t = (y_t − μ, …, y_{t−p+1} − μ),
     ŷ_{t+h} − μ = e_1ᵀ A^h z_t, so C^h = e_1ᵀ A^h (the row recursion r_h = r_{h−1} A, r_0 = e_1) and
-    K_0^h = μ(1 − Σ_i C_i^h)."""
-    p = phi.size
-    A = np.zeros((p, p))
-    A[0] = phi
-    if p > 1:
-        A[np.arange(1, p), np.arange(p - 1)] = 1.0
+    K_0^h = μ(1 − Σ_i C_i^h). With A's structure, (r A)_i = r_0 φ_i + r_{i+1} (r_p = 0): the row recursion runs on
+    Python floats (p ≤ a few tens; about 4x faster than p × p matmuls at p 10, H 20, review R4-01)."""
+    ph = [float(v) for v in phi]
+    p = len(ph)
     C = np.empty((horizon, p))
-    r = np.zeros(p)
-    r[0] = 1.0
+    r = [1.0] + [0.0] * (p - 1)
     for h in range(horizon):
-        r = r @ A
+        r0 = r[0]
+        r = [r0 * ph[i] + r[i + 1] for i in range(p - 1)] + [r0 * ph[p - 1]]
         C[h] = r
     K = mean * (1.0 - C.sum(axis=1))
     return np.column_stack([K, C])
@@ -284,6 +287,56 @@ def fit_ar(y: Any, p: Any, *, method: str = "iterated_yw", horizon: Any = 1) -> 
     return ARFit(p=p, method=method, horizon=horizon, nobs=n, mean=nan, phi=_ro(np.full(p, nan)), sigma2=nan,
                  coef=_ro(coef), err_var=_ro(err), yw_condition_warning=False,
                  diagnostics=_freeze({"nobs_by_horizon": tuple(nobs_h), "condition_number": nan}))
+
+
+_TOEPLITZ_INDEX: dict[int, np.ndarray] = {}
+
+
+def _yw_window(y: np.ndarray, p: int) -> dict[str, Any] | None:
+    """The Yule-Walker fit of ``fit_ar(y, p)`` for the forecasters' per-origin refits, without ``fit_ar``'s
+    validation and result objects (a backtest refits AR(5) and AR(10) at about 3000 origins; contract §8.2
+    performance row, review R4-01).
+
+    The estimator of ``econometrics.timeseries_tests.yule_walker`` (same mean and biased autocovariances by the
+    same dot products; the Levinson-Durbin recursion of ``levinson_durbin`` written on Python floats, so φ and σ²
+    agree with ``fit_ar`` to rounding, pinned at rtol 1e-12 by test_p6_fix_r4_roughvol); the RF8 condition number
+    λmax/λmin of the p × p Toeplitz matrix comes from ``numpy.linalg.eigvalsh`` (``yule_walker`` uses scipy's
+    driver: same value to rounding) and the RF8 warning rule is ``yule_walker``'s. Returns None when
+    ``yule_walker`` would raise or report a breakdown code (a constant window, a Toeplitz matrix that is not
+    positive definite): the caller then runs ``fit_ar`` itself, which raises or records the code exactly as before.
+    ``y`` is the validated, finite window.
+    """
+    n = y.size
+    if p > n - 1 or float(np.ptp(y)) == 0.0:
+        return None
+    mean = float(y.mean())
+    z = y - mean
+    g = np.empty(p + 1)
+    g[0] = float(z @ z) / n
+    for k in range(1, p + 1):
+        g[k] = float(z[k:] @ z[:n - k]) / n
+    if not g[0] > 0.0:
+        return None
+    idx = _TOEPLITZ_INDEX.get(p)
+    if idx is None:
+        a = np.arange(p)
+        idx = _TOEPLITZ_INDEX.setdefault(p, np.abs(a[:, None] - a[None, :]))
+    ev = np.linalg.eigvalsh(g[idx])
+    lo, hi = float(ev[0]), float(ev[-1])
+    gl = g.tolist()
+    phi: list[float] = []
+    sig = gl[0]
+    max_k = 0.0
+    for m in range(1, p + 1):                               # levinson_durbin, on floats
+        kappa = (gl[m] - sum(phi[i] * gl[m - 1 - i] for i in range(m - 1))) / sig
+        phi = [phi[i] - kappa * phi[m - 2 - i] for i in range(m - 1)] + [kappa]
+        sig *= 1.0 - kappa * kappa
+        max_k = max(max_k, abs(kappa))
+        if not sig > 0.0 or not math.isfinite(kappa):
+            return None                                     # fit_ar records "acov_not_positive_definite"
+    warn = bool(not lo > 1e-8 * hi or max_k >= 1.0 - 1e-6)
+    return {"mean": mean, "phi": np.array(phi), "sigma2": float(sig), "warn": warn,
+            "condition_number": hi / lo if lo > 0.0 else math.inf}
 
 
 def _hist(y_hist: Any, need: int) -> np.ndarray:
@@ -587,13 +640,22 @@ class ARForecaster(_RegressionForecaster):
     def _fit(self, y: np.ndarray, H: int) -> dict[str, Any]:
         p = self._p
         if self._method == "iterated_yw":
-            fit = fit_ar(y, p, horizon=H)
-            params = {"mean": fit.mean, **{f"phi[{i + 1}]": float(fit.phi[i]) for i in range(p)},
-                      "sigma2": fit.sigma2}
-            diag = {"coef": fit.coef, "yw_condition_warning": fit.yw_condition_warning,
-                    "condition_number": fit.diagnostics["condition_number"], "method": self._method}
-            return {"horizon": H, "fit": fit, "coef": fit.coef, "err_var": fit.err_var, "params": params,
-                    "diag": diag, "code": fit.diagnostics.get("code")}
+            yw = _yw_window(y, p)                           # fast path, bit-identical to fit_ar (R4-01)
+            if yw is not None:
+                mean, phi, sigma2 = yw["mean"], yw["phi"], yw["sigma2"]
+                coef = _yw_coef(mean, phi, H)
+                err = _yw_err_var(coef, sigma2)
+                warn, cond, code = yw["warn"], yw["condition_number"], None
+            else:                                           # constant window (raises) or a YW breakdown (code)
+                fit = fit_ar(y, p, horizon=H)
+                mean, phi, sigma2 = fit.mean, np.asarray(fit.phi), fit.sigma2
+                coef, err = fit.coef, fit.err_var
+                warn, cond = fit.yw_condition_warning, fit.diagnostics["condition_number"]
+                code = fit.diagnostics.get("code")
+            params = {"mean": mean, **{f"phi[{i + 1}]": float(phi[i]) for i in range(p)}, "sigma2": sigma2}
+            diag = {"coef": coef, "yw_condition_warning": warn, "condition_number": cond, "method": self._method}
+            return {"horizon": H, "yw": (mean, phi, sigma2), "coef": coef, "err_var": err, "params": params,
+                    "diag": diag, "code": code}
         if y.size - p + 1 - H < p + 2:
             raise ValueError(f"window: {y.size} observations are too few for the horizon-{H} direct AR({p}) "
                              "regressions")
@@ -606,9 +668,9 @@ class ARForecaster(_RegressionForecaster):
     def _extend(self, st: dict[str, Any], H: int) -> dict[str, Any] | None:
         if self._method != "iterated_yw" or st.get("code") is not None:
             return None
-        fit = st["fit"]
-        coef = _yw_coef(fit.mean, fit.phi, H)
-        err = _yw_err_var(coef, fit.sigma2)
+        mean, phi, sigma2 = st["yw"]
+        coef = _yw_coef(mean, phi, H)
+        err = _yw_err_var(coef, sigma2)
         return {**st, "horizon": H, "coef": coef, "err_var": err, "diag": {**st["diag"], "coef": coef}}
 
     def _path(self, st: dict[str, Any], y: np.ndarray, H: int) -> np.ndarray:

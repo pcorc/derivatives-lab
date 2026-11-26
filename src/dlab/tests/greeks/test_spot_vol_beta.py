@@ -243,6 +243,28 @@ def test_stale_iv_runs_are_counted_and_warn():
     assert b4.diagnostics["warnings"] == ()
 
 
+@pytest.mark.parametrize("run, warns", [(5, True), (4, False)])
+def test_stale_iv_warning_threshold_is_exactly_five_pairs(run, warns):
+    """GS7 boundary (contract §0.3, §9.2; review R5-04): a run of exactly 5 unchanged-IV pairs
+    warns, 4 does not.
+    Setting iv[101:101+run] = iv[100] makes `run` consecutive zero changes (pairs 100->101, ...);
+    the expected count and length are this hand construction, not the code's diagnostics."""
+    spot, iv = _data(n=200)
+    iv = iv.copy()
+    iv[101:101 + run] = iv[100]
+    assert int(np.sum(np.diff(iv) == 0.0)) == run              # the noise series has no other ties
+    if warns:
+        with pytest.warns(UserWarning, match="unchanged"):
+            b = SH.trailing_spot_vol_beta(spot, iv, window=W)
+        assert any("unchanged" in w for w in b.diagnostics["warnings"])
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            b = SH.trailing_spot_vol_beta(spot, iv, window=W)
+        assert b.diagnostics["warnings"] == ()
+    assert dict(b.diagnostics["zero_dsig_runs"]) == {"count": 1, "longest": run}
+
+
 @pytest.mark.parametrize("tag", SH.IV_TAGS)
 def test_iv_tag_is_recorded(tag):
     spot, iv = _data(n=100)

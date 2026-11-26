@@ -123,7 +123,9 @@ Input policy
     included), for None (or a list holding None) and non-numeric input, for an unknown ``right``
     (scalar or any array element; an empty ``right`` broadcasts with empty inputs), for an invalid
     ``order`` and for a ``greeks`` flag that is not a bool (``greeks="no"`` is truthy). Booleans
-    in the numeric inputs are accepted as 0 / 1 like everywhere in dlab (``_util.arrays``).
+    in the numeric inputs (a Python / numpy bool, a bool array, a list holding a bool) raise ValueError
+    naming the argument (``_util.arrays.as_real_array``; D-inf "bools are refused where a number is
+    required", Phase 6 contract §0.2, review R2-DIST-5; until Phase 6 they were taken as 0 / 1).
     NaN propagates to NaN in its own cell, without warnings. Finite inputs whose value is beyond
     the float range (e^{-rT} or e^{-qT} > 1.8e308, e.g. r T < -709.78; or a Greek such as speed
     at S = 1e-300) give NaN for that value plus a diagnostic, never inf and no RuntimeWarning.
@@ -173,7 +175,7 @@ from typing import Any
 import numpy as np
 from scipy.special import ndtr
 
-from .._util.arrays import all_scalar, as_float_array, finalize, to_output
+from .._util.arrays import all_scalar, as_real_array, finalize, to_output
 from .._util.validate import check_finite_or_nan, check_lognormal_inputs
 from ..core.result import FIRST_ORDER, GREEK_FIELDS, GreekVector, PricingResult
 
@@ -243,7 +245,7 @@ def _prepare(S, K, T, r, sigma, q, right):
     broadcast shape, the float arrays and w."""
     scalar = all_scalar(S, K, T, r, sigma, q, right)
     w = _right_sign(right)
-    S, K, T, r, sigma, q = (as_float_array(x, n) for x, n in
+    S, K, T, r, sigma, q = (as_real_array(x, n) for x, n in       # bools refused (D-inf; review R2-DIST-5)
                             ((S, "S"), (K, "K"), (T, "T"), (r, "r"), (sigma, "sigma"), (q, "q")))
     check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma, r=r, q=q)
     S, K, T, r, sigma, q, w = np.broadcast_arrays(S, K, T, r, sigma, q, w)
@@ -566,13 +568,13 @@ def black76(F, K, T, r, sigma, right="call", greeks: bool = False, *,
     order = _check_order(order)
     if order > 1 and not greeks:
         raise ValueError("order > 1 selects higher-order Greeks and needs greeks=True")
-    Fa = as_float_array(F, "F")
+    Fa = as_real_array(F, "F")
     check_finite_or_nan(**{"forward F": Fa})
     with np.errstate(invalid="ignore"):
         if np.any(Fa < 0.0):
             raise ValueError("forward F must be >= 0 (F = 0 returns the limit prices)")
     scalar = all_scalar(F, K, T, r, sigma, right)
-    ra = as_float_array(r, "r")
+    ra = as_real_array(r, "r")
     _, shape, S, K, T, r, sigma, q, w = _prepare(Fa, K, T, ra, sigma, ra, right)
     px, g, rho_b, diag = _evaluate(S, K, T, r, sigma, q, w, greeks, order, forward=True)
     diag["n_zero_forward_limit"] = diag.pop("n_zero_spot_limit")

@@ -100,7 +100,7 @@ mean Patton QLIKE (exact, for checking): garch11-normal H 1 -8.8553249377; garch
 
 7. Bridge sigma_BS = sqrt(TV(n) / T_cal) across the GV-23 calendars (GV-15, GV-23)
 ==================================================================================
-constant per-session variance 0.18^2/A = 1.2857142857e-04 (sqrt(A v) = 0.18 flat in n; sigma_BS is not); fitted GARCH(1,1) forecast from 2026-11-24 with sessions = n
+constant per-session variance 0.18^2/A = 1.2857142857e-04 (sqrt(A v) = 0.18 flat in n; sigma_BS is not); fitted GARCH(1,1) forecast from 2026-11-24 with sessions = n counted from that origin (a what-if on n; not a forecast as of each calendar's asof, which VF12 would refuse for an origin after asof)
 ATM call S = K = 100, r 0.04, q 0.01
 calendar                     asof     expiry    n T_cal d sigma_BS const  call const sigma_BS garch
 bridge n22                    2026-11-02 2026-12-02   22      30   0.1855108776    2.242453   0.0977169012

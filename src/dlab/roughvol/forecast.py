@@ -59,11 +59,14 @@ Forecaster and provider (contract RF7, VF7, VF12)
     min_hurst_obs − 1 the result is NaN with code ``"insufficient_history"``; a trailing Ĥ outside
     ``HURST_GUARDRAIL`` (Ĥ ≤ 0 and Ĥ ≥ ½ included) gives NaN with code ``"h_outside_guardrail"``; with
     ``allow_h_outside_guardrail=True`` only an Ĥ outside (0, ½) is refused, with code ``"h_outside_domain"``; a
-    non-finite or negative trailing ν̂ gives NaN with code ``"nu_outside_domain"`` (VF7 (b)). Only a user-supplied
+    non-finite or negative trailing ν̂ gives NaN with code ``"nu_outside_domain"``; a trailing window on which the
+    scaling fit is undefined (e.g. a constant log RV stretch, m(q, Δ) = 0) gives NaN with code
+    ``"scaling_fit_failed"`` and the fit's message in ``diagnostics["fit_error"]`` (VF7 (b)). Only a user-supplied
     H outside (0, ½), or outside the guardrail without ``allow_h_outside_guardrail=True``, raises. The forecaster
     ignores the evaluator's ``refit`` flag and has no ``lookahead`` argument: the paper's whole-sample Ĥ lives in
     ``roughvol.evaluate.backtest(lookahead="paper")`` and ``RFSVProvider(lookahead="paper")``; there a
-    whole-sample Ĥ outside the guardrail (or (0, ½)) raises ValueError naming ``rv`` (one estimate serves every
+    whole-sample Ĥ outside the guardrail (or (0, ½)), or a whole-sample fit that is undefined, raises ValueError
+    naming ``rv`` (one estimate serves every
     origin, so no per-origin NaN can stand in for it).
     ``RFSVProvider(rv)`` maps the series dates to sessions (``volforecast.base.session_dates``), and at ``asof`` hands
     the forecaster the data up to the last session ≤ asof (that session is ``ForecastResult.origin``; VF12).
@@ -658,15 +661,15 @@ class RFSVForecaster:
 
     @staticmethod
     def _check_deltas(x: Any) -> tuple[int, ...]:
-        err = ("scaling_deltas must be a strictly increasing sequence of at least two ints >= 1, got "
-               f"{_short(x)}")
+        err = ("scaling_deltas must be a strictly increasing sequence of at least three ints >= 1 (the scaling fit "
+               f"needs three lags, roughvol.scaling.fit_scaling), got {_short(x)}")
         if isinstance(x, (str, bytes)) or x is None:
             raise ValueError(err)
         try:
             items = list(x)
         except TypeError:
             raise ValueError(err) from None
-        if len(items) < 2 or any(_is_bool(d) or not isinstance(d, (int, np.integer)) or d < 1 for d in items):
+        if len(items) < 3 or any(_is_bool(d) or not isinstance(d, (int, np.integer)) or d < 1 for d in items):
             raise ValueError(err)
         out = tuple(int(d) for d in items)
         if any(b <= a for a, b in zip(out, out[1:])):
@@ -717,10 +720,16 @@ class RFSVForecaster:
                             diagnostics=diag)
 
     def _fit_at(self, a: int, lo: int, s_fit: np.ndarray) -> tuple[float, float, Mapping[str, Any]]:
+        """The trailing scaling fit at anchor ``a``, cached. A window on which the fit is undefined (e.g. a
+        constant log RV stretch: m(q, Δ) = 0) is recorded as (NaN, NaN, info with ``fit_error``) and cached too, so
+        that origin gives NaN with code ``scaling_fit_failed`` and the run continues (RF7 / VF7 (b))."""
         key = (a, lo, s_fit.tobytes())
         hit = self._fits.get(key)
         if hit is None:
-            H, nu, info = _scaling_fit(s_fit, deltas=self._deltas)
+            try:
+                H, nu, info = _scaling_fit(s_fit, deltas=self._deltas)
+            except ValueError as exc:
+                H, nu, info = math.nan, math.nan, {"fit_error": str(exc), "n": int(s_fit.size)}
             hit = (float(H), float(nu), _freeze(info))
             self._fits[key] = hit
         return hit
@@ -760,6 +769,10 @@ class RFSVForecaster:
             H, nu, fit_info = self._fit_at(a, lo, s_fit)
             extra["fit"] = fit_info
             first_obs = min(first_obs, lo)
+            if "fit_error" in fit_info:
+                extra["fit_error"] = fit_info["fit_error"]
+                return self._nan(origin=origin, horizon=horizon, n_obs=t - first_obs + 1,
+                                 code="scaling_fit_failed", H=H, nu=nu, extra=extra)
             gl, gh = HURST_GUARDRAIL
             # the guardrail contains (0, ½)'s complement, so without the override every out-of-range Ĥ (NaN
             # included) carries the guardrail's code; "h_outside_domain" only arises with the override (RF7)
@@ -810,7 +823,10 @@ def _full_sample_forecaster(log_rv: np.ndarray, forecaster_kwargs: Mapping[str, 
         raise ValueError(f"{name} has {log_rv.size} observations; the whole-sample scaling fit needs at least "
                          f"{_MIN_OBS_PER_DELTA} * max(scaling_deltas) = {_MIN_OBS_PER_DELTA * deltas[-1]} (contract "
                          "RF14)")
-    H_hat, nu_hat, info = _scaling_fit(log_rv, deltas=deltas)
+    try:
+        H_hat, nu_hat, info = _scaling_fit(log_rv, deltas=deltas)
+    except ValueError as exc:                                   # e.g. a constant series: m(q, Δ) = 0
+        raise ValueError(f"{name}: the whole-sample scaling fit failed: {exc}") from None
     info = {**info, "H_hat": H_hat, "nu_hat": nu_hat}
     allow = forecaster_kwargs.get("allow_h_outside_guardrail", False)
     lo, hi = HURST_GUARDRAIL

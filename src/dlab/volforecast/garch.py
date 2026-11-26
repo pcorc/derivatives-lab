@@ -398,14 +398,14 @@ def fit(returns: Any, spec: GarchSpec = GarchSpec(), *, init: str = "backcast", 
     return _fit_result(r, dates, spec, res, init=init, cov_type=cov_type, lookahead=la)
 
 
-def _nan_fit(r: np.ndarray, dates: np.ndarray | None, spec: GarchSpec, res: Mapping[str, Any], *, cov_type: str,
-             lookahead: str | None) -> FitResult:
+def _nan_fit(r: np.ndarray, dates: np.ndarray | None, spec: GarchSpec, res: Mapping[str, Any], *, init: str,
+             cov_type: str, lookahead: str | None) -> FitResult:
     """A non-converged FitResult with NaN parameters, path and statistics (the optimizer returned a non-finite
     point): never a plausible-looking number."""
     n = int(r.size)
     nan_map = {k: math.nan for k in spec.param_names}
     diag = {"code": "optimizer_nonfinite", "message": res["message"], "nit": res["nit"],
-            "optimizer_warnings": dict(res["optimizer_warnings"]), "n_backcast_lookahead": min(BACKCAST_TAU, n)}
+            "optimizer_warnings": dict(res["optimizer_warnings"]), "n_backcast_lookahead": _lookahead_count(init, n)}
     nan_vec = np.full(n, np.nan)
     return FitResult(model_id=spec.model_id, spec=spec, params=nan_map, se=dict(nan_map), se_nonrobust=dict(nan_map),
                      se_robust=dict(nan_map), cov_type=cov_type, loglik=math.nan, aic=math.nan, bic=math.nan, nobs=n,
@@ -419,7 +419,7 @@ def _nan_fit(r: np.ndarray, dates: np.ndarray | None, spec: GarchSpec, res: Mapp
 def _fit_result(r: np.ndarray, dates: np.ndarray | None, spec: GarchSpec, res: Mapping[str, Any], *, init: str,
                 cov_type: str, lookahead: str | None) -> FitResult:
     if not all(math.isfinite(v) for v in res["params"].values()):
-        return _nan_fit(r, dates, spec, res, cov_type=cov_type, lookahead=lookahead)
+        return _nan_fit(r, dates, spec, res, init=init, cov_type=cov_type, lookahead=lookahead)
     pr = _Params(spec, res["params"], "params (estimate)")
     f = _Filtered(r, pr, init)
     mom = _moments(pr)

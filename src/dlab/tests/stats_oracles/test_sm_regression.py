@@ -267,3 +267,42 @@ def test_spec_search_bic_pct_is_the_arch_package_bic_on_x100_returns():
     assert abs(res.bic_pct[i12] - res.bic_pct[i21]) > 1.0                 # the comparison discriminates p from q
     j = int(np.argmin(fitted))
     assert (res.argmin["p"], res.argmin["q"]) == (int(res.p[j]), int(res.q[j]))
+
+
+# --------------------------------------------------------------------------------------------- #
+# review fixes R1-ECON-01 / R1-ECON-02 (cluster with few groups)
+# --------------------------------------------------------------------------------------------- #
+@pytest.mark.parametrize("design", sorted(DESIGNS))
+def test_cluster_use_t_pvalues_use_g_minus_1_df(design):
+    """statsmodels' cluster fit with ``use_t=True`` takes its t reference from df_resid_inference = G − 1;
+    dlab's ``use_t=True`` uses the same df (R1-ECON-02)."""
+    y, X, g = DESIGNS[design]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = sm.OLS(y, X).fit(cov_type="cluster", cov_kwds={"groups": g, "use_correction": True,
+                                                              "df_correction": True}, use_t=True)
+        sm_p = np.asarray(fit.pvalues, dtype=float)
+    res = ols(y, X, cov="cluster", groups=g, use_t=True)
+    assert res.diagnostics["pvalue_df"] == len(np.unique(g)) - 1
+    assert_close(res.pvalues, sm_p, rtol=1e-8, atol=1e-300)
+
+
+def test_wald_singular_cluster_constraints_flagged_like_statsmodels():
+    """G = 3 clusters and q = 3 restrictions. statsmodels warns that the covariance of the constraints does
+    not have full rank (rank 2) and switches to a pseudo-inverse. dlab returns NaN with a code and reports the
+    same rank (R1-ECON-01)."""
+    rng = np.random.default_rng(1)
+    n = 40
+    Xc = np.column_stack([np.ones(n), rng.standard_normal((n, 3))])
+    y = Xc @ np.array([1.0, 0.5, -0.2, 0.3]) + rng.standard_normal(n)
+    g = np.repeat([0, 1, 2], [13, 13, 14])
+    R = np.column_stack([np.zeros(3), np.eye(3)])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fit = sm.OLS(y, Xc).fit(cov_type="cluster", cov_kwds={"groups": g, "use_correction": True,
+                                                               "df_correction": True}, use_t=False)
+        fit.wald_test(R, use_f=False, scalar=True)
+    assert any("does not have full rank" in str(c.message) for c in caught)
+    w = wald_test(ols(y, Xc, cov="cluster", groups=g), R)
+    assert np.isnan(w.statistic) and w.diagnostics["code"] == "restriction_cov_not_positive_definite"
+    assert w.diagnostics["rvr_rank"] == 2

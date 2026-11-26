@@ -14,6 +14,8 @@ Rows covered (contract §6.3 "bridge (GV-15, GV-23)"):
 * labels (``P-forecast:<id>``, model_id ``black_scholes:forecast_bridge``, the diagnostics), n > H raises naming
   ``sessions``, and ``exposure.PricerSpec`` refuses the P-forecast label (existing behaviour, asserted);
 * the input policy (exactly one of ``sessions`` or (``asof``, ``expiry``); the T vs calendar check naming ``T``;
+  a dated call refuses a forecast origin after asof naming ``forecast`` (VF12; the stale-origin bridge is in
+  ``test_p6_fix_r3_volforecast.py``);
   n = 0 → sigma_BS 0 with flag ``no_sessions``; T = 0 → payoff), R1 over S, K, r, q, Greeks opt-in.
 
 * end to end with a real ``garch.forecast_with_params`` forecast (gate G4; part of G5) on a dated oracle-simulated
@@ -66,6 +68,12 @@ def _fr(path, model_id="const", *, origin="2026-11-24", code=None):
 FLAT = _fr(np.full(300, V))
 
 
+def _flat_at(asof):
+    """The flat forecast with origin = asof (VF12: a dated call refuses an origin after asof and bridges a stale
+    one; the calendar goldens assume the forecast is current at asof)."""
+    return _fr(np.full(300, V), origin=asof)
+
+
 # --------------------------------------------------------------------------------------------- #
 # GV-15 / GV-23 calendars
 # --------------------------------------------------------------------------------------------- #
@@ -74,9 +82,10 @@ def test_matched_sigma_on_the_calendars(key):
     asof, expiry, hol = O.BRIDGE_CASES[key]
     ref = O.bridge_case(key)
     T = O.year_fraction(asof, expiry)
-    res = B.forecast_value(100.0, 100.0, T, 0.04, FLAT, 0.01, asof=asof, expiry=expiry, holidays=hol)
+    res = B.forecast_value(100.0, 100.0, T, 0.04, _flat_at(asof), 0.01, asof=asof, expiry=expiry, holidays=hol)
     d = res.diagnostics
     assert d["n_sessions"] == ref["n"] == O.sessions_between_loop(asof, expiry, hol)
+    assert d["gap_sessions"] == 0 and d["stale_origin"] is False
     assert_close(d["total_variance"], ref["TV"], rtol=1e-13, label="TV = n v (a cumsum of up to 251 cells)")
     assert_close(d["sigma_bs"], ref["sigma_bs"], rtol=1e-13, label="sigma_BS vs oracle")
     assert_close(d["sigma_bs"], GB.values[key]["sigma_bs"], rtol=1e-11, label="stored golden")
@@ -90,8 +99,8 @@ def test_flat_session_path_but_non_flat_sigma_bs():
     sig = []
     for key in CASES:
         asof, expiry, hol = O.BRIDGE_CASES[key]
-        res = B.forecast_value(100.0, 100.0, O.year_fraction(asof, expiry), 0.04, FLAT, 0.01, asof=asof,
-                               expiry=expiry, holidays=hol)
+        res = B.forecast_value(100.0, 100.0, O.year_fraction(asof, expiry), 0.04, _flat_at(asof), 0.01,
+                               asof=asof, expiry=expiry, holidays=hol)
         sig.append(res.diagnostics["sigma_bs"])
     assert_close(FLAT.variance, np.full(300, V), rtol=1e-15, label="flat per-session path")
     assert_close(FLAT.annualized_vol, np.full(300, 0.18), rtol=1e-14, label="sqrt(A v) flat")
@@ -193,9 +202,11 @@ def test_zero_sessions_gives_the_forward_moneyness_limit_with_a_flag():
     assert_close(res.diagnostics["sigma_bs"], 0.0, atol=1e-300, label="sigma_BS = 0")
     fwd = 100.0 * math.exp(-0.01 * 2 / 365) - 95.0 * math.exp(-0.04 * 2 / 365)
     assert_close(res.price, fwd, rtol=1e-14, label="discounted forward intrinsic")
-    # Saturday -> Sunday: no session in (asof, expiry]
-    sat = B.forecast_value(100.0, 105.0, 1 / 365, 0.04, FLAT, 0.01, asof="2026-11-21", expiry="2026-11-22")
+    # Saturday -> Sunday: no session in (asof, expiry]; the origin is the last session <= asof (Fri), gap 0
+    sat = B.forecast_value(100.0, 105.0, 1 / 365, 0.04, _flat_at("2026-11-20"), 0.01, asof="2026-11-21",
+                           expiry="2026-11-22")
     assert sat.diagnostics["n_sessions"] == 0 and sat.diagnostics["no_sessions"] is True
+    assert sat.diagnostics["gap_sessions"] == 0
     assert_close(sat.price, 0.0, atol=1e-300)
 
 
@@ -248,6 +259,9 @@ def test_negative_total_variance_gives_nan_with_a_code():
     ({"sessions": None, "asof": "2026-11-24", "expiry": "2026-12-26"}, "T"),
     ({"sessions": None, "asof": "2026-11-24T15:00", "expiry": "2026-12-24"}, "asof"),
     ({"sessions": None, "asof": "2026-12-25", "expiry": "2026-12-24"}, "expiry"),
+    ({"sessions": None, "asof": "2026-11-23", "expiry": "2026-12-23"}, "forecast"),   # origin 11-24 after asof
+    ({"sessions": None, "asof": "2026-12-01", "expiry": "2026-12-31", "max_stale_sessions": 3.0},
+     "max_stale_sessions"),
     ({"T": -0.1}, "T"),
     ({"T": np.array([0.1, 0.2])}, "T"),
     ({"T": np.inf}, "T"),

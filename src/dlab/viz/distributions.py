@@ -835,7 +835,9 @@ def plot_law_price_diff(d):
         bottom.set_xlabel("strike K")
         bottom.set_xlim(float(d.strikes[0]), float(d.strikes[-1]))
         top.set_title("D2 · price difference vs Black-Scholes at the same σ", loc="left")
-        top.legend(loc="best")
+        # below the panels (as D4): inside the upper panel it covered the ATM trough (R2-DIST-6)
+        handles, labels = top.get_legend_handles_labels()
+        main.legend(handles, labels, loc="outside lower center", ncols=2, fontsize=7.5)
     return fig
 
 

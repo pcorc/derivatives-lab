@@ -73,12 +73,12 @@ from typing import Any
 
 import numpy as np
 
-from .._util.arrays import all_scalar, as_float_array
+from .._util.arrays import all_scalar
 from .._util.validate import check_lognormal_inputs
 from ..core.result import validate_measure
 from ..greeks import bsm
 from ..vol.implied import implied_vol
-from .pricing import _check_law, _log_moneyness, _right_sign, law_price
+from .pricing import _as_real, _check_law, _log_moneyness, _right_sign, law_price
 
 __all__ = ["LawSmile", "LawComparison", "law_smile", "smile_from_prices", "compare_laws",
            "BELOW_PRICE_FLOOR"]
@@ -221,7 +221,7 @@ def _smile(price, S, K, T, r, q, w, scalar, shape, measure, floor_rel, extra_dia
 
 
 def _inputs(S, K, T, r, q, extra=()):
-    S, K, T, r, q = (as_float_array(x, n) for x, n in ((S, "S"), (K, "K"), (T, "T"), (r, "r"), (q, "q")))
+    S, K, T, r, q = (_as_real(x, n) for x, n in ((S, "S"), (K, "K"), (T, "T"), (r, "r"), (q, "q")))
     check_lognormal_inputs(S=S, K=K, T=T, r=r, q=q)
     return S, K, T, r, q
 
@@ -239,7 +239,7 @@ def smile_from_prices(otm_price, S, K, T, r, q=0.0, *, otm_right, measure, price
     floor = _check_floor(price_floor_rel)
     scalar = all_scalar(otm_price, S, K, T, r, q, otm_right)
     w = _right_sign(otm_right)
-    price = as_float_array(otm_price, "otm_price")
+    price = _as_real(otm_price, "otm_price")
     if np.isinf(price).any():
         raise ValueError("otm_price must be finite or NaN (+/-inf is not a valid input; NaN marks a missing "
                          "value and propagates)")
@@ -269,7 +269,7 @@ def law_smile(law, S, K, T, r, sigma, q=0.0, *, price_floor_rel=1e-14) -> LawSmi
     floor = _check_floor(price_floor_rel)
     scalar = all_scalar(S, K, T, r, sigma, q)
     S_, K_, T_, r_, q_ = _inputs(S, K, T, r, q)
-    sig = as_float_array(sigma, "sigma")
+    sig = _as_real(sigma, "sigma")
     try:
         arrs = np.broadcast_arrays(S_, K_, T_, r_, sig, q_)
     except ValueError:
@@ -314,7 +314,7 @@ def _row_names(laws: Sequence[Any]) -> tuple[str, ...]:
 
 
 def _scalar_input(x: Any, name: str) -> float:
-    a = as_float_array(x, name)
+    a = _as_real(x, name)
     if a.ndim != 0:
         raise ValueError(f"{name} must be a scalar for compare_laws (a one-market table), got shape {a.shape}")
     return float(a)
@@ -336,7 +336,7 @@ def compare_laws(laws, S, K, T, r, sigma, q=0.0, *, include_bs=True, density_poi
         raise ValueError(f"density_points must be an int in [3, 100000], got {density_points!r}")
     S_, T_, r_, sig, q_ = (_scalar_input(x, n) for x, n in ((S, "S"), (T, "T"), (r, "r"), (sigma, "sigma"),
                                                            (q, "q")))
-    K_ = as_float_array(K, "K")
+    K_ = _as_real(K, "K")
     if K_.ndim > 1:
         raise ValueError(f"K must be a 1-D array of strikes for compare_laws, got shape {K_.shape}")
     K_ = np.atleast_1d(K_).astype(np.float64)

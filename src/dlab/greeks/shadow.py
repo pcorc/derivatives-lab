@@ -51,7 +51,8 @@ Labels and units
     (beta = -0.8: +0.8 vol point per -1% move); Delta_sh in price units per unit of spot, Gamma_sh per
     unit of spot squared (raw calculus, ``dlab.core.result.GREEK_UNITS``). Display of shadow values
     goes only through ``dlab.greeks.units.to_display`` on a GreekVector whose delta / gamma are the
-    shadow values (``ShadowGreeks.to_display``), and those numbers carry the mixed label above.
+    shadow values (``ShadowGreeks.to_display`` returns a ``ShadowDisplayGreeks`` whose
+    ``measures`` maps each display key to its label), so those numbers carry the mixed label above.
 
 Shapes
     ``shadow_greeks`` follows R1: every input 0-d -> Python floats; otherwise read-only arrays of the
@@ -79,7 +80,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -415,6 +416,41 @@ def trailing_spot_vol_beta(spot, iv, *, dates=None, window=60, min_obs=None, fit
 # --------------------------------------------------------------------------------------------- #
 # shadow Greeks
 # --------------------------------------------------------------------------------------------- #
+@dataclass(frozen=True, eq=False, repr=False)
+class ShadowDisplayGreeks(_units.DisplayGreeks):
+    """A ``dlab.greeks.units.DisplayGreeks`` that also carries a measure label per display key
+    (``measures``: display key -> label tuple). Returned by ``ShadowGreeks.to_display``: the delta /
+    gamma keys scale Delta_sh / Gamma_sh, a Q sensitivity moved along a P co-movement, so they carry
+    ``(greeks_measure, "P")``; vega / vanna / volga keys carry ``(greeks_measure,)`` (contract
+    §0.5, §9.2). Everything else (``from_display``, ``with_units``, units) is the base class's."""
+
+    measures: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not isinstance(self.measures, Mapping):
+            raise ValueError(f"measures must be a mapping of display key -> label tuple, got "
+                             f"{type(self.measures).__name__}")
+        if set(self.measures) != set(self.values):
+            raise ValueError(f"measures must label exactly the display keys {sorted(self.values)}, "
+                             f"got {sorted(self.measures)}")
+        clean: dict[str, tuple[str, ...]] = {}
+        for key in self.values:
+            lab = self.measures[key]
+            if not (isinstance(lab, tuple) and lab and all(isinstance(x, str) for x in lab)):
+                raise ValueError(f"measures[{key!r}] must be a non-empty tuple of labels, got "
+                                 f"{_short(lab)}")
+            clean[key] = tuple(validate_measure(x) for x in lab)
+        object.__setattr__(self, "measures", MappingProxyType(clean))
+
+    def __repr__(self) -> str:
+        body = ", ".join(f"{k}={v!r} [{self.units[k]}] {self.measures[k]}"
+                         for k, v in self.values.items())
+        return (f"ShadowDisplayGreeks({body}; spot={self.spot!r}, quantity={self.quantity!r}, "
+                f"multiplier={self.multiplier!r}, vega_kind={self.vega_kind!r}, "
+                f"conventions={self.conventions!r})")
+
+
 @dataclass(frozen=True, kw_only=True, eq=False)
 class ShadowGreeks:
     """Shadow Delta / Gamma and their inputs (module docstring). Values follow R1 (Python floats for
@@ -447,14 +483,21 @@ class ShadowGreeks:
         object.__setattr__(self, "diagnostics", _freeze(self.diagnostics))
 
     def to_display(self, *, quantity: Any = 1.0, multiplier: Any = 1.0,
-                   conventions: ConventionSet = ConventionSet()) -> _units.DisplayGreeks:
+                   conventions: ConventionSet = ConventionSet()) -> ShadowDisplayGreeks:
         """``dlab.greeks.units.to_display`` of a GreekVector whose delta / gamma are the SHADOW values
-        (vega, vanna, volga unchanged). The delta / gamma display keys carry the mixed label
-        ``measures["delta_shadow"]`` / ``["gamma_shadow"]``; the rest carry the Greeks' label."""
+        (vega, vanna, volga unchanged), returned as a ``ShadowDisplayGreeks``: its ``measures`` maps
+        each delta / gamma display key to ``self.measures["delta_shadow"]`` / ``["gamma_shadow"]``
+        (the mixed (Q, P) label) and each vega / vanna / volga key to that Greek's label."""
         gv = GreekVector(delta=self.delta_shadow, gamma=self.gamma_shadow, vega=self.vega,
                          vanna=self.vanna, volga=self.volga, vega_kind="sigma")
-        return _units.to_display(gv, spot=self.spot, quantity=quantity, multiplier=multiplier,
-                                 conventions=conventions)
+        d = _units.to_display(gv, spot=self.spot, quantity=quantity, multiplier=multiplier,
+                              conventions=conventions)
+        src_label = {"delta": "delta_shadow", "gamma": "gamma_shadow", "vega": "vega",
+                     "vanna": "vanna", "volga": "volga"}
+        measures = {k: self.measures[src_label[_units.DISPLAY_SOURCES[k]]] for k in d.values}
+        return ShadowDisplayGreeks(d.values, spot=d.spot, quantity=d.quantity,
+                                   multiplier=d.multiplier, conventions=d.conventions,
+                                   vega_kind=d.vega_kind, measures=measures)
 
 
 def _greek(greeks: GreekVector, name: str) -> np.ndarray:

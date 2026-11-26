@@ -62,7 +62,7 @@ from .base import (
     FilterResult, FitResult, ForecastInput, ForecastResult, _lookahead, _real, _return_values, _short,
 )
 from .innovations import _terms_unchecked, kappa_minus, standardized_draws
-from .recursions import BACKCAST_TAU, RISKMETRICS_LAMBDA, _backcast, _ewma_path
+from .recursions import RISKMETRICS_LAMBDA, _backcast, _ewma_path
 
 __all__ = ["MODEL_ID", "RISKMETRICS_LAMBDA", "ewma_variance", "ewma_weights", "ewma_window_stats", "EWMAModel",
            "EWMAForecaster"]
@@ -271,7 +271,8 @@ def _param_lam(params: Any, default: float, *, require: bool) -> float:
 
 class EWMAForecaster:
     """The evaluator's EWMA forecaster (``base.Forecaster``; forecaster_id ``"ewma"``): at every origin the window's
-    own filter (backcast from its first 75 returns, VF3) gives σ²_{t+1}, forecast flat for every horizon. No
+    own filter (backcast from its first 75 returns, or the window's sample variance with ``init="sample_var"``;
+    VF3, ``n_backcast_lookahead`` 75 or n) gives σ²_{t+1}, forecast flat for every horizon. No
     parameters are estimated, so ``refit`` is ignored. A window labelled other than "P" raises naming
     ``returns``."""
 
@@ -293,4 +294,5 @@ class EWMAForecaster:
         return _flat_forecast(p.sigma2_next, H, origin=origin, n_obs=w.n, lam=self.lam, point_in_time=True,
                               lookahead=None,
                               diagnostics={"refit": bool(refit), "init": self.init, "backcast": p.bc,
-                                           "n_backcast_lookahead": min(BACKCAST_TAU, p.n), "source": "window"})
+                                           "n_backcast_lookahead": _g._lookahead_count(self.init, p.n),
+                                           "source": "window"})

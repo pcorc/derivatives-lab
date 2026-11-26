@@ -188,6 +188,57 @@ def test_book_vol_shift_guards():
     assert surf.diagnostics["n_vol_invalid"] == 1
 
 
+def test_book_vol_shift_rounds_the_last_1e_12_to_zero_and_refuses_below():
+    """Review R5-06 (b): the Book path applies the option_surface vol rule per row: sigma_i + dv in
+    [-1e-12, 0) is set to exactly 0 (counted in n_vol_rounded_to_zero), below -1e-12 the cell is NaN
+    (invalid_vol). Row p1 has IV 0.05: dv = -(0.05 + 5e-13) rounds, dv = -(0.05 + 1e-6) is invalid.
+    Expected values: row p0 from the oracle BSM at 0.2 + dv, row p1 from the oracle sigma -> 0
+    limits (the kink S = 95 e^{-(r - q) tau} = 94.53 is off the grid)."""
+    book, inst = _book(days=(30, 90))
+    snap = _snap(inst, ivs=(0.2, 0.05))
+    dv = np.array([-(0.05 + 5e-13), -(0.05 + 1e-6), 0.0])
+    surf = SF.book_surface(book, snap, spot_grid=S_GRID, y_axis="vol_shift", y_grid=dv,
+                           fields=("delta", "gamma"), kind="raw")
+    d, g = surf["delta"], surf["gamma"]
+    assert d.diagnostics["n_vol_rounded_to_zero"] == 1 and d.diagnostics["n_vol_invalid"] == 1
+    assert dict(d.diagnostics["nan_cells"]) == {"invalid_vol": 3}
+    assert np.isnan(d.values[:, 1]).all() and np.isnan(g.values[:, 1]).all()
+    T0, T1 = 30.0 / 365.0, 90.0 / 365.0
+    p0 = O.bs_greeks(S_GRID, 100.0, T0, 0.03, 0.2 + dv[0], 0.01, "call")
+    lim = O.sigma_zero_limits(S_GRID, 95.0, T1, 0.03, 0.01, "put")
+    assert not np.isnan(lim["delta"]).any()
+    assert_close(d.values[:, 0], 200.0 * p0["delta"] - 100.0 * lim["delta"], rtol=1e-12)
+    assert_close(g.values[:, 0], 200.0 * p0["gamma"] - 100.0 * lim["gamma"], rtol=1e-12,
+                 atol=1e-300)
+    p1 = O.bs_greeks(S_GRID, 95.0, T1, 0.03, 0.05, 0.01, "put")
+    p0 = O.bs_greeks(S_GRID, 100.0, T0, 0.03, 0.2, 0.01, "call")
+    assert_close(d.values[:, 2], 200.0 * p0["delta"] - 100.0 * p1["delta"], rtol=1e-12)
+
+
+def test_book_tau_axis_without_clamp_marks_expiry_at_strike_cells_r2():
+    """Review R5-06 (a), contract §9.3 G5 row and owner decision R2 on the Book path: with
+    tau_min_minutes=None the tau = 0 column holds the call K = 100 at S = 100 exactly at its strike,
+    so gamma and charm there are NaN (reason expiry_at_strike, one cell) with the R2 warning; every
+    other tau = 0 cell is the finite expiry limit (gamma 0 off the strike), and delta at the strike
+    is the half convention of the call (0.5 x 200 units) plus the OTM put's 0. The tau = 0.1 column
+    is the oracle BSM book."""
+    book, inst = _book(days=(30, 30))
+    surf = SF.book_surface(book, _snap(inst), spot_grid=S_GRID, y_axis="tau", y_grid=[0.0, 0.1],
+                           fields=("delta", "gamma", "charm"), kind="raw", tau_min_minutes=None)
+    d, g, c = surf["delta"], surf["gamma"], surf["charm"]
+    assert g.tau_min_years is None and g.n_clamped == 0
+    assert np.isnan(g.values[1, 0]) and np.isnan(c.values[1, 0])
+    assert dict(g.diagnostics["nan_cells"]) == {"expiry_at_strike": 1}
+    assert dict(c.diagnostics["nan_cells"]) == {"expiry_at_strike": 1}
+    assert any("T=0 at S=K" in w and "R2" in w for w in g.diagnostics["warnings"])
+    assert_close(g.values[[0, 2], 0], [0.0, 0.0], atol=1e-300)
+    assert dict(d.diagnostics["nan_cells"]) == {}
+    assert_close(d.values[1, 0], 200.0 * 0.5 - 100.0 * 0.0, rtol=1e-15)
+    want = (200.0 * O.greek_grid(S_GRID, [0.1], 100.0, 0.03, 0.2, 0.01, "call")["gamma"][:, 0]
+            - 100.0 * O.greek_grid(S_GRID, [0.1], 95.0, 0.03, 0.25, 0.01, "put")["gamma"][:, 0])
+    assert_close(g.values[:, 1], want, rtol=1e-10)
+
+
 def test_two_underlyings_raise_naming_them():
     book, inst = _book(underlyings=("X", "Y"))
     snap = _snap(inst, spot={"X": 100.0, "Y": 50.0})

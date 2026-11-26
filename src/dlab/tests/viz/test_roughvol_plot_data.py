@@ -166,6 +166,35 @@ def test_autocov_equals_in_test_e8_e9_and_loglog(x):
     _frozen(d)
 
 
+def _quad_term(ld: np.ndarray, lac: np.ndarray) -> tuple[float, float]:
+    """Coefficient of (log Δ)² in the OLS of log autocov on [1, log Δ, (log Δ)²] and its classical t (in-test
+    ``np.linalg.lstsq``; s² = SSR / (n − 3))."""
+    X = np.column_stack([np.ones_like(ld), ld, ld * ld])
+    beta, *_ = np.linalg.lstsq(X, lac, rcond=None)
+    r = lac - X @ beta
+    s2 = float(r @ r) / (ld.size - 3)
+    cov = s2 * np.linalg.inv(X.T @ X)
+    return float(beta[2]), float(beta[2] / math.sqrt(cov[2, 2]))
+
+
+@pytest.mark.parametrize("deltas", [tuple(range(1, 51)), tuple(range(1, 101))])
+def test_autocov_caption_reports_the_computed_curvature_not_a_claim(x, deltas):
+    """Review R4-03: the Fig 3.3 caption may only state computed facts. On this data the log-log R² can exceed the
+    E8 R², so 'not straight' is not a given; the caption reports the quadratic term in log Δ and its t instead, and
+    names the shape from their sign and size."""
+    d = VR.rough_autocov_data(x, H=0.14, deltas=deltas)
+    pos = d.positive
+    c, t = _quad_term(np.log(np.asarray(deltas, float))[pos], d.log_autocov[pos])
+    assert_close([d.loglog_curvature, d.loglog_curvature_t], [c, t], rtol=1e-8)
+    assert "would be straight here" not in d.caption
+    assert f"quadratic term in log Δ {c:.4g} (classical t {t:.1f}" in d.caption
+    if abs(t) >= 2.0:
+        assert ("concave" if c < 0 else "convex") in d.caption
+    else:
+        assert "no curvature detectable" in d.caption
+    assert "loglog_curvature" in d.units and "loglog_curvature_t" in d.units
+
+
 # --------------------------------------------------------------------------------------------- #
 # Fig 3.4
 # --------------------------------------------------------------------------------------------- #

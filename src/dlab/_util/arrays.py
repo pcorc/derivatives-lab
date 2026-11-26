@@ -24,6 +24,10 @@ Functions:
 - ``as_float_array(x, name)``: ``np.asarray(x, float)`` that raises ValueError naming ``name`` for
   None (or a list / object array holding None), strings / bytes, complex, datetime and other
   non-numeric input. NaN is a valid (missing) value. No copy when ``x`` is already float64.
+- ``as_real_array(x, name)``: ``as_float_array`` that also refuses bools (Python / numpy bools, bool arrays,
+  lists or tuples holding a bool) where a number is required (D-inf, Phase 6 contract §0.2; review R2-DIST-5).
+  Used by ``greeks.bsm`` and the ``distributions`` pricers; ``as_float_array`` itself keeps accepting bools
+  for internal callers (masks).
 - ``to_output(x, scalar, *, shape=None)``: one value under R1 (None passes through).
 - ``finalize(res, scalar, *, shape=None, diagnostics_keys=())``: R1 for a whole PricingResult,
   in place.
@@ -44,7 +48,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["all_scalar", "as_float_array", "to_output", "finalize"]
+__all__ = ["all_scalar", "as_float_array", "as_real_array", "to_output", "finalize"]
 
 _NUMERIC_KINDS = "biufO"   # bool, int, uint, float; object arrays are tried element-wise
 
@@ -80,6 +84,28 @@ def as_float_array(x: Any, name: str) -> np.ndarray:
         return raw.astype(np.float64, copy=False)
     except (TypeError, ValueError):
         raise ValueError(_bad_numeric(x, name)) from None
+
+
+def as_real_array(x: Any, name: str) -> np.ndarray:
+    """``as_float_array`` that also refuses bools (D-inf: a bool is not a number where one is required):
+    Python / numpy bools, bool arrays and lists or tuples holding a bool raise ValueError naming ``name``.
+    A float64 ndarray costs one dtype comparison (no scan)."""
+    if isinstance(x, (bool, np.bool_)):
+        raise ValueError(f"{name} must be a real number, not a bool, got {x!r}")
+    if isinstance(x, np.ndarray):
+        bad = x.dtype == np.bool_ or (x.dtype == object and any(isinstance(e, (bool, np.bool_))
+                                                                for e in x.ravel()))
+    elif isinstance(x, (list, tuple)):
+        try:
+            flat = np.asarray(x, dtype=object).ravel()
+        except (TypeError, ValueError):
+            flat = np.asarray([], dtype=object)
+        bad = any(isinstance(e, (bool, np.bool_)) for e in flat)
+    else:
+        bad = False
+    if bad:
+        raise ValueError(f"{name} must be real-numeric, not bool, got {_short(x)}")
+    return as_float_array(x, name)
 
 
 def _bad_numeric(x: Any, name: str) -> str:

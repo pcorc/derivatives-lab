@@ -52,9 +52,11 @@ def test_1000_strikes_per_law(case):
 
 @pytest.mark.performance
 def test_greeks_and_smile_cost_stay_bounded():
-    """With Greeks (12 extra price evaluations for the Richardson θ, ρ, ε) and a 1000-strike smile."""
+    """With Greeks (θ, ρ, ε analytic from the masses on the price nodes since the R2-DIST-2 fix; before it, 12
+    extra price evaluations) and a 1000-strike smile. Best of two like the other cases (R2-DIST-4: a single
+    timed run took 5.2 s under concurrent load against 0.55-0.78 s alone)."""
     law = TruncatedStudentT(nu=4.0)
-    sec_g = _best(lambda: law_price(100.0, K[::4], 0.5, 0.03, 0.2, 0.01, law=law, greeks=True), n=1)
-    sec_s = _best(lambda: law_smile(law, 100.0, K, 0.5, 0.03, 0.2, 0.01), n=1)
+    sec_g = _best(lambda: law_price(100.0, K[::4], 0.5, 0.03, 0.2, 0.01, law=law, greeks=True))
+    sec_s = _best(lambda: law_smile(law, 100.0, K, 0.5, 0.03, 0.2, 0.01))
     assert sec_g <= 3.0, f"250 strikes with Greeks took {sec_g:.3f} s"
     assert sec_s <= 2.0, f"1000-strike smile took {sec_s:.3f} s"

@@ -38,7 +38,8 @@ Equations (paper / spec numbering; ``dlab.roughvol`` docstrings carry the detail
     E3  m(q, Δ) = mean |log σ_{t+Δ} − log σ_t|^q;  log m(q, Δ) = b_q + ζ_q log Δ, Ĥ = ζ_2/2 (Fig 2.4);
         monofractal line ζ_q = qĤ (Fig 2.6).
     E8  Cov(log σ_{t+Δ}, log σ_t) ≈ A − ½ν²Δ^{2H}; E9 log E[σ_{t+Δ}σ_t] ≈ B − ½ν²Δ^{2H} (both linear in
-        Δ^{2H}, Figs 3.1 / 3.2); a power law would make log Cov linear in log Δ, which it is not (Fig 3.3).
+        Δ^{2H}, Figs 3.1 / 3.2); a power law would make log Cov linear in log Δ (Fig 3.3: the log-log OLS
+        line, its R² and the quadratic term in log Δ with its classical t, reported as computed).
     E10 FSV m(2, Δ) = 2(Var − Cov(Δ)) by the spectral form (H .53, α .5; Fig 3.4) against the RFSV
         (α → 0) line ν²Δ^{2H}.
     App. C  m^δ(Δ) = α²Δ^{2H} f(δ/Δ); Table C.1 = the OLS of log m^δ on log Δ (Figs C.1 / C.2).
@@ -386,14 +387,19 @@ _AC_UNITS = MappingProxyType({
     "e9_slope": "log units per sessions^(2H)", "e9_intercept": "log units", "e9_r2": "dimensionless",
     "loglog_slope": "dimensionless: d log autocov / d log Δ", "loglog_intercept": "log units",
     "loglog_r2": "dimensionless", "nu_implied": _NU_UNIT + ": √(−2·e8_slope)",
+    "loglog_curvature": "log units per (log sessions)²: coefficient of (log Δ)² in the OLS of log autocov on "
+                        "[1, log Δ, (log Δ)²] over the positive lags (< 0: concave on log-log axes)",
+    "loglog_curvature_t": "dimensionless: classical t of loglog_curvature (descriptive: the lags' autocovariances "
+                          "overlap, so the errors are correlated)",
     "n": "observations", "n_positive": "count of lags with autocov > 0",
 })
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class RoughAutocovData:
-    """Figs 3.1-3.3: Cov(log σ_{t+Δ}, log σ_t) and log E[σ_{t+Δ}σ_t] vs Δ^{2H} (E8 / E9, straight) and the
-    log-log view of the autocovariance (not straight).
+    """Figs 3.1-3.3: Cov(log σ_{t+Δ}, log σ_t) and log E[σ_{t+Δ}σ_t] vs Δ^{2H} (E8 / E9) and the log-log view of
+    the autocovariance with its OLS line, R² and quadratic term in log Δ (``loglog_curvature`` and its classical t:
+    the caption names the shape from these computed numbers only).
 
     Arrays (D,): ``deltas``, ``x``, ``autocov``, ``e8_fit``, ``log_mean_product``, ``e9_fit``, ``log_delta``,
     ``log_autocov``, ``loglog_fit``, ``positive``; regression scalars; H, n, n_positive; label "P".
@@ -419,6 +425,8 @@ class RoughAutocovData:
     loglog_slope: float
     loglog_intercept: float
     loglog_r2: float
+    loglog_curvature: float
+    loglog_curvature_t: float
     nu_implied: float
     n: int
     n_positive: int
@@ -432,13 +440,16 @@ class RoughAutocovData:
         _seal(self, arrays=("x", "autocov", "e8_fit", "log_mean_product", "e9_fit", "log_delta", "log_autocov",
                             "loglog_fit"), int_arrays=("deltas",), bool_arrays=("positive",),
               floats=("H", "e8_slope", "e8_intercept", "e8_r2", "e9_slope", "e9_intercept", "e9_r2",
-                      "loglog_slope", "loglog_intercept", "loglog_r2", "nu_implied"), ints=("n", "n_positive"))
+                      "loglog_slope", "loglog_intercept", "loglog_r2", "loglog_curvature", "loglog_curvature_t",
+                      "nu_implied"), ints=("n", "n_positive"))
 
 
 def rough_autocov_data(log_sigma, *, H, deltas=_DELTAS_100, data="synthetic") -> RoughAutocovData:
     """Figs 3.1-3.3 plot data from ``dlab.roughvol.longmemory.covariance_structure(log_sigma, H=H, deltas=...)``
     (E8 and E9 OLS on Δ^{2H}) plus the log-log OLS of the autocovariance on log Δ over the lags where it is
-    positive (at least 3 needed, else the log-log fields are NaN). Raises ValueError naming the argument."""
+    positive (at least 3 needed, else the log-log fields are NaN) and the quadratic term in log Δ of the OLS on
+    [1, log Δ, (log Δ)²] with its classical t (at least 4 positive lags, else NaN). Raises ValueError naming the
+    argument."""
     data = _data(data)
     cs = covariance_structure(log_sigma, H=H, deltas=deltas)
     d = np.asarray(cs.deltas)
@@ -454,13 +465,26 @@ def rough_autocov_data(log_sigma, *, H, deltas=_DELTAS_100, data="synthetic") ->
     else:
         s = i = r2 = math.nan
         llfit = np.full(d.shape, np.nan)
+    curv = curv_t = math.nan
+    if int(pos.sum()) >= 4:
+        from ..econometrics.regression import ols
+
+        u = ld[pos] - ld[pos].mean()                   # centring changes only the lower-order terms
+        q = ols(lac[pos], np.column_stack([u, u * u]), add_constant=True, names=["log_delta", "log_delta_sq"])
+        curv, curv_t = float(q.params[2]), float(q.params[2] / q.bse[2])
+    if not math.isfinite(curv_t):
+        shape = "curvature undefined"
+    elif abs(curv_t) >= 2.0:
+        shape = (("concave" if curv < 0 else "convex") + " on log-log axes (a power law would be straight)")
+    else:
+        shape = "no curvature detectable at this sample size"
     caption = (f"Figs 3.1-3.3 analogue ({data}): sample autocovariance of log σ (left) and log of the mean "
                f"of σ_(t+Δ)σ_t (centre) against Δ^(2H) with H = {cs.H:.4f}, Δ = {int(d[0])}..{int(d[-1])}, "
                f"n {cs.n}: E8 slope {cs.e8_slope:.5g} (R² {cs.e8_r2:.4f}; ν implied "
                f"{cs.diagnostics['nu_implied']:.4f}), E9 slope {cs.e9_slope:.5g} (R² {cs.e9_r2:.4f}); "
                f"right: log autocovariance vs log Δ over the {int(pos.sum())} positive lags, OLS slope "
-               f"{s:.4f} (R² {r2:.4f}) - a power law would be straight here, the RFSV structure is linear in "
-               f"Δ^(2H) instead")
+               f"{s:.4f} (R² {r2:.4f}); quadratic term in log Δ {curv:.4g} (classical t {curv_t:.1f}; lags "
+               f"overlap, descriptive): {shape}")
     diag = {"source": "dlab.roughvol.longmemory.covariance_structure", "loglog": "OLS of log autocov on log Δ "
             "over autocov > 0 (econometrics.regression.ols)", "tag": "R-approx (synthetic)"}
     return RoughAutocovData(deltas=d, x=x, autocov=ac, e8_fit=cs.e8_intercept + cs.e8_slope * x,
@@ -468,7 +492,8 @@ def rough_autocov_data(log_sigma, *, H, deltas=_DELTAS_100, data="synthetic") ->
                             e9_fit=cs.e9_intercept + cs.e9_slope * x, log_delta=ld, log_autocov=lac, loglog_fit=llfit,
                             positive=pos, H=cs.H, e8_slope=cs.e8_slope, e8_intercept=cs.e8_intercept,
                             e8_r2=cs.e8_r2, e9_slope=cs.e9_slope, e9_intercept=cs.e9_intercept, e9_r2=cs.e9_r2,
-                            loglog_slope=s, loglog_intercept=i, loglog_r2=r2,
+                            loglog_slope=s, loglog_intercept=i, loglog_r2=r2, loglog_curvature=curv,
+                            loglog_curvature_t=curv_t,
                             nu_implied=cs.diagnostics["nu_implied"], n=cs.n, n_positive=int(pos.sum()), data=data,
                             caption=caption, measure=_measure_of(log_sigma), diagnostics=diag)
 

@@ -114,10 +114,14 @@ EXTERNAL_BANNED = ("matplotlib", "pandas", "statsmodels", "arch")
 # --------------------------------------------------------------------------------------------- #
 # fresh interpreter, through the dlab facade
 # --------------------------------------------------------------------------------------------- #
+@pytest.mark.slow
 @pytest.mark.parametrize("first", P6_MODULES)
 def test_each_phase6_module_imports_first_in_a_fresh_interpreter(first, tmp_path):
     """The module as the first import in a fresh interpreter, then the facade: the Phase 6 exports
-    resolve, and nothing loads dlab.viz, matplotlib, pandas, statsmodels or arch."""
+    resolve, and nothing loads dlab.viz, matplotlib, pandas, statsmodels or arch. Slow: a cold
+    interpreter importing the whole dlab stack per module, measured 1.8-2.7 s each on an idle
+    machine and 7.6-25.7 s under load (seven cases: 15-70 s together; review R5-03, AGENTS: tests
+    above 5 s are marked slow)."""
     code = """
         import importlib, sys
         FIRST = %r
@@ -159,10 +163,13 @@ def test_import_dlab_loads_the_four_new_packages_and_no_optional_extra(tmp_path)
     _ok(_run(code, tmp_path))
 
 
+@pytest.mark.slow
 def test_phase6_modules_import_first_with_the_facade_bypassed(tmp_path):
     """A stub ``dlab`` package (``__path__`` only, ``dlab/__init__`` not executed): each Phase 6
     package and each Phase 6 submodule imports first on its own and every exported name resolves.
-    ``dlab*`` modules are purged between targets."""
+    ``dlab*`` modules are purged between targets. Slow: every Phase 6 package and submodule imported
+    fresh in one subprocess, measured 7.8-8.4 s alone and up to 27 s under load (review R5-03, as
+    test_p4_imports.py; AGENTS: tests above 5 s are marked slow)."""
     targets = P6_MODULES + tuple(f"dlab.{p}.{s}" for p, subs in SUBMODULES.items() for s in subs)
     code = """
         import importlib, importlib.util, sys, types

@@ -32,7 +32,14 @@ Diagnostics (gate G1)
                 (the fit's own classical / HC / HAC / cluster covariance), p = P(χ²_q > W). Computed through
                 the eigen-decomposition of R V R'; a non-positive-definite R V R' (possible with the uniform
                 HAC kernel, EC4) gives NaN statistic and p with ``diagnostics["code"] =
-                "restriction_cov_not_positive_definite"`` and the eigenvalue, never a plausible number. The
+                "restriction_cov_not_positive_definite"`` and the eigenvalue, never a plausible number. A
+                numerically singular R V R' counts as not positive definite (R1-ECON-01): its numerical rank
+                ``diagnostics["rvr_rank"]`` counts the eigenvalues of D^-1/2 R V R' D^-1/2, D = diag(|R||V||R|'),
+                the rounding scale of each entry, above 100·max(q, k)·eps, capped at G − 1 for a cluster
+                covariance (the G score sums add up to X'e = 0, so a joint test of q ≥ G restrictions is
+                singular; statsmodels warns and uses a pseudo-inverse there). Limitation: rounding noise
+                in V amplified by an ill-conditioned design (of order eps·κ², κ the scaled condition number) can
+                exceed this threshold, so a near-collinear design should be checked with ``condition_number``. The
                 F form F = W/q with p from F(q, df) is in ``diagnostics`` (df = df_resid = n − k, or G − 1
                 for a cluster covariance, the Cameron-Miller / statsmodels convention; exact for the
                 classical covariance under normal errors, an approximation for the robust ones). Returns a
@@ -49,7 +56,9 @@ Equations (y (n,), X (n, k), k columns including any constant)
                e_{t−l})'; × n/(n − k) iff ``small_sample``                N(0, 1)
     cluster    V = c·(X'X)⁻¹ [Σ_g X_g'e_g e_g'X_g] (X'X)⁻¹, c = G/(G − 1)·(n − 1)/(n − k) (CR1, the default) or
                1 (CR0, ``small_sample=False``)                              N(0, 1)
-    (``use_t`` overrides the reference distribution: True → t(n − k), False → N(0, 1).)
+    (``use_t`` overrides the reference distribution: True → t(n − k), or t(G − 1) for "cluster" (the
+    Cameron-Miller / statsmodels df, also the F-form df of ``wald_test``; R1-ECON-02), False → N(0, 1); the df
+    is recorded in ``diagnostics["pvalue_df"]``, None for the normal reference.)
     R² = 1 − SSR/TSS, TSS centred (Σ(y − ȳ)²) when X has a constant column, uncentred (y'y) otherwise
     (statsmodels' rule); adjusted R² = 1 − (n − k_c)/(n − k)·(1 − R²), k_c = 1 with a constant column, else 0.
 
@@ -151,6 +160,9 @@ __all__ = ["COV_TYPES", "MISSING_POLICIES", "OLSResult", "ols", "RollingOLS", "r
 COV_TYPES: tuple[str, ...] = ("classical", "HC0", "HC1", "HAC", "cluster")
 #: NaN-row policies of ``ols``
 MISSING_POLICIES: tuple[str, ...] = ("raise", "drop")
+#: wald_test: eigenvalues of R V R' scaled by its rounding scale diag(|R||V||R|') at or below
+#: _WALD_RANK_RTOL * max(q, k) * eps count as zero (numerical rank; R1-ECON-01)
+_WALD_RANK_RTOL = 100.0
 
 _OLS_UNITS: Mapping[str, str] = MappingProxyType({
     "params": "units of y per unit of the column x_j (columns named by `names`)",
@@ -365,7 +377,8 @@ def ols(y: Any, X: Any, *, add_constant: bool = False, cov: str = "classical", l
 
     HAC: ``lags`` L (None → Newey-West 1994), ``kernel`` "bartlett" | "uniform", ``overlap=h`` → L =
     max(L, h − 1). Cluster: ``groups`` (one label per row, G ≥ 2). ``small_sample``: None → True for
-    "cluster" (CR1), False otherwise. ``use_t``: None → t(n − k) for "classical", N(0, 1) otherwise.
+    "cluster" (CR1), False otherwise. ``use_t``: None → t(n − k) for "classical", N(0, 1) otherwise; True →
+    t(n − k), or t(G − 1) for "cluster" (``diagnostics["pvalue_df"]``).
     ``missing``: "raise" (default) or "drop" (recorded). ``names``: one per column of X ("const" prepended
     with ``add_constant``). Returns an ``OLSResult``.
     """
@@ -489,6 +502,9 @@ def ols(y: Any, X: Any, *, add_constant: bool = False, cov: str = "classical", l
     bse = np.full(k, np.nan)
     bse[ok] = np.sqrt(var[ok])
     t_dist = (cov == "classical") if use_t is None else use_t
+    # t reference df: n - k, or G - 1 for a cluster covariance (Cameron-Miller; statsmodels'
+    # df_resid_inference; the F-form df of wald_test) (R1-ECON-02)
+    pdf = (n_groups - 1 if cov == "cluster" else df) if t_dist else None
     tv = np.full(k, np.nan)
     pv = np.full(k, np.nan)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -496,7 +512,7 @@ def ols(y: Any, X: Any, *, add_constant: bool = False, cov: str = "classical", l
     fin = ok & ~np.isnan(tv)
     neg_abs = -np.abs(tv[fin])
     # two-sided p = 2 P(T <= -|t|): t(df) by stdtr, N(0, 1) by ndtr (ufuncs; = 2 sf(|t|))
-    pv[fin] = 2.0 * (special.stdtr(df, neg_abs) if t_dist else special.ndtr(neg_abs))
+    pv[fin] = 2.0 * (special.stdtr(pdf, neg_abs) if t_dist else special.ndtr(neg_abs))
 
     const = _has_constant(Xv)
     tss = float(np.sum((yv - yv.mean()) ** 2)) if const else float(yv @ yv)
@@ -519,6 +535,7 @@ def ols(y: Any, X: Any, *, add_constant: bool = False, cov: str = "classical", l
         "r2_undefined": not (tss > 0.0),
         "negative_variance": tuple(col_names[j] for j in np.flatnonzero(~ok)),
         "small_sample_factor": float(factor),
+        "pvalue_df": pdf,
         "s2": float(s2),
         "missing": missing,
     }
@@ -748,8 +765,9 @@ def wald_test(result: Any, R: Any, r: Any = None) -> StatTestResult:
     """Wald test of the linear restrictions Rβ = r with the fit's covariance ``result.cov`` (module
     docstring, "Diagnostics"): W ~ χ²_q, q = rows of R. ``R``: (q, k) or (k,) for one restriction, full row
     rank; ``r``: (q,) (default 0). Returns a ``StatTestResult`` named "wald" carrying the fit's label;
-    ``diagnostics``: df, cov_type, f_statistic, f_pvalue, f_df, rvr_min_eig, restriction_values (Rβ − r),
-    R, r, nobs_resid; NaN with a reason code when R V R' is not positive definite.
+    ``diagnostics``: df, cov_type, f_statistic, f_pvalue, f_df, rvr_min_eig, rvr_rank (numerical rank of
+    R V R'), restriction_values (Rβ − r), R, r, nobs_resid; NaN with a reason code when R V R' is not
+    positive definite or is numerically singular (rvr_rank < q).
     """
     res = _check_result(result)
     k = res.k
@@ -792,6 +810,7 @@ def wald_test(result: Any, R: Any, r: Any = None) -> StatTestResult:
     df_resid = int(res.n_groups) - 1 if res.cov_type == "cluster" else int(res.df_resid)
     code = None
     rvr_min = float("nan")
+    rvr_rank = None
     W = p = F = pf = float("nan")
     if not np.isfinite(V).all():
         code = "covariance_not_finite"
@@ -800,7 +819,23 @@ def wald_test(result: Any, R: Any, r: Any = None) -> StatTestResult:
         RVR = 0.5 * (RVR + RVR.T)
         ev, U = np.linalg.eigh(RVR)
         rvr_min = float(ev[0])
-        if not ev[0] > 0.0:
+        # numerical rank (R1-ECON-01): R V R' is scaled by the rounding scale of its own entries,
+        # N = |R| |V| |R|' (rounding in r_i' V r_j is of order eps * N_ij), C = D^-1/2 R V R' D^-1/2 with
+        # D = diag(N); eigenvalues of C at or below _WALD_RANK_RTOL * max(q, k) * eps are rounding noise. The
+        # scaling is invariant to the units of the parameters and of each restriction row. A cluster
+        # covariance also has rank <= G - 1 exactly (the G score sums add up to X'e = 0).
+        Ra = np.abs(Rm)
+        dn = np.einsum("ij,jk,ik->i", Ra, np.abs(V), Ra)
+        tol = _WALD_RANK_RTOL * max(q, k) * np.finfo(float).eps
+        if (dn > 0.0).all():
+            sc = 1.0 / np.sqrt(dn)
+            evc = np.linalg.eigvalsh(RVR * np.outer(sc, sc))
+            rvr_rank = int(np.sum(evc > tol))
+        else:                                             # an all-zero rounding scale: V is zero there
+            rvr_rank = int(np.sum(ev > tol * float(np.max(np.abs(ev)))))
+        if res.cov_type == "cluster":
+            rvr_rank = min(rvr_rank, int(res.n_groups) - 1)
+        if not ev[0] > 0.0 or rvr_rank < q:
             code = "restriction_cov_not_positive_definite"
         else:
             z = U.T @ d
@@ -822,6 +857,7 @@ def wald_test(result: Any, R: Any, r: Any = None) -> StatTestResult:
         "f_pvalue": pf,
         "f_df": (q, df_resid),
         "rvr_min_eig": rvr_min,
+        "rvr_rank": rvr_rank,
         "restriction_values": d,
         "R": Rm,
         "r": rv,

@@ -24,8 +24,11 @@ Protocol (contract RF7, RF8, VF7)
     N − 1, from ``first_origin``, default window − 1), ``window`` (AR / HAR estimation window, 500 sessions),
     ``refit_every`` (default 1: AR / HAR coefficients re-fitted at every origin, spec §3.7 / §6.7) and
     ``lookahead=None``. The default models are ``{"rfsv": RFSVForecaster(), "ar5", "ar10", "har"}`` (trailing H on
-    absolute anchors, RF7: the look-ahead-free rolling-H variant of RV.C10). ``lookahead="paper"`` runs the scaling
-    fit on the whole RV series and replaces the ``"rfsv"`` model by ``RFSVForecaster(H=Ĥ, nu=ν̂,
+    absolute anchors, RF7: the look-ahead-free rolling-H variant of RV.C10), the benchmarks regressing log RV;
+    with ``target="var"`` (Table 5.2) they are the σ²-level regressions ``"ar5-var"``, ``"ar10-var"``,
+    ``"har-var"`` (spec §3.7: "the same regressions run on σ² rather than log σ²"); ``"total_var"`` (not a paper
+    table) keeps the log-space benchmarks with their lognormal variance exp(m + v/2). ``lookahead="paper"`` runs the
+    scaling fit on the whole RV series and replaces the ``"rfsv"`` model by ``RFSVForecaster(H=Ĥ, nu=ν̂,
     params_provenance="full_sample")`` (spec footnote 14) with the replaced model's K, correction, bias_correction,
     scaling_deltas and guardrail override; AR / HAR stay rolling. ``point_in_time`` = (lookahead is None) and every
     forecast used is point in time (VF7); ``H_source`` is "trailing", "given_ex_ante" or "full_sample".
@@ -207,8 +210,13 @@ class BacktestTable:
         """The P table in the paper's layout: one line per horizon, one column per model (Table 5.1 / 5.2)."""
         models = list(dict.fromkeys(self.model_id))
         hs = list(dict.fromkeys(self.horizon.tolist()))
-        head = (f"P ratio ({self.data}; asset {', '.join(dict.fromkeys(self.asset))}; target "
-                f"{', '.join(dict.fromkeys(self.target))}; ybar {self.ybar}; lookahead {self.lookahead}; "
+        layout = {"log_var": "Table 5.1 layout", "var": "Table 5.2 layout",
+                  "total_var": "integrated-variance target"}
+        tgts = tuple(dict.fromkeys(self.target))
+        tag = layout.get(tgts[0], "") if len(tgts) == 1 else ""
+        head = (f"P ratio{' - ' + tag if tag else ''} ({self.data}; asset "
+                f"{', '.join(dict.fromkeys(self.asset))}; target {', '.join(tgts)}; ybar {self.ybar}; "
+                f"lookahead {self.lookahead}; "
                 f"point_in_time {self.point_in_time}; window {self.window}; refit_every {self.refit_every}; "
                 f"H {self.H_source}" + (f"; K {self.K}" if self.K is not None else "") + ")")
         width = max(9, *(len(m) + 2 for m in models))
@@ -292,7 +300,9 @@ def backtest(rv: Any, *, horizons: Any = (1, 5, 20), window: Any = 500, models: 
     """The RFSV / AR / HAR horse race on an RV series (module docstring) [M]. Returns a ``BacktestTable``.
 
     ``models``: a mapping forecaster_id → Forecaster (default ``{"rfsv": RFSVForecaster(), "ar5":
-    ARForecaster(5, window=window), "ar10": ARForecaster(10, window=window), "har": HARForecaster(window=window)}``).
+    ARForecaster(5, window=window), "ar10": ARForecaster(10, window=window), "har": HARForecaster(window=window)}``
+    for ``target`` "log_var" and "total_var"; for ``target="var"`` (Table 5.2) the benchmarks are the σ²-level
+    regressions ``"ar5-var"``, ``"ar10-var"``, ``"har-var"`` (``space="var"``; spec §3.7)).
     ``refit_every`` (default 1) is passed to the evaluator and recorded; a forecaster's own ``refit_every``
     attribute overrides it (VF7); the RFSV trailing H keeps its own absolute anchors (RF7). ``first_origin``
     (default window − 1) is passed to the evaluator. ``asset`` defaults to the series name (or "unnamed"); ``data``
@@ -319,8 +329,12 @@ def backtest(rv: Any, *, horizons: Any = (1, 5, 20), window: Any = 500, models: 
                          "zero days with roughvol.adapters.prepare_rv (contract RF11)")
 
     if models is None:
-        models = {"rfsv": RFSVForecaster(), "ar5": ARForecaster(5, window=W), "ar10": ARForecaster(10, window=W),
-                  "har": HARForecaster(window=W)}
+        # Table 5.1 (log targets) runs the benchmarks on log RV; Table 5.2 (target "var") runs "the same regressions
+        # on σ² rather than log σ²" (spec §3.7; review R4-02). The integrated target keeps the log-space models.
+        space = "var" if target == "var" else "log"
+        bench = [ARForecaster(5, window=W, space=space), ARForecaster(10, window=W, space=space),
+                 HARForecaster(window=W, space=space)]
+        models = {"rfsv": RFSVForecaster(), **{b.forecaster_id: b for b in bench}}
     if not isinstance(models, Mapping) or not models:
         raise ValueError(f"models must be a non-empty mapping forecaster_id -> Forecaster, got {_short(models)}")
     models = dict(models)

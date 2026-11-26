@@ -154,6 +154,14 @@ def _check_all(stdout: str, out: pathlib.Path, sizes: tuple[int, int, int]) -> N
                 rf"loglog_slope ({NUM}) loglog_r2 ({NUM})$", stdout)
     got = [float(m.group(i)) for i in range(1, 8)]
     assert_close(got, [H, e8["slope"], e8["r2"], e9["slope"], e9["r2"], ll["slope"], ll["r2"]], rtol=1e-7)
+    # the Fig 3.3 curvature (review R4-03): (log Δ)² coefficient of an in-test lstsq and its classical t
+    u = np.log(d[pos_].astype(float))
+    X = np.column_stack([np.ones_like(u), u, u * u])
+    beta = np.linalg.lstsq(X, np.log(ac[pos_]), rcond=None)[0]
+    r = np.log(ac[pos_]) - X @ beta
+    se = math.sqrt(float(r @ r) / (u.size - 3) * np.linalg.inv(X.T @ X)[2, 2])
+    m = _search(rf"^3\.3 loglog_curvature ({NUM}) t ({NUM})$", stdout)
+    assert_close([float(m.group(1)), float(m.group(2))], [beta[2], beta[2] / se], rtol=1e-6)
     # Fig 3.4 (closed form)
     var = O.fou_variance(0.53, 0.3, 0.5)
     for k in (1, 2, 5, 10, 30, 100):
@@ -231,8 +239,7 @@ def test_quick_run_matches_the_oracle(run):
 
 @pytest.mark.slow
 def test_full_run_with_a_data_file(tmp_path):
-    """Full sizes, plus the data branch fed with a synthetic CSV (needs pandas: the [data] / [stats] extra)."""
-    pytest.importorskip("pandas")
+    """Full sizes, plus the data branch fed with a synthetic CSV (read without pandas: review R4-04)."""
     R = Rebuilt((3500, 1, 1))
     dates = np.busday_offset(np.datetime64("2010-01-04"), np.arange(1200), roll="forward")
     csv = tmp_path / "synthetic_rv.csv"
@@ -248,6 +255,18 @@ def test_full_run_with_a_data_file(tmp_path):
     m = _search(r"^Figs 2\.4 / 2\.6 analogue \(data: synthetic_rv\.csv\).*Ĥ = ζ_2/2 = (\d\.\d{4})", stdout)
     assert_close(float(m.group(1)), ref["H"], atol=6e-5)
     print(f"rough_volatility notebook full run {seconds:.1f} s")
+
+
+def test_notebook_never_imports_pandas():
+    """AGENTS.md: pandas only in dlab/data/io.py (notebooks are exempt for matplotlib only; review R4-04)."""
+    names = []
+    for node in ast.walk(ast.parse(NOTEBOOK.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names.append(node.module or "")
+            names += [f"{node.module}.{a.name}" for a in node.names]
+    assert not [n for n in names if n.split(".")[0] == "pandas" or n.endswith("_from_pandas")], names
 
 
 def test_notebook_never_imports_dlab_tests():

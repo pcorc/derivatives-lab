@@ -8,7 +8,9 @@ Purpose
 
 Algorithm (VF4)
     1. Scale: x = r/s with s the RMS of the sample (of r − r̄ when ``mean="constant"``); a constant series
-       (s = 0) raises. Natural parameters θ_x on the scaled data: ω_x = ω/s², μ_x = μ/s; α, γ, β, ν unchanged.
+       (zero sample variance, any constant: ptp(r) = 0) raises naming ``returns``, and so does a constant |r|
+       under ``mean="zero"`` (both leave the likelihood flat along ω = c²(1 − Σα − Σβ), unidentified).
+       Natural parameters θ_x on the scaled data: ω_x = ω/s², μ_x = μ/s; α, γ, β, ν unchanged.
     2. Backcast (VF3), fixed once on the scaled data: ``recursions.backcast`` of x (zero mean) or of x − x̄ (constant
        mean: the residuals at the starting μ, held fixed while μ is optimized, as the ``arch`` package does);
        ``init="sample_var"``: the mean square of the same residuals.
@@ -58,6 +60,8 @@ Limitations
     at 1e-10 (contract §13.4). Finite-difference SEs (≈ 1e-6 relative after the Richardson step). The persistence
     constraint keeps fits strictly stationary (P ≤ 1 − 1e-6); IGARCH is not estimated (EWMA is the fixed-λ
     integrated model). Boundary solutions (α̂ = 0, ν̂ at 500) are flagged; their SEs are not asymptotically valid.
+    Only the exactly degenerate samples above are refused; a near-degenerate one (e.g. ±c alternating under
+    ``mean="constant"``) is fitted and shows up as ``se_status="hessian_not_negative_definite"`` with NaN SEs.
 """
 from __future__ import annotations
 
@@ -107,7 +111,15 @@ class _Problem:
         self.constant = spec.mean == "constant"
         self.kappa = float(kappa)
         self.n = int(r.size)
-        mu0 = float(np.mean(r)) if self.constant else 0.0
+        # Zero sample variance (any constant, not only 0) leaves the QMLE unidentified: with r_t = c every
+        # (omega, alpha, beta) on omega = c^2 (1 - alpha - beta) fits equally (SPEC_GREEKS §6 edge cases; review
+        # R3-VF-02). Under the zero mean the same holds whenever r_t^2 is constant (|r_t| = c).
+        if float(np.ptp(r)) == 0.0:
+            raise ValueError("returns is a constant series (zero sample variance): the QMLE is unidentified")
+        if not self.constant and float(np.ptp(np.abs(r))) == 0.0:
+            raise ValueError("returns has constant |r_t| (constant squared returns) under mean='zero': the "
+                             "variance dynamics are unidentified")
+        mu0 =float(np.mean(r)) if self.constant else 0.0
         s = float(np.sqrt(np.mean((r - mu0) ** 2)))
         if not (s > 0.0 and math.isfinite(s)):
             raise ValueError("returns is a constant series (RMS of the residuals is 0): the QMLE is undefined")
