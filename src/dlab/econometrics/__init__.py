@@ -1,8 +1,7 @@
 """dlab.econometrics — regression, covariance and time-series tests for the P-measure side.
 
 Phase 6 subpackage (IMPLEMENTATION_PLAN.md §1.5, §2.2, §4 Phase 6; Phase 6 interface contract §2–§3).
-Gate G0 lands this package file only; the submodules arrive with builders B1 / B2 and the exports with the
-lead at G10.
+Submodules landed with builders B1 / B2; the exports below were added by the lead at gate G10.
 
 Submodules (contract EC1):
     regression        — OLS with classical / HC0 / HC1 / HAC / cluster covariances, regression
@@ -31,4 +30,50 @@ SPEC_DERIVATIVES_LAB §3.10, §3.11, §6.10; specs/COMPONENT_CATALOG.md GV.C09, 
 MK.C02, MK.C03; ERRATA GV-10, GV-12, GV-25, GV-26, MS-32.
 """
 
-__all__: list[str] = []
+from . import _result, covariance, regression  # noqa: I001  (contract EC1 order)
+from . import timeseries_tests, garch_spec  # noqa: E402,I001
+from ._result import StatTestResult
+from .covariance import (
+    EWMACov,
+    LongRunCov,
+    PSDRepair,
+    cov_to_corr,
+    ewma_cov,
+    long_run_cov,
+    nw_lags,
+    psd_repair,
+    sample_cov,
+)
+from .garch_spec import SpecSearchResult, spec_search
+from .regression import (
+    OLSResult,
+    RollingOLS,
+    condition_number,
+    ols,
+    partial_r2,
+    rolling_ols,
+    vif,
+    wald_test,
+)
+from .timeseries_tests import (
+    acf,
+    acovf,
+    adf,
+    arch_lm,
+    engle_granger,
+    kpss,
+    levinson_durbin,
+    ljung_box,
+    mackinnon_crit,
+    mackinnon_pvalue,
+    prefit_ladder,
+    yule_walker,
+)
+
+__all__ = [
+    "ols", "OLSResult", "vif", "condition_number", "partial_r2", "wald_test", "rolling_ols",
+    "RollingOLS", "long_run_cov", "LongRunCov", "nw_lags", "sample_cov", "cov_to_corr", "ewma_cov",
+    "EWMACov", "psd_repair", "PSDRepair", "StatTestResult", "adf", "kpss", "ljung_box", "arch_lm",
+    "engle_granger", "mackinnon_pvalue", "mackinnon_crit", "acf", "acovf", "yule_walker",
+    "levinson_durbin", "prefit_ladder", "spec_search", "SpecSearchResult",
+]

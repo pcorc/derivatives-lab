@@ -117,6 +117,9 @@ _BETA_UNITS = MappingProxyType({
     "se": "standard error of beta, same unit as beta",
     "n_obs": "valid (finite) pairs in the window",
     "latest": "the last finite beta, same unit as beta (held from its close)",
+    "latest_index": "index of the pair that produced latest",
+    "window": "pairs per trailing window",
+    "min_obs": "minimum valid pairs for a beta",
 })
 
 

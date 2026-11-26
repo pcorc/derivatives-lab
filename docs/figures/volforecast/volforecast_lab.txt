@@ -1,0 +1,122 @@
+volforecast_lab: P-measure volatility forecasting (Phase 6 representative output; synthetic, seeded)
+BIC scale: the MASTER BIC heatmap is on x100 simple returns; dlab fits decimal log returns. Compare through bic_pct = BIC + 2n ln 100 (ERRATA GV-10).
+mode: full; n 3000, window 1000, refit_every 50, step 1; seed 20261125
+
+1. Data: simulated GARCH(1,1) returns
+=====================================
+true params: omega 1.0000000000e-06; alpha[1] 8.0000000000e-02; beta[1] 9.0000000000e-01
+true persistence 0.980000; unconditional variance 5.000000e-05 per session; long-run vol sqrt(A var) 0.112250 (A = 252)
+sample: n 3000; 2015-05-27 .. 2026-11-24; mean 3.801165e-05; sd 7.475758e-03; measure P
+
+2. Pre-fit ladder (ADF, KPSS on returns; Ljung-Box, ARCH-LM on mean residuals)
+==============================================================================
+ladder adf: stat -53.5634308234; p 0.000000; lags 0; nobs 2999; reject H0 at 5%; measure P
+ladder kpss: stat 0.1034352235; p 0.100000; lags 5; nobs 3000; do not reject H0 at 5%; measure P
+ladder ljung_box: stat 15.7850103910; p 0.105954; lags 10; nobs 3000; do not reject H0 at 5%; measure P
+ladder arch_lm: stat 271.4056414783; p 0.000000; lags 10; nobs 2990; reject H0 at 5%; measure P
+reading: ADF rejects a unit root; KPSS does not reject stationarity; Ljung-Box on the levels finds no serial correlation at 5%; ARCH-LM rejects no-ARCH, so a GARCH fit is warranted.
+
+3. Specification search: BIC table (arch convention, MS-32: p = ARCH lags, q = GARCH lags)
+==========================================================================================
+cells 6; n 3000; convention 'arch: p = ARCH lags, q = GARCH lags'; measure P; bic_pct offset 2n ln 100 = 27631.021116
+     model            p  q  k             loglik      BIC (decimal)     bic_pct (x100)  conv bound
+spec arch1-normal     1  0  2     10462.83471376    -20909.65669238      6721.36442355  True False
+spec garch11-normal   1  1  3     10596.02082287    -21168.02254304      6462.99857289  True False
+spec garch12-normal   1  2  4     10596.02082289    -21160.01617551      6471.00494041  True  True
+spec arch2-normal     2  0  3     10514.64832973    -21005.27755676      6625.74355917  True False
+spec garch21-normal   2  1  4     10596.08653766    -21160.14760504      6470.87351089  True False
+spec garch22-normal   2  2  5     10598.73689762    -21157.44195740      6473.57915853  True False
+argmin BIC: p 1, q 1, dist normal, mean zero (garch11-normal); BIC -21168.02254304
+heatmap plot data: BIC, rows p (1, 2), columns q (0, 1, 2) (shape (2, 3))
+heatmap p 1: -20909.656692 -21168.022543 -21160.016176
+heatmap p 2: -21005.277557 -21160.147605 -21157.441957
+BIC per observation on x100 returns: 2.154333 (MASTER plausible range 1.98-2.07 on S&P data; synthetic data need not match)
+
+4. Fitted parameters (QMLE, robust SEs; EWMA lambda fixed)
+==========================================================
+fit garch11-normal: omega 1.0400871981e-06 (se 3.255e-07); alpha[1] 6.9187763024e-02 (se 1.187e-02); beta[1] 9.1171277240e-01 (se 1.548e-02)
+fit garch11-normal: loglik 10596.02082287; persistence 0.98090054; unconditional variance 5.445635e-05; half-life 35.9438 sessions; converged True; cov_type robust; sigma2_next 3.162902180678e-05
+fit gjr11-normal: omega 1.0757783472e-06 (se 3.287e-07); alpha[1] 7.7162780846e-02 (se 1.415e-02); gamma[1] -1.7465601554e-02 (se 1.385e-02); beta[1] 9.1155326603e-01 (se 1.549e-02)
+fit gjr11-normal: loglik 10596.79312360; persistence 0.97998325; unconditional variance 5.374390e-05; half-life 34.2806 sessions; converged True; cov_type robust; sigma2_next 3.193640771695e-05
+fit ewma: lam 0.94 (fixed, not estimated: no SE); loglik 10581.76548190; sigma2_next 3.046322199052e-05
+true-parameter check: |garch estimate - true| / se = omega 0.12, alpha[1] 0.91, beta[1] 0.76
+
+5. Forecast term structure at the sample end (per-session variance, total, annualized display vol)
+==================================================================================================
+origin 2026-11-24; display vol = sqrt(A TV(h) / h), A = 252
+model               h   E sigma2_(t+h)            TV(h)    vol(h)
+term garch11-normal    1 3.1629021807e-05 3.1629021807e-05  0.089278
+term garch11-normal    5 3.3323651181e-05 1.6242252766e-04  0.090477
+term garch11-normal   10 3.5266136173e-05 3.3494314507e-04  0.091873
+term garch11-normal   21 3.8934106867e-05 7.4558527223e-04  0.094589
+term garch11-normal   63 4.7550722307e-05 2.5902243969e-03  0.101788
+term garch11-normal  126 5.2407190222e-05 5.7715586827e-03  0.107439
+term garch11-normal  252 5.4275917746e-05 1.2537086093e-02  0.111969
+term garch11-normal measure P-forecast:garch11-normal
+term gjr11-normal      1 3.1936407717e-05 3.1936407717e-05  0.089711
+term gjr11-normal      5 3.3630738648e-05 1.6396068475e-04  0.090904
+term gjr11-normal     10 3.5564748831e-05 3.3799460530e-04  0.092290
+term gjr11-normal     21 3.9190020199e-05 7.5169088474e-04  0.094975
+term gjr11-normal     63 4.7518571523e-05 2.6011840641e-03  0.102004
+term gjr11-normal    126 5.2002342010e-05 5.7675324250e-03  0.107401
+term gjr11-normal    252 5.3607599115e-05 1.2460672947e-02  0.111627
+term gjr11-normal measure P-forecast:gjr11-normal
+term ewma              1 3.0463221991e-05 3.0463221991e-05  0.087617
+term ewma              5 3.0463221991e-05 1.5231610995e-04  0.087617
+term ewma             10 3.0463221991e-05 3.0463221991e-04  0.087617
+term ewma             21 3.0463221991e-05 6.3972766180e-04  0.087617
+term ewma             63 3.0463221991e-05 1.9191829854e-03  0.087617
+term ewma            126 3.0463221991e-05 3.8383659708e-03  0.087617
+term ewma            252 3.0463221991e-05 7.6767319416e-03  0.087617
+term ewma measure P-forecast:ewma
+
+6. V7 evaluation table (rolling origin, point in time)
+======================================================
+origins 1996 (999 .. 2994, step 1); window 1000; refit_every 50 origins; refits per fitted model 40
+V7 evaluation table (proxy squared_returns; total variance over (t, t + H]; lookahead None; point_in_time True)
+model               H      n  n_nan   QLIKE_patton   QLIKE_norm          MSE     MZ_gls_a  MZ_gls_b  MZ_gls_p  MZ_ols_p
+-----------------------------------------------------------------------------------------------------------------------
+garch11-normal      1   1996      0      -8.855325     1.291054   9.6677e-09   3.6154e-06    0.9450    0.5874    0.7080
+garch11-normal      5   1996      0      -7.234235     0.272411   5.9759e-08   3.0452e-05    0.8992    0.3532    0.7806
+gjr11-normal        1   1996      0      -8.854436     1.291943   9.6770e-09   4.0429e-06    0.9385    0.5167    0.6687
+gjr11-normal        5   1996      0      -7.232747     0.273899   6.0494e-08   3.1647e-05    0.8968    0.3082    0.7150
+ewma                1   1996      0      -8.846948     1.299431   9.7583e-09   1.1622e-05    0.7976    0.0036    0.2846
+ewma                5   1996      0      -7.223412     0.283234   6.2765e-08   7.5987e-05    0.7304    0.0004    0.2343
+true-params         1   1996      0      -8.857115     1.289263   9.6682e-09   4.8897e-06    0.9419    0.1640    0.3702
+true-params         5   1996      0      -7.235981     0.270665   5.9558e-08   3.5053e-05    0.9047    0.0779    0.3931
+DM matrix H 1 (HLN, uniform kernel, t_(n-1); row minus column, Patton QLIKE; negative = row better):
+dm H 1 garch11-normal          -    -0.422    -1.782    +0.680
+dm H 1 gjr11-normal       +0.422         -    -1.458    +0.754
+dm H 1 ewma               +1.782    +1.458         -    +2.469
+dm H 1 true-params        -0.680    -0.754    -2.469         -
+dm H 1 columns: garch11-normal, gjr11-normal, ewma, true-params
+DM matrix H 5 (HLN, uniform kernel, t_(n-1); row minus column, Patton QLIKE; negative = row better):
+dm H 5 garch11-normal          -    -0.702    -1.693    +0.575
+dm H 5 gjr11-normal       +0.702         -    -1.376    +0.853
+dm H 5 ewma               +1.693    +1.376         -    +2.243
+dm H 5 true-params        -0.575    -0.853    -2.243         -
+dm H 5 columns: garch11-normal, gjr11-normal, ewma, true-params
+mean Patton QLIKE (exact, for checking): garch11-normal H 1 -8.8553249377; garch11-normal H 5 -7.2342346164; gjr11-normal H 1 -8.8544359185; gjr11-normal H 5 -7.2327473027; ewma H 1 -8.8469477347; ewma H 5 -7.2234120899; true-params H 1 -8.8571153637; true-params H 5 -7.2359807183
+
+7. Bridge sigma_BS = sqrt(TV(n) / T_cal) across the GV-23 calendars (GV-15, GV-23)
+==================================================================================
+constant per-session variance 0.18^2/A = 1.2857142857e-04 (sqrt(A v) = 0.18 flat in n; sigma_BS is not); fitted GARCH(1,1) forecast from 2026-11-24 with sessions = n
+ATM call S = K = 100, r 0.04, q 0.01
+calendar                     asof     expiry    n T_cal d sigma_BS const  call const sigma_BS garch
+bridge n22                    2026-11-02 2026-12-02   22      30   0.1855108776    2.242453   0.0977169012
+bridge n21_thanksgiving       2026-11-24 2026-12-24   21      30   0.1812456896    2.193841   0.0952433067
+bridge fri_mon                2026-11-20 2026-11-23    1       3   0.1250714082    0.464696   0.0620338428
+bridge wed_fri_thanksgiving   2026-11-25 2026-11-27    1       2   0.1531805657    0.460559   0.0759756308
+bridge thu_fri                2026-11-19 2026-11-20    1       1   0.2166300335    0.456446   0.1074457675
+bridge one_year               2026-11-24 2027-11-24  251     365   0.1796425021    8.541021   0.1117264972
+bridge labels: P-forecast:constant / black_scholes:forecast_bridge; P-forecast:garch11-normal
+
+8. VRP term structure: MFIV (bs_chain strip) minus the GARCH ModelProvider forecast
+===================================================================================
+chain: flat sigma 0.2, S 100, r 0.04, q 0.01, K 50..200 step 0.5; asof 2026-11-24; provider garch11-normal (W 1000, k 50; origin index 2999, anchor 2999)
+    expiry  tau d    n          mfiv           TV_P      TV_P/tau           vrp   vol pts status
+vrp 2026-12-24     30   21  0.0400508225 8.4664874990e-04  0.0103008931  0.0297499294  9.863370 ok
+vrp 2027-01-22     59   39  0.0400255552 1.6818060614e-03  0.0104043934  0.0296211618  9.806195 ok
+vrp 2027-02-19     87   58  0.0400173538 2.6084145465e-03  0.0109433484  0.0290740054  9.543292 ok
+vrp labels: mfiv ('Q-model-free',); forecast ('P-forecast:garch11-normal',); vrp ('Q-model-free', 'P-forecast:garch11-normal')
+vrp = mfiv - TV/tau (same tau on both legs, HP-21); vol points = 100 (sqrt(mfiv) - sqrt(TV/tau)); the strip carries an O(dK^2) discretisation bias over sigma^2 (VS-14, HP-20)

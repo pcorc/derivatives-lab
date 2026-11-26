@@ -118,6 +118,8 @@ _UNITS: Mapping[str, str] = MappingProxyType({
     "m": "(input log units)^q (empirical m(q, Delta) on the input scale; rows q, columns Delta)",
     "proxy_window_days": "days (RV averaging window delta)",
     "steps_per_day": "simulation steps per session of the proxy (metadata)",
+    "monofractal": "dimensionless (slope of zeta_q on q through the origin; spread of zeta_q / q)",
+    "n": "observations (sessions in the fitted series)",
 })
 _SPLIT_UNITS: Mapping[str, str] = MappingProxyType({
     "H": "dimensionless (per block)",

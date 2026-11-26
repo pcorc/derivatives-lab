@@ -132,6 +132,7 @@ _NUMERICAL = ("vanna", "volga", "charm")
 #: the Phase 1 mixture of contract §4.5 (Merton parameters; horizon = the figure's T)
 _MIXTURE = MappingProxyType({"lam": 1.0, "mu_j": -0.05, "delta": 0.1, "sigma_d": 0.2})
 _DENSITY_HALF_WIDTH = 8.0                       # D1 grid x ∈ [−8s, 8s] (compare_laws)
+_MAX_POINTS = 100_000                           # compare_laws density_points bound
 _NORMAL = "normal"
 _BS_ROW = "black_scholes"
 _PRICE = "currency per unit of underlying"
@@ -328,6 +329,8 @@ def law_density_data(laws=None, *, S=100.0, T=0.5, r=0.03, sigma=0.2, q=0.01,
     """
     S, T, r, sigma, q = _market(S, T, r, sigma, q)
     m = _count(points, "points", minimum=3)
+    if m > _MAX_POINTS:
+        raise ValueError(f"points must be an int in [3, {_MAX_POINTS}], got {points!r}")
     laws = _laws(laws, T)
     F = _forward(S, T, r, q)
     c = _compare(laws, S, np.array([F]), T, r, sigma, q, m)
@@ -547,6 +550,11 @@ class LawSmileData:
                              f"L = {L}, n = {n}")
 
 
+def _k_text(k: float) -> str:
+    """Caption text for a log-moneyness: rounding residue |k| < 1e-12 (F e^0 / F) prints as 0."""
+    return "0" if abs(k) < 1e-12 else f"{k:.3g}"
+
+
 def law_smile_data(laws=None, *, S=100.0, K=None, T=0.5, r=0.03, sigma=0.2,
                    q=0.01) -> LawSmileData:
     """D3 plot data: the implied-vol smile of each law at the common σ.
@@ -579,7 +587,8 @@ def law_smile_data(laws=None, *, S=100.0, K=None, T=0.5, r=0.03, sigma=0.2,
     caption = (
         f"D3 (Track D, effect 2): Black-Scholes implied vol of each law's OTM price (call for "
         f"K ≥ F, put below) vs k = ln(K/F) ∈ [{k[0]:.3g}, {k[-1]:.3g}] ({K.size} strikes); IV at "
-        f"k = {k[j0]:.3g}: {'; '.join(f'{nm} {v:.6f}' for nm, v in zip(names, iv[:, j0]))}; "
+        f"k = {_k_text(float(k[j0]))}: "
+        f"{'; '.join(f'{nm} {v:.6f}' for nm, v in zip(names, iv[:, j0]))}; "
         f"lowest IV per law {'; '.join(f'{nm} {v:.6f}' for nm, v in zip(names, lo))}; the "
         f"Black-Scholes smile is flat at σ (ERRATA GV-29: ATM IV below σ, wings above for the "
         f"fat-tailed symmetric laws); OTM prices ≤ 1e-14·F are masked "

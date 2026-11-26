@@ -1,8 +1,7 @@
 """dlab.volforecast — P-measure volatility forecasting, evaluation, the forecast bridge and the VRP.
 
 Phase 6 subpackage (IMPLEMENTATION_PLAN.md §1.5, §2.2, §2.4, §4 Phase 6; Phase 6 interface contract §5–§6).
-Gate G0 lands this package file only; the submodules arrive with builders B4 / B5 and the exports with the
-lead at G10.
+Submodules landed with builders B4 / B5; the exports below were added by the lead at gate G10.
 
 Submodules (contract VF1):
     base         — ForecastResult, FitResult, FilterResult, ForecastInput, the VolModel / Forecaster /
@@ -34,4 +33,45 @@ Sources: SPEC_GREEKS_DISTRIBUTIONS_VOLFORECAST Track V §3.9, §5.3, §6 A11–A
 HP.C11; ERRATA GV-07, GV-10, GV-15, GV-23–GV-27, HP-21, MS-32.
 """
 
-__all__: list[str] = []
+from . import base, innovations, recursions, estimation, garch, ewma  # noqa: I001  (VF1 order)
+from . import evaluation, bridge, providers, vrp  # noqa: E402,I001
+from .base import (
+    FilterResult,
+    FitResult,
+    ForecastInput,
+    Forecaster,
+    ForecastResult,
+    PForecastProvider,
+    VolModel,
+    expected_total_variance,
+    session_date,
+    session_dates,
+)
+from .bridge import forecast_value
+from .evaluation import (
+    DMResult,
+    EvaluationResult,
+    MZResult,
+    RollingForecasts,
+    diebold_mariano,
+    evaluate,
+    mincer_zarnowitz,
+    mse,
+    parkinson_variance,
+    qlike,
+    rolling_origin,
+)
+from .ewma import EWMAForecaster, EWMAModel, ewma_variance
+from .garch import GarchForecaster, GarchModel, GarchSpec, ParamForecaster, SimulatedGarch
+from .providers import ArrayProvider, ConstantVarianceProvider, ModelProvider
+from .vrp import VRPResult, VRPRows, vrp_rows, vrp_term_structure
+
+__all__ = [
+    "ForecastResult", "FitResult", "FilterResult", "ForecastInput", "VolModel", "Forecaster",
+    "PForecastProvider", "session_date", "expected_total_variance", "GarchSpec", "GarchForecaster",
+    "ParamForecaster", "GarchModel", "EWMAModel", "SimulatedGarch", "EWMAForecaster",
+    "ewma_variance", "session_dates", "qlike", "mse", "parkinson_variance", "mincer_zarnowitz",
+    "MZResult", "diebold_mariano", "DMResult", "rolling_origin", "RollingForecasts", "evaluate",
+    "EvaluationResult", "forecast_value", "ConstantVarianceProvider", "ArrayProvider",
+    "ModelProvider", "vrp_term_structure", "VRPResult", "vrp_rows", "VRPRows",
+]

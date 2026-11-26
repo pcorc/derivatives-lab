@@ -114,6 +114,8 @@ _RFSV_UNITS: Mapping[str, str] = MappingProxyType({
     "nu": "per session^H on the log sigma scale (vol of vol)",
     "alpha": "per session (mean-reversion speed)",
     "m": "log units (long-run mean of log sigma)",
+    "steps_per_day": "simulation steps per session",
+    "n_days": "sessions (simulated days)",
 })
 _PROXY_UNITS: Mapping[str, str] = MappingProxyType({
     "values": "decimal^2 per session (daily unannualized variance proxy, exp(2X) averaged over the window)",

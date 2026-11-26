@@ -14,8 +14,8 @@ two Phase 6 greeks modules, on code tokens only (comments, docstrings and f-stri
   are imported inside functions only;
 * GS1: the identifier ``scenario_grid`` never appears (``core.market.scenario_grid`` floors σ at 1e-8 silently).
 
-Vacuity: the "files exist and the scan is not vacuous" check skips with the reason "G10: <modules> not landed
-yet" until gate G10 (contract §1.3), where the lead deletes the skip.
+Vacuity: the "files exist and the scan is not vacuous" check asserts that every expected module exists (the
+G0-to-G10 "G10: <modules> not landed yet" skip was deleted by the lead at gate G10, contract §1.3).
 
 Sources: Phase 6 interface contract §0.1 (D2, D5), §0.3 GS1–GS4, §0.5, §1.3, §11, §13.4.
 """
@@ -23,8 +23,6 @@ from __future__ import annotations
 
 import io
 import tokenize
-
-import pytest
 
 from dlab.tests.econometrics.test_econometrics_hygiene import ROOT, missing, scan
 
@@ -47,8 +45,7 @@ def _names_scenario_grid(source: str) -> list[int]:
 
 def test_surfaces_files_exist_and_scan_is_not_vacuous():
     absent = missing(PACKAGE, EXPECTED)
-    if absent:
-        pytest.skip(f"G10: {', '.join(absent)} not landed yet")
+    assert not absent, f"missing modules: {', '.join(absent)}"
     files, _ = scan(_paths(), allowed_module_level=ALLOWED_MODULE_LEVEL)
     assert files == ["greeks/shadow.py", "greeks/surfaces.py"], files
 

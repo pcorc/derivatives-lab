@@ -31,13 +31,21 @@ bs1973       — Black-Scholes (1973) Figure 1 (chosen parameters, footnote 4), 
                illustration table (ERRATA BS-24) and the discrete-hedge convergence study
                (catalog BS.C17, BS.C18).
 
+Submodules (Phase 6):
+
+distributions — Track D figures D1-D4 (law densities, law - BS price differences, law smiles,
+                law Greek profiles; Phase 6 contract §4.5; catalog GV.C13-GV.C15).
+roughvol      — the synthetic RFSV figure suite (scaling, increments, autocovariance, FSV m2, proxy
+                bias, σ paths, V(t), ACF, f(θ), m^δ / Table C.1, kernel weights, split-sample H;
+                Phase 6 contract §8.3; catalog RV.C11).
+
 Export names are unique across ``dlab.viz`` (prefixes ``vs_``, ``me73_``, ``bs73_``; Phase 5 contract
-§10).
+§10; ``law_`` / ``Law`` and ``rough_`` / ``Rough``, Phase 6 contract §12).
 
 ``dlab/__init__`` never imports this package.
 
 Sources: Phase 3 interface contract §11, §12.1; Phase 4 interface contract §12, §13.1; Phase 5
-interface contract §10, §11;
+interface contract §10, §11; Phase 6 interface contract §4.5, §8.3, §12;
 IMPLEMENTATION_PLAN.md §4 Phase 3 bullet 3, §4 Phase 4 bullet 2, §8; SPEC_GREEK_PNL_ATTRIBUTION
 §4.3–§4.5; SPEC_DEFINED_OUTCOME_STRUCTURES §4; specs/COMPONENT_CATALOG.md GP.C18, DO.C18; ERRATA
 GP-05, GP-06, DO-08, DO-09, DO-10, DO-25.
@@ -51,7 +59,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-#: exported name -> defining submodule (Phase 3 contract §11; Phase 4 contract §12; Phase 5 §10)
+#: exported name -> defining submodule (Phase 3 contract §11; Phase 4 §12; Phase 5 §10; Phase 6 §12)
 _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("COMPONENT_COLORS", "SignTable", "SignCell", "sign_table_data", "ValueCurve",
                      "value_curve_data", "Waterfall", "waterfall_data", "plot_sign_table",
@@ -78,6 +86,24 @@ _EXPORTS: dict[str, str] = {
                      "bs73_hedging_illustration", "Bs73HedgingConvergenceData",
                      "bs73_hedging_convergence_data", "format_bs73_hedging_table",
                      "plot_bs73_figure1", "plot_bs73_hedging_convergence"), "bs1973"),
+    **dict.fromkeys(("LawDensityData", "law_density_data", "LawPriceDiffData",
+                     "law_price_diff_data", "LawSmileData", "law_smile_data",
+                     "LawGreekProfileData", "law_greek_profile_data", "plot_law_densities",
+                     "plot_law_price_diff", "plot_law_smiles", "plot_law_greek_profiles"),
+                    "distributions"),
+    **dict.fromkeys(("RoughScalingData", "rough_scaling_data", "RoughIncrementsData",
+                     "rough_increments_data", "RoughAutocovData", "rough_autocov_data",
+                     "RoughFSVData", "rough_fsv_m2_data", "RoughProxyBiasData",
+                     "rough_proxy_bias_data", "RoughSigmaPathData", "rough_sigma_path_data",
+                     "RoughVTData", "rough_vt_data", "RoughACFData", "rough_acf_data",
+                     "RoughFThetaData", "rough_f_theta_data", "RoughMDeltaData",
+                     "rough_m_delta_data", "RoughKernelData", "rough_kernel_weights_data",
+                     "RoughSplitSampleData", "rough_split_sample_data",
+                     "format_rough_split_sample", "plot_rough_scaling", "plot_rough_increments",
+                     "plot_rough_autocov", "plot_rough_fsv_m2", "plot_rough_proxy_bias",
+                     "plot_rough_sigma_path", "plot_rough_vt", "plot_rough_acf",
+                     "plot_rough_f_theta", "plot_rough_m_delta", "plot_rough_kernel_weights"),
+                    "roughvol"),
 }
 
 __all__ = list(_EXPORTS)

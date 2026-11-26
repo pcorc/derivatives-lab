@@ -1,0 +1,23 @@
+Table C.1 (H 0.14, alpha 0.3; OLS of log m^delta on log Delta, Delta 1..100)
+  delta (days)  alpha_hat    H_hat  H_hat - H
+      0.000000     0.3000   0.1400    -0.0000
+      0.041667     0.2626   0.1612    +0.0212
+      0.333333     0.2296   0.1842    +0.0442
+
+Split-sample H (synthetic; Table B.2 analogue)
+series              block 1 H (nu)      block 2 H (nu)        whole H (nu)      n
+path 0             0.1198 (0.3136)     0.1300 (0.3118)     0.1253 (0.3125)   3500
+path 1             0.1572 (0.2970)     0.1305 (0.2999)     0.1441 (0.2985)   3500
+path 2             0.1480 (0.2938)     0.1376 (0.3067)     0.1428 (0.3003)   3500
+
+P ratio (synthetic; asset unnamed; target log_var; ybar whole_sample; lookahead paper; point_in_time False; window 500; refit_every 1; H full_sample; K 1000)
+Delta       rfsv      ar5     ar10      har   n
+1          0.124    0.127    0.128    0.125   2981
+5          0.303    0.328    0.324    0.316   2981
+20         0.534    0.696    0.639    0.590   2981
+
+P ratio (synthetic; asset unnamed; target total_var; ybar whole_sample; lookahead paper; point_in_time False; window 500; refit_every 1; H full_sample; K 1000)
+Delta       rfsv      ar5     ar10      har   n
+1          0.207    0.207    0.210    0.211   2981
+5          0.246    0.259    0.263    0.273   2981
+20         0.478    0.518    0.502    0.548   2981

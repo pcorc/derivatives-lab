@@ -11,14 +11,12 @@ The shared Phase 6 scanner of ``tests/econometrics/test_econometrics_hygiene.py`
   only), and no module named ``arch.py`` anywhere in the package (VF1, §13.4);
 * import graph (contract §11): volforecast imports no ``dlab.roughvol`` at module level.
 
-Vacuity: the "files exist and the scan is not vacuous" check skips with the reason "G10: <modules> not landed
-yet" until gate G10 (contract §1.3), where the lead deletes the skip.
+Vacuity: the "files exist and the scan is not vacuous" check asserts that every expected module exists (the
+G0-to-G10 "G10: <modules> not landed yet" skip was deleted by the lead at gate G10, contract §1.3).
 
 Sources: Phase 6 interface contract §0.1 (D2), §0.3 VF1, VF2, §0.5, §1.3, §11, §13.4.
 """
 from __future__ import annotations
-
-import pytest
 
 from dlab.tests.econometrics.test_econometrics_hygiene import (BASE_CONSTANTS, ROOT, missing,
                                                                package_files, scan)
@@ -35,8 +33,7 @@ def test_volforecast_files_exist_and_scan_is_not_vacuous():
     files, _ = scan(package_files("volforecast"), exempt=EXEMPT, **RULES)
     assert "volforecast/__init__.py" in files, files
     absent = missing(PACKAGE, EXPECTED)
-    if absent:
-        pytest.skip(f"G10: {', '.join(absent)} not landed yet")
+    assert not absent, f"missing modules: {', '.join(absent)}"
     assert {f"volforecast/{m}" for m in EXPECTED} <= set(files), files
 
 

@@ -312,7 +312,12 @@ def test_rf7_trailing_forecasts_are_call_order_invariant(stub):
 
 @pytest.mark.parametrize("H_hat,allow,code", [(0.47, False, "h_outside_guardrail"), (0.015, False,
                                               "h_outside_guardrail"), (0.47, True, None),
-                                              (0.55, True, "h_outside_domain"), (-0.01, True, "h_outside_domain")])
+                                              (0.55, True, "h_outside_domain"), (-0.01, True, "h_outside_domain"),
+                                              # regression (part B): an Ĥ outside (0, ½) is also outside the
+                                              # guardrail, so without the override its code is the guardrail's
+                                              (0.55, False, "h_outside_guardrail"),
+                                              (-0.01, False, "h_outside_guardrail"),
+                                              (0.0, False, "h_outside_guardrail")])
 def test_rf7_trailing_H_outside_the_guardrail_is_nan_with_a_code(monkeypatch, H_hat, allow, code):
     monkeypatch.setattr(F, "_scaling_fit", StubFit(H=H_hat))
     rv = rough_rv(400, 0)

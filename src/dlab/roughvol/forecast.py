@@ -57,12 +57,14 @@ Forecaster and provider (contract RF7, VF7, VF12)
     needed) runs on [max(0, a − hurst_window + 1), a]; origin t uses the largest anchor a ≤ t. Results are a pure
     function of (data ≤ origin, origin index); fits are cached per (anchor, window bytes). Before index
     min_hurst_obs − 1 the result is NaN with code ``"insufficient_history"``; a trailing Ĥ outside
-    ``HURST_GUARDRAIL`` gives NaN with code ``"h_outside_guardrail"`` (``"h_outside_domain"`` outside (0, ½) when
-    the guardrail is overridden), a non-finite or negative trailing ν̂ NaN with code ``"nu_outside_domain"``
-    (VF7 (b)). Only a user-supplied H outside (0, ½), or outside the guardrail without
-    ``allow_h_outside_guardrail=True``, raises. The forecaster ignores the evaluator's ``refit`` flag and has no
-    ``lookahead`` argument: the paper's whole-sample Ĥ lives in ``roughvol.backtest(lookahead="paper")`` and
-    ``RFSVProvider(lookahead="paper")``.
+    ``HURST_GUARDRAIL`` (Ĥ ≤ 0 and Ĥ ≥ ½ included) gives NaN with code ``"h_outside_guardrail"``; with
+    ``allow_h_outside_guardrail=True`` only an Ĥ outside (0, ½) is refused, with code ``"h_outside_domain"``; a
+    non-finite or negative trailing ν̂ gives NaN with code ``"nu_outside_domain"`` (VF7 (b)). Only a user-supplied
+    H outside (0, ½), or outside the guardrail without ``allow_h_outside_guardrail=True``, raises. The forecaster
+    ignores the evaluator's ``refit`` flag and has no ``lookahead`` argument: the paper's whole-sample Ĥ lives in
+    ``roughvol.evaluate.backtest(lookahead="paper")`` and ``RFSVProvider(lookahead="paper")``; there a
+    whole-sample Ĥ outside the guardrail (or (0, ½)) raises ValueError naming ``rv`` (one estimate serves every
+    origin, so no per-origin NaN can stand in for it).
     ``RFSVProvider(rv)`` maps the series dates to sessions (``volforecast.base.session_dates``), and at ``asof`` hands
     the forecaster the data up to the last session ≤ asof (that session is ``ForecastResult.origin``; VF12).
 
@@ -94,7 +96,8 @@ Limitations
       (ERRATA RV-05).
     * The trailing-H path depends on ``roughvol.scaling.fit_scaling`` (contract §7, gate G6); its user warnings
       (e.g. R² < 0.95, ERRATA RV-27) are recorded in the result's diagnostics, not re-emitted.
-    * Kernel tables are cached per (H, Δ, K) (256 entries) and discrete MSE prefixes per (H, Δ, K) (64 entries);
+    * Kernel tables are cached per (H, Δ, K) (256 entries), the stacked path kernels of ``predict_total_variance``
+      per (H, horizon, K) (32 entries) and discrete MSE prefixes per (H, Δ, K) (64 entries);
       the forecaster caches one fit per (anchor, window bytes) for its lifetime. The ``"discrete"`` prefixes cost
       one direct O(K²) convolution per (H, Δ, K) (≈ 0.3 ms at K 1000; meant for K up to a few thousand).
 """
@@ -327,6 +330,20 @@ def _kernel_table(H: float, delta: int, K: int) -> tuple[np.ndarray, np.ndarray,
     return raw, cum, wc
 
 
+@functools.lru_cache(maxsize=32)
+def _kernel_stack(H: float, horizon: int, K: int) -> tuple[np.ndarray, np.ndarray]:
+    """(raw masses, cumulative masses), each (horizon, K) with row j − 1 the kernel of horizon j (read-only; the rows
+    are ``_kernel_table``'s), cached per (H, horizon, K) so a path forecast is one matrix-vector product."""
+    raw = np.empty((horizon, K))
+    cum = np.empty((horizon, K))
+    for j in range(1, horizon + 1):
+        r, c, _ = _kernel_table(H, j, K)
+        raw[j - 1], cum[j - 1] = r, c
+    raw.setflags(write=False)
+    cum.setflags(write=False)
+    return raw, cum
+
+
 @functools.lru_cache(maxsize=64)
 def _mse_prefix(H: float, delta: int, K: int) -> np.ndarray:
     """MSE_unit of the renormalized prefix of length L, L = 1..K (index L − 1), point-sampled variogram G(n) = n^{2H}."""
@@ -528,15 +545,12 @@ def predict_total_variance(log_rv: Any, *, H: Any, nu_log_sigma: Any, horizon: A
     used = min(K, s.size)
     s_rev = s[::-1][:used]                                      # s_{t-k}, k = 0..used-1
     js = np.arange(1, horizon + 1)
-    m = np.empty(horizon)
-    raw_mass = np.empty(horizon)
-    mse = np.empty(horizon) if correction == "discrete" else None
-    for i, j in enumerate(js):
-        raw, cum, _ = _kernel_table(H, int(j), K)
-        raw_mass[i] = cum[used - 1]
-        m[i] = float(raw[:used] @ s_rev) / raw_mass[i]
-        if mse is not None:
-            mse[i] = _mse_prefix(H, int(j), K)[used - 1]
+    raw_stack, cum_stack = _kernel_stack(H, horizon, K)         # one kernel per j, cached per (H, horizon, K)
+    raw_mass = cum_stack[:, used - 1].copy()
+    m = (raw_stack[:, :used] @ s_rev) / raw_mass
+    mse = None
+    if correction == "discrete":
+        mse = np.array([_mse_prefix(H, int(j), K)[used - 1] for j in js])
     if mse is None:
         half = _half_variance_paper(H, nu, js)
     else:
@@ -747,12 +761,14 @@ class RFSVForecaster:
             extra["fit"] = fit_info
             first_obs = min(first_obs, lo)
             gl, gh = HURST_GUARDRAIL
-            if not 0.0 < H < 0.5:
-                return self._nan(origin=origin, horizon=horizon, n_obs=t - first_obs + 1, code="h_outside_domain",
-                                 H=H, nu=nu, extra=extra)
+            # the guardrail contains (0, ½)'s complement, so without the override every out-of-range Ĥ (NaN
+            # included) carries the guardrail's code; "h_outside_domain" only arises with the override (RF7)
             if not self._allow and not gl < H < gh:
                 return self._nan(origin=origin, horizon=horizon, n_obs=t - first_obs + 1,
                                  code="h_outside_guardrail", H=H, nu=nu, extra=extra)
+            if not 0.0 < H < 0.5:
+                return self._nan(origin=origin, horizon=horizon, n_obs=t - first_obs + 1, code="h_outside_domain",
+                                 H=H, nu=nu, extra=extra)
             if not (math.isfinite(nu) and nu >= 0.0):
                 return self._nan(origin=origin, horizon=horizon, n_obs=t - first_obs + 1, code="nu_outside_domain",
                                  H=H, nu=nu, extra=extra)
@@ -773,6 +789,40 @@ class RFSVForecaster:
             diag["code"] = "overflow"
         return self._result(origin=origin, horizon=horizon, n_obs=t - first_obs + 1, variance=variance,
                             log_variance=m, H=H, nu=nu, diagnostics=diag)
+
+
+def _full_sample_forecaster(log_rv: np.ndarray, forecaster_kwargs: Mapping[str, Any],
+                            name: str = "rv") -> tuple[RFSVForecaster, dict[str, Any]]:
+    """The paper look-ahead (spec §3.7 footnote 14; RF7): the scaling fit on the WHOLE log RV series, then
+    ``RFSVForecaster(H=Ĥ, nu=ν̂, params_provenance="full_sample", **forecaster_kwargs)``.
+
+    Shared by ``RFSVProvider(lookahead="paper")`` and ``roughvol.evaluate.backtest(lookahead="paper")``. H, nu and
+    params_provenance may not be in ``forecaster_kwargs``. A whole-sample Ĥ outside ``HURST_GUARDRAIL`` (without
+    ``allow_h_outside_guardrail=True``) or outside (0, ½), or a non-finite / negative ν̂, raises ValueError naming
+    ``name``: the series itself does not support a kernel forecast (there is no per-origin NaN to fall back on,
+    because the estimate is used at every origin). Returns (forecaster, fit info with H_hat, nu_hat added).
+    """
+    given = sorted(k for k in ("H", "nu", "params_provenance") if k in forecaster_kwargs)
+    if given:
+        raise ValueError(f"lookahead='paper' estimates H and nu on the whole series; do not pass {given}")
+    deltas = RFSVForecaster._check_deltas(forecaster_kwargs.get("scaling_deltas", _DEFAULT_SCALING_DELTAS))
+    if log_rv.size < _MIN_OBS_PER_DELTA * deltas[-1]:
+        raise ValueError(f"{name} has {log_rv.size} observations; the whole-sample scaling fit needs at least "
+                         f"{_MIN_OBS_PER_DELTA} * max(scaling_deltas) = {_MIN_OBS_PER_DELTA * deltas[-1]} (contract "
+                         "RF14)")
+    H_hat, nu_hat, info = _scaling_fit(log_rv, deltas=deltas)
+    info = {**info, "H_hat": H_hat, "nu_hat": nu_hat}
+    allow = forecaster_kwargs.get("allow_h_outside_guardrail", False)
+    lo, hi = HURST_GUARDRAIL
+    if not 0.0 < H_hat < 0.5 or (allow is not True and not lo < H_hat < hi):
+        raise ValueError(f"{name}: the whole-sample Hurst estimate {H_hat!r} lies outside "
+                         f"{'(0, 1/2)' if allow is True else f'the guardrail {HURST_GUARDRAIL}'} (contract RF2, "
+                         "RF7); the series does not support the RFSV kernel forecast"
+                         + ("" if allow is True else " (allow_h_outside_guardrail=True overrides the guardrail "
+                                                     "inside (0, 1/2))"))
+    if not (math.isfinite(nu_hat) and nu_hat >= 0.0):
+        raise ValueError(f"{name}: the whole-sample vol-of-vol estimate {nu_hat!r} is not a finite value >= 0")
+    return RFSVForecaster(H=H_hat, nu=nu_hat, params_provenance="full_sample", **forecaster_kwargs), info
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -818,14 +868,8 @@ class RFSVProvider:
         self._lookahead = lookahead
         self._fit_info: Mapping[str, Any] | None = None
         if lookahead == "paper":
-            given = sorted(k for k in ("H", "nu", "params_provenance") if k in forecaster_kwargs)
-            if given:
-                raise ValueError(f"lookahead='paper' estimates H and nu on the whole series; do not pass {given}")
-            deltas = RFSVForecaster._check_deltas(forecaster_kwargs.get("scaling_deltas", _DEFAULT_SCALING_DELTAS))
-            H_hat, nu_hat, info = _scaling_fit(np.log(values), deltas=deltas)
+            self._forecaster, info = _full_sample_forecaster(np.log(values), forecaster_kwargs)
             self._fit_info = _freeze(info)
-            self._forecaster = RFSVForecaster(H=H_hat, nu=nu_hat, params_provenance="full_sample",
-                                              **forecaster_kwargs)
         else:
             self._forecaster = RFSVForecaster(**forecaster_kwargs)
         self.provider_id = provider_id

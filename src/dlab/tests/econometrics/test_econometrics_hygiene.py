@@ -24,9 +24,8 @@ prose may explain units.
 * Import graph: ``econometrics/*`` never imports ``dlab.volforecast``, ``dlab.distributions`` or
   ``dlab.roughvol`` at module level (``garch_spec`` imports ``dlab.volforecast`` inside its function only).
 
-Vacuity (contract §1.3): the scanned modules land with their builders, so the "files exist and the scan is not
-vacuous" check skips with the reason "G10: <modules> not landed yet" until gate G10, where the lead deletes the
-skip.
+Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check asserts that every expected module
+exists (the G0-to-G10 "G10: <modules> not landed yet" skip was deleted by the lead at gate G10).
 
 Sources: Phase 6 interface contract §0.1 (D2), §0.2 (L10), §0.3 EC1, EC11, §0.5, §1.3, §11, §13.4; Phase 5
 contract §1.3 (the varswaps scanner pattern); AGENTS.md hard rules.
@@ -41,8 +40,6 @@ import re
 import sys
 import textwrap
 import tokenize
-
-import pytest
 
 import dlab
 
@@ -319,8 +316,7 @@ def test_econometrics_files_exist_and_scan_is_not_vacuous():
     files, _ = scan(package_files("econometrics"), **RULES)
     assert "econometrics/__init__.py" in files, files
     absent = missing(PACKAGE, EXPECTED)
-    if absent:
-        pytest.skip(f"G10: {', '.join(absent)} not landed yet")
+    assert not absent, f"missing modules: {', '.join(absent)}"
     assert {f"econometrics/{m}" for m in EXPECTED} <= set(files), files
 
 

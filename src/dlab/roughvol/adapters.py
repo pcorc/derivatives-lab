@@ -78,6 +78,7 @@ _UNITS: Mapping[str, str] = MappingProxyType({
     "log_rv": "log units (log RV)",
     "proxy_window_days": "days (RV averaging window delta, Appendix C)",
     "n_gap_sessions": "sessions (missing sessions between consecutive kept dates)",
+    "n_dropped": "count of dropped input observations (zero_policy / nan_policy)",
 })
 
 
