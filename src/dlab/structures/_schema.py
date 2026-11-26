@@ -10,7 +10,7 @@ Vocabulary
     LEG_ROLES (deep, buffer_start, buffer_end, cap) is the role order of every per-leg array.
     ROLE_RIGHT / ROLE_SIDE fix each role's right and side (deep +1 call, buffer_start +1 put,
     buffer_end -1 put, cap -1 call); SIDES maps the ticket codes BYO / SLO to +1 / -1.
-    PRICER_KINDS: "model", "method-check", "quotes" (reserved for the Phase 6 LadderPricer).
+    PRICER_KINDS: "model", "method-check", "quotes" (used by ``structures.ladder.LadderPricer``).
     CAP_BASES: "strike_level" (primary) and "reference" (owner decision D6).
 
 Numeric policies (contract S1-S6, S15)
@@ -109,7 +109,7 @@ ROLE_RIGHT: Mapping[str, str] = MappingProxyType(
 #: the side each role carries (+1 long, -1 short)
 ROLE_SIDE: Mapping[str, int] = MappingProxyType(
     {"deep": +1, "buffer_start": +1, "buffer_end": -1, "cap": -1})
-#: pricer kinds; "quotes" is reserved for the plan Phase 6 LadderPricer (unused in Phase 4)
+#: pricer kinds; "quotes" is used by structures.ladder.LadderPricer (Phase 6)
 PRICER_KINDS: tuple[str, ...] = ("model", "method-check", "quotes")
 #: cap bases, primary first (owner decision D6): K_c/L - 1, then K_c/ref - 1
 CAP_BASES: tuple[str, ...] = ("strike_level", "reference")

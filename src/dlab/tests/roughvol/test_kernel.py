@@ -2,10 +2,12 @@
 
 Rows covered (contract §8.2):
 
-* **G08 kernel identity (MC1)** — the bucket masses match a per-bucket quadrature of the kernel
+* **G08 kernel identity (MC1)** — ∫_0^∞ du/((u+1)u^{H+½}) = π/cos(Hπ) at H .10 / .14 / .30 / .45 normalizes the
+  library's first bucket; the bucket masses match a per-bucket quadrature of the kernel
   c0·∫_{k/Δ}^{(k+1)/Δ} du/((u+1)u^{H+½}), c0 = cos(Hπ)/π, for k ≤ 5 (rel 1e-11: at least the 1.75e-12 cross-scipy
-  spread of ``betainc``); the tail beyond r = 1 (0.3386855499 at H .14, 0.3840919345 at H .10; RV-05) equals an
-  in-test quadrature of c0·∫_0^1 v^{H−½}/(1+v) dv; the tails at R = 1e2 / 1e4 (RV-15); the 0.95-mass lookback
+  spread of ``betainc``) and at k = 5000 (the complement form; the cancelling form fails, RV-15); the tail beyond
+  r = 1 (0.3386855499 at H .14, 0.3840919345 at H .10; RV-05) equals an in-test quadrature of
+  c0·∫_0^1 v^{H−½}/(1+v) dv; the tails at R = 1e2 / 1e4 / 1e6 (RV-15); the 0.95-mass lookback
   r = 30.369698 / 46.498710 (RV-05) is where the library's retained mass crosses 0.95 (K = ⌈rΔ⌉ at Δ 20).
 * **G09 weights (H .14)** — raw masses at Δ 1 / 5 / 20, k ≤ 5 equal the oracle's ``betainc`` masses (rel 1e-12);
   the telescoping sum Σ_{k<K} w_k = W(K/Δ) (rel 1e-12); renormalized Σ = 1 (atol 1e-14); strictly positive and
@@ -141,11 +143,43 @@ def test_g08_tail_beyond_one_horizon_equals_an_independent_quadrature(H):
     assert_close(kw.diagnostics["tail_mass"], O.kernel_Wc(1.0, H), rtol=1e-12)
 
 
-@pytest.mark.parametrize("R", [100, 10_000])
-def test_g08_rv15_truncated_tails(R):
-    kw = F.kernel_weights(0.14, 1, K=R)
-    assert_close(kw.diagnostics["tail_mass"], O.kernel_Wc(float(R), 0.14), rtol=1e-12)
+@pytest.mark.parametrize("H", [0.10, 0.14, 0.30, 0.45])
+def test_g08_mc1_identity_normalizes_the_kernel(H):
+    """MC1: ∫_0^∞ du/((u+1)u^{H+½}) = π/cos(Hπ) (oracle quadrature 3.303265999194 / 3.472036611889 / 5.344796660578 /
+    20.082484079080 at H .10 / .14 / .30 / .45). The library's first bucket at Δ 1 is the unnormalized integral over
+    [0, 1) (in-test quadrature with the algebraic endpoint weight) divided by that constant, and the bucket mass
+    plus its ``betainc`` tail is 1."""
+    total = O.kernel_identity_quad(H)
+    assert_close(total, math.pi / math.cos(H * math.pi), rtol=1e-12, label="MC1 identity (quadrature)")
+    head = integrate.quad(lambda u: 1.0 / (1.0 + u), 0.0, 1.0, weight="alg", wvar=(-H - 0.5, 0.0), epsabs=0.0,
+                          epsrel=1e-13)[0]
+    kw = F.kernel_weights(H, 1, K=1)
+    assert_close(kw.raw_mass * total, head, rtol=1e-11, label="bucket 0 = c0 · ∫_0^1")
     assert_close(kw.raw_mass + kw.diagnostics["tail_mass"], 1.0, rtol=1e-14)
+
+
+def test_g08_rv15_complement_form_keeps_far_buckets_accurate():
+    """RV-15: at k 5000 (Δ 1, H .14) the library's complement-form bucket agrees with a per-bucket quadrature (G08
+    documentation: 1.3e-12 relative), while the cancelling form W((k+1)/Δ) − W(k/Δ) is off by 2.3e-10, so the
+    tolerance below separates the two forms."""
+    kw = F.kernel_weights(0.14, 1, K=5001)
+    quad = O.kernel_bucket_masses_quad(0.14, 1, [5000])[0]
+    assert_close((kw.weights * kw.raw_mass)[5000], quad, rtol=1e-11, label="complement form, k 5000")
+    naive = O.kernel_bucket_masses_naive(0.14, 1, 5001)[5000]
+    assert abs(naive / quad - 1.0) > 1e-11
+
+
+@pytest.mark.parametrize("R", [100, 10_000, 1_000_000])
+def test_g08_rv15_truncated_tails(R):
+    """Tails Wc(R) beyond R = 1e2 / 1e4 / 1e6 lags at Δ 1 (2.3526e-2 / 1.2394e-3 / 6.5048e-5, H .14; RV-15)."""
+    try:
+        kw = F.kernel_weights(0.14, 1, K=R)
+        assert_close(kw.diagnostics["tail_mass"], O.kernel_Wc(float(R), 0.14), rtol=1e-12)
+        assert_close(kw.raw_mass + kw.diagnostics["tail_mass"], 1.0, rtol=1e-14)
+        assert_close(kw.raw_mass, O.kernel_W(float(R), 0.14), rtol=1e-12, label="telescoped Σ w_k = W(R)")
+    finally:
+        if R > 100_000:
+            F._kernel_table.cache_clear()                           # do not keep 24 MB of tables for the session
 
 
 @pytest.mark.parametrize("H", [0.14, 0.10])

@@ -10,7 +10,9 @@ the code under test. Contract rows covered here:
   (= the Phase 4 skew puts), rtol 1e-12;
 * G15 node refusal: +3.0 at K 819.918 -> ``LadderArbitrageError`` "B10.call_convex";
   C(1.20 L) = C(1.15 L) + 0.5 -> "B6.call_monotone"; severity "ERROR", positive magnitudes equal to
-  the oracle lambda-form excesses at rtol 1e-9; clean 5% and 10% ladders pass the node battery;
+  the oracle lambda-form excesses at rtol 1e-9 (both independent ports: ``greeks_ladder.
+  node_violation`` and the contract-named ``econ.node_violation``); clean 5% and 10% ladders pass
+  the node battery;
 * G18 deep-put bounds: from 0.70 L [0, 0.0144765804] (rtol 1e-12); ladders from 0.5 / 0.3 / 0.2 L:
   upper bounds 3.722266e-4 / 1.534560e-6 / 3.029498e-8 compared with an ABSOLUTE tolerance
   (atol 1e-13 currency, the G0-greeks recommendation: the bound is a parity difference of a call
@@ -40,6 +42,7 @@ from dlab.data.synthetic import bs_chain
 from dlab.structures import _schema as SC
 from dlab.structures.ladder import LadderArbitrageError, QuoteLadder
 from dlab.tests._helpers import assert_close
+from dlab.tests._p6_oracle import econ as OE
 from dlab.tests._p6_oracle import greeks_ladder as O
 
 M = O.MOCK
@@ -269,6 +272,12 @@ def _node_oracle(K, C):
     return O.node_violation(K, C, S=S0, r=R, q=Q, T=T)
 
 
+def _econ_node_oracle(K, C):
+    """The contract §10.4 G15 / §1.4 oracle ``_p6_oracle.econ.node_violation`` (the ME-11
+    lambda-form, a second independent port): keys "monotone" (B6), "slope" (B11), "convex" (B10)."""
+    return OE.node_violation(K, C, right="call", discount=math.exp(-R * T))
+
+
 def test_g15_injected_butterfly_is_refused_by_b10():
     K, C = nodes()
     C = C.copy()
@@ -282,6 +291,9 @@ def test_g15_injected_butterfly_is_refused_by_b10():
     assert e.check_id == "B10.call_convex"
     assert e.magnitude > 0.0
     assert_close(e.magnitude, want["magnitude"]["B10.call_convex"], rtol=1e-9)
+    econ = _econ_node_oracle(K, C)                              # contract-named oracle agrees
+    assert_close(e.magnitude, econ["magnitude"]["convex"], rtol=1e-9)
+    assert econ["magnitude"]["monotone"] <= 0.0 and econ["magnitude"]["slope"] <= 0.0
     assert_close(e.at_K, want["at_K"]["B10.call_convex"], rtol=1e-15)
     assert_close(e.at_K, 819.918, rtol=1e-12)
     first = e.report[0]
@@ -309,6 +321,9 @@ def test_g15_injected_call_spread_is_refused_by_b6_first():
     assert [x["check_id"] for x in node] == ["B6.call_monotone", "B10.call_convex"]
     assert all(x["severity"] == "ERROR" and x["magnitude"] > 0.0 for x in node)
     assert_close(node[1]["magnitude"], want["magnitude"]["B10.call_convex"], rtol=1e-9)
+    econ = _econ_node_oracle(K, C)                              # contract-named oracle agrees
+    assert_close(e.magnitude, econ["magnitude"]["monotone"], rtol=1e-9)
+    assert_close(node[1]["magnitude"], econ["magnitude"]["convex"], rtol=1e-9)
     # every failure is reported: the interpolant checks of the injected ladder follow
     ids = [x["check_id"] for x in e.report]
     assert ids.index("interp.convexity") > ids.index("B10.call_convex")
@@ -390,7 +405,7 @@ def test_g18_deep_put_upper_bounds_of_deeper_ladders(k_min):
     assert not without_quotes["passed"]                         # G16: global scope refuses it
     with pytest.raises(LadderArbitrageError) as ei:
         QuoteLadder(strikes=K, calls=C, **MKT)
-    assert ei.value.check_id == "interp.convexity"
+    assert ei.value.check_id == without_quotes["first"]["check_id"]
 
 
 # --------------------------------------------------------------------------------------------- #

@@ -13,13 +13,16 @@ under test):
   plug 862.3117038, 0.148907378936 at 872.0946; prices at S' = 1.02 S0 31.8744586042 /
   18.6839107027 / 16.3145670515; at T' .5: 11.3097946325 / 4.3976550235 / 3.4392951982
   (``ladder_sigma`` = Brent inversion of the oracle's own BSM on the oracle PCHIP price;
-  ``sticky_strike_price``);
+  ``sticky_strike_price``); the ladder dC/dK at the plug -0.212257 (the oracle PCHIP's exact
+  derivative);
 * G18 deep leg: FI 729.4889822720; ``deep_leg_check`` reference "forward_intrinsic", assumption
   "negligible deep put", residual 0, deep-put bounds [0, 0.0144765804] with
   ``bounds_exceed_tolerance`` (rtol 1e-12);
 * Book path and labels: the ``pricer_spec()`` Book path reproduces the adapter prices at the quote
   state (|diff| <= 1e-12 S) and passes the bridge label check; labels identical at the quote state
-  and after ``with_market``; an exposure scenario grid carries the sticky-strike label in every cell.
+  and after ``with_market``; an exposure scenario grid (``exposure.scenarios.revalue_grid`` through
+  ``structure_policy(pricer)``, directly and via ``structure_scenario_grid``) carries the
+  sticky-strike label in every bumped cell.
 Package Greeks through the Book path are numerical Greeks of the BS callable at sigma_L; they are
 compared with the oracle's closed-form BS Greeks at the oracle sigma_L (the deep leg at its
 sigma = 0 limits) at finite-difference tolerances.
@@ -38,9 +41,11 @@ import numpy as np
 import pytest
 
 from dlab.exposure.pricing import PricerSpec
+from dlab.exposure.scenarios import GridResult, revalue_grid
 from dlab.structures import _schema as SC
 from dlab.structures import fixtures as FX
-from dlab.structures.bridge import price_structure, structure_policy
+from dlab.structures.bridge import (price_structure, structure_book, structure_policy,
+                                    structure_snapshot)
 from dlab.structures.definitions import SetStructure
 from dlab.structures.ladder import LadderPricer, QuoteLadder
 from dlab.structures.mark import mark_structure
@@ -171,6 +176,59 @@ def test_g13_ladder_implied_vols():
     sig, info = p.leg_sigma(ks, return_info=True)
     assert list(info["code"]) == ["ok"] * 3
     assert p.leg_sigma(np.array([800.0])).shape == (1,)
+
+
+def test_failed_inversion_gives_nan_sigma_with_the_engine_code(monkeypatch):
+    """Contract §10.1: a failed inversion gives sigma_L NaN plus a diagnostic. A NaN strike reaches
+    it through ``implied_vol`` itself (code "nan_input"). The ladder also keeps sigma only for the
+    codes whose sigma reproduces the price ("ok", "low_vega", "at_lower_bound"): a stubbed
+    inversion that returns a FINITE sigma with a failure code is masked to NaN, its code is reported
+    and the off-state price of that cell is NaN (never a plausible-looking number)."""
+    import dlab.structures.ladder as mod
+
+    p = pricer()
+    sig, info = p.leg_sigma(float("nan"), return_info=True)
+    assert math.isnan(sig) and info["code"] == "nan_input"
+    sig, info = p.leg_sigma(np.array([np.nan, 800.0]), return_info=True)
+    assert math.isnan(sig[0]) and np.isfinite(sig[1])
+    assert list(info["code"]) == ["nan_input", "ok"]
+
+    codes = np.array(["ok", "no_convergence", "below_lower_bound", "low_vega", "at_lower_bound"])
+
+    def stub(price, S, K, T, r, q=0.0, right="call", *, return_info=False):
+        iv = np.full(np.shape(K), 0.2)
+        return iv, {"code": codes[: np.size(K)].reshape(np.shape(K))}
+
+    monkeypatch.setattr(mod, "implied_vol", stub)
+    ks = np.array([700.0, 750.0, 800.0, 850.0, 900.0])
+    sig, info = p.leg_sigma(ks, return_info=True)
+    assert list(info["code"]) == list(codes)
+    keep = np.isin(codes, ("ok", "low_vega", "at_lower_bound"))
+    assert np.all(np.isnan(sig[~keep]))
+    assert_close(sig[keep], np.full(int(keep.sum()), 0.2), rtol=1e-15)
+    moved = p.with_market(spot=1.02 * S0).price(ks, "call")
+    assert np.all(np.isnan(moved[~keep])) and np.all(np.isfinite(moved[keep]))
+
+
+def test_g13_ladder_slope_at_the_plug():
+    """G13: the ladder dC/dK at the plug, -0.212257 (rtol 1e-9), against the oracle PCHIP's exact
+    derivative at the oracle plug. The library exposes C_L only, so its slope is read by a central
+    difference with one Richardson step: on one PCHIP interval C_L is a cubic, whose central
+    difference is d + h^2 c3 exactly, so (4 D(h/2) - D(h)) / 3 is exact up to rounding (about
+    1e-12 relative at h = 1e-2)."""
+    K, C = nodes()
+    lad = pricer().ladder
+    want = O.ladder_plug(K, C, bracket=BRACKET)
+    plug = want["plug"]
+    assert_close(want["dCdK_plug"], O.GOLDENS["G13"].values["dCdK_plug"], rtol=1e-11)
+
+    def central(h):
+        return (lad.call(plug + h) - lad.call(plug - h)) / (2.0 * h)
+
+    h = 1e-2
+    slope = (4.0 * central(h / 2.0) - central(h)) / 3.0
+    assert_close(slope, want["dCdK_plug"], rtol=1e-9)
+    assert -math.exp(-R * T) < slope < 0.0                          # inside the call-slope bounds
 
 
 @pytest.mark.parametrize("state", ["spot", "T"])
@@ -368,6 +426,36 @@ def test_scenario_grid_carries_the_sticky_strike_label_in_every_cell():
     units = st.contracts * SC.CONTRACT_MULTIPLIER
     i5 = list(grid.spot_shocks).index(0.05)
     assert_close(grid.options_pnl_usd[i5, 0], (value(1.05 * S0) - value(S0)) * units, rtol=1e-8)
+
+
+def test_exposure_revalue_grid_through_structure_policy_carries_the_label_in_every_cell():
+    """§10.4 "Book path and labels": a ``dlab.exposure.scenarios`` grid on the structure Book,
+    priced through ``structure_policy(pricer)``, carries the sticky-strike label; every bumped cell
+    (spot and vol shocks, the pricer's quote state and a moved state) is the oracle BS
+    sticky-strike revaluation at sigma_L + dv (the deep leg at sigma 0 + dv)."""
+    K, C = nodes()
+    st = structure()
+    when = terms().trade_instant
+    for p in (pricer(), pricer().with_market(spot=1.02 * S0)):
+        book = structure_book(st, as_of=when, T=p.T)
+        snap = structure_snapshot(st, p, as_of=when)
+        ds, dv = np.array([-0.05, 0.0, 0.05]), np.array([0.0, 0.01, 0.02])
+        grid = revalue_grid(book, snap, spot_shocks=ds, vol_shocks=dv,
+                            policy=structure_policy(p))
+        assert isinstance(grid, GridResult)
+        assert tuple(grid.measures) == (LABEL,)
+        assert set(np.asarray(grid.diagnostics["vol_basis"]).reshape(-1).tolist()) == {"bs_iv"}
+        assert grid.pnl.shape == (3, 3) and np.all(np.isfinite(grid.pnl))
+        sig = [O.ladder_sigma(K, C, leg.strike) if leg.role != "deep" else 0.0
+               for leg in st.legs]
+
+        def value(S, shift):
+            return math.fsum(leg.side * O.bs(S, leg.strike, T, R, s + shift, Q, leg.right)
+                             for leg, s in zip(st.legs, sig))
+        units = st.contracts * SC.CONTRACT_MULTIPLIER
+        base = value(p.spot, 0.0)
+        want = np.array([[(value(p.spot * (1.0 + a), b) - base) * units for b in dv] for a in ds])
+        assert_close(grid.pnl, want, rtol=1e-8, atol=1e-6)
 
 
 def test_negative_vol_shocks_make_the_deep_leg_cells_nan_documented():

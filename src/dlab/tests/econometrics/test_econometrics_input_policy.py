@@ -5,7 +5,10 @@ Rules: NaN in y or X raises unless ``missing="drop"`` (then the count and the or
 recorded and the fit equals the fit on the cleaned rows, checked against the loop oracle); ±inf raises naming
 the argument in every mode (inf is never a missing-value marker); bools are refused where a number is
 required; shapes, names and option values are validated with errors naming the argument.
-``rolling_ols`` / ``long_run_cov`` / ``nw_lags`` / ``backcast_weights`` refusals are in their own files.
+``rolling_ols`` / ``long_run_cov`` / ``nw_lags`` / ``backcast_weights`` refusals are in their own files, as are
+the gate-G1 ones: ``vif`` / ``condition_number`` / ``partial_r2`` / ``wald_test`` in
+``test_regression_diagnostics.py``, ``sample_cov`` / ``cov_to_corr`` / ``ewma_cov`` in ``test_covariance.py``,
+``psd_repair`` in ``test_psd_repair.py``.
 
 Sources: Phase 6 contract §0.2 (D-inf, bools refused), §0.3 EC2, §2.1, §2.4; AGENTS.md (no silent failure).
 """

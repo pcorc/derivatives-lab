@@ -1,12 +1,42 @@
-"""Ordinary least squares with classical / HC0 / HC1 / HAC (Newey-West) / cluster covariances, and a
-vectorized trailing rolling OLS [M].
+"""Ordinary least squares with classical / HC0 / HC1 / HAC (Newey-West) / cluster covariances, regression
+diagnostics (VIF, condition numbers, partial R², Wald test) and a vectorized trailing rolling OLS [M].
 
 Purpose
     The one OLS of the P-measure side (contract EC1; plan §1.5 "econometrics owns OLS"): the robust
     inference of the Track A identification regressions (SPEC_GREEKS §3.7, catalog GV.C09, moved here from
     ``attribution/regression.py``), the levels regression of Engle-Granger, Mincer-Zarnowitz, the rough-vol
-    scaling fit, and the trailing spot-vol β (``rolling_ols``). Gate G1 adds ``vif``, ``condition_number``,
-    ``partial_r2`` and ``wald_test`` here (contract §2.1).
+    scaling fit, and the trailing spot-vol β (``rolling_ols``). The identification diagnostics of SPEC_GREEKS
+    §3.7 R4 (multicollinearity: VIF and the condition number; the share of variance a regressor explains:
+    partial R²) and the Wald test of linear restrictions under the fit's own covariance (contract §2.1).
+
+Diagnostics (gate G1)
+    vif         VIF_j = 1/(1 − R²_j) for every non-constant column x_j, R²_j the centred R² of the auxiliary
+                OLS of x_j on a constant and the other non-constant columns (the constant is always added,
+                contract §2.1) = diag(C⁻¹)_j, C the correlation matrix of the non-constant columns, computed
+                as the row sums of squares of R⁻¹ from a pivoted QR of the centred unit-norm columns (no
+                explicit inverse of C). One non-constant column gives exactly 1. A constant non-zero column is
+                the intercept (excluded); an identically zero column (ERRATA GV-12), a second constant
+                column, or an exact linear dependency among the non-constant columns (VIF = ∞) raise
+                ValueError naming the column(s).
+    condition_number  {"belsley": s_max/s_min of X with unit-norm columns (Belsley-Kuh-Welsch scaling,
+                invariant to column units), "raw": s_max/s_min of X = √(λmax/λmin) of X'X (statsmodels'
+                ``condition_number``; the same SVD as ``OLSResult.diagnostics["condition"]``)}; ∞ when X has
+                a zero column, fewer rows than columns or s_min = 0.
+    partial_r2  partial R²_j = (SSR_r − SSR_f)/SSR_r, SSR_r the SSR of the restricted fit without column j.
+                The increase is computed exactly as SSR_r − SSR_f = β_j²/[(X'X)⁻¹]_jj (Frisch-Waugh-Lovell; no
+                difference of two nearly equal refits), so partial R²_j = t_j²/(t_j² + df_resid) with the
+                classical t (the identity of contract §2.4). It depends on the design (``result.X``,
+                ``result.y``: the rows actually fitted), not on the covariance type. One column without a
+                constant gives the uncentred R². NaN where SSR_r = 0 (a perfect fit with β_j = 0).
+    wald_test   W = (Rβ − r)'(R V R')⁻¹(Rβ − r) ~ χ²_q, q = rows of R (full row rank), V = ``result.cov``
+                (the fit's own classical / HC / HAC / cluster covariance), p = P(χ²_q > W). Computed through
+                the eigen-decomposition of R V R'; a non-positive-definite R V R' (possible with the uniform
+                HAC kernel, EC4) gives NaN statistic and p with ``diagnostics["code"] =
+                "restriction_cov_not_positive_definite"`` and the eigenvalue, never a plausible number. The
+                F form F = W/q with p from F(q, df) is in ``diagnostics`` (df = df_resid = n − k, or G − 1
+                for a cluster covariance, the Cameron-Miller / statsmodels convention; exact for the
+                classical covariance under normal errors, an approximation for the robust ones). Returns a
+                ``StatTestResult`` named "wald" (lags None, regression None, the fit's label).
 
 Equations (y (n,), X (n, k), k columns including any constant)
     β = argmin ‖y − Xβ‖ (pivoted QR on unit-norm columns; never an explicit inverse of X'X for β, EC2);
@@ -71,23 +101,33 @@ Input policy (contract §0.2 D-inf, EC2)
     would be ignored). ``names``: one non-empty, unique string per column of X ("const" is prepended with
     ``add_constant``). ``rolling_ols``: y, x 1-D of equal length, NaN pairs allowed (dropped per window),
     ±inf raises; ``window`` an integer in [p + 1, n]; ``min_obs`` an integer in [p + 1, window] (default
-    ``window``).
+    ``window``). ``vif`` / ``condition_number``: X (n,) or (n, k), finite (NaN raises: drop missing rows
+    first), bools refused; ``names`` as for ``ols`` (no "const" prepended). ``partial_r2`` / ``wald_test``:
+    ``result`` must be an ``OLSResult`` (ValueError naming ``result``). ``wald_test``: R (q, k) or one
+    restriction as (k,), finite real, no zero row, full row rank, 1 ≤ q ≤ k; r (q,) finite real (a scalar
+    when q = 1), default 0; each refusal names R or r.
 
-Sources: Phase 6 interface contract §0.3 EC1–EC4, GS7, §0.5, §2.1, §2.4; SPEC_GREEKS §3.7 (Newey-West with
-    the overlapping-observation correction, clustering by date), §9.1; SPEC_DERIVATIVES_LAB §3.10; catalog
-    GV.C09; IMPLEMENTATION_PLAN §1.5, §2.2; ERRATA GV-12 (rank deficiency of the BS-world design); Newey and
-    West (1987, 1994); White (1980); MacKinnon and White (1985) HC1; Cameron, Gelbach and Miller (2011) CR1.
-    Tag [M].
+Sources: Phase 6 interface contract §0.3 EC1–EC4, EC8, GS7, §0.5, §2.1, §2.4, §3.1 (``StatTestResult``);
+    SPEC_GREEKS §3.7 (Newey-West with the overlapping-observation correction, clustering by date; R4
+    multicollinearity diagnostics), §9.1; SPEC_DERIVATIVES_LAB §3.10; catalog GV.C09 (VIF, condition number,
+    partial R²); IMPLEMENTATION_PLAN §1.5, §2.2; ERRATA GV-12 (rank deficiency of the BS-world design); Newey
+    and West (1987, 1994); White (1980); MacKinnon and White (1985) HC1; Cameron, Gelbach and Miller (2011)
+    CR1; Belsley, Kuh and Welsch (1980) scaled condition number. Tag [M].
 
 Limitations
     Dense linear algebra (no sparse / weighted / GLS variants; no fixed-effects absorption). Cluster
     covariance is one-way (no two-way clustering). The HAC kernel is fixed-bandwidth (Bartlett / uniform; no
     prewhitening). ``rolling_ols`` is univariate (one regressor plus an optional intercept) and reports the
-    classical slope SE only. Results are outside R1 (result objects with read-only arrays and Python-float
-    scalars).
+    classical slope SE only. ``vif`` takes a design matrix, not a fit (it ignores y and any dropped rows);
+    there are no variance-decomposition proportions (Belsley) beyond the condition number. ``wald_test``
+    covers linear restrictions only (no nonlinear / delta-method Wald, no LR or LM tests); with a robust
+    covariance its χ² reference is asymptotic. Results are outside R1 (result objects with read-only arrays
+    and Python-float scalars); ``vif`` / ``partial_r2`` return plain arrays, ``condition_number`` a read-only
+    mapping of Python floats.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -98,12 +138,14 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import linalg, special
 
 from ..core.result import validate_measure
+from ._result import StatTestResult
 from .covariance import (
     KERNELS, _bool_arg, _freeze, _int_arg, _lrv, _numeric, _refuse_inf, _resolve_measure, _ro_array, _short,
     _unwrap_series, nw_lags,
 )
 
-__all__ = ["COV_TYPES", "MISSING_POLICIES", "OLSResult", "ols", "RollingOLS", "rolling_ols"]
+__all__ = ["COV_TYPES", "MISSING_POLICIES", "OLSResult", "ols", "RollingOLS", "rolling_ols", "vif",
+           "condition_number", "partial_r2", "wald_test"]
 
 #: covariance types of ``ols``
 COV_TYPES: tuple[str, ...] = ("classical", "HC0", "HC1", "HAC", "cluster")
@@ -594,3 +636,199 @@ def rolling_ols(y: Any, x: Any, *, window: Any, min_obs: Any = None, fit_interce
     return RollingOLS(alpha=out["alpha"], beta=out["beta"], se_beta=out["se_beta"], n_obs=out["n_obs"],
                       window=w, min_obs=m_req, fit_intercept=fit_intercept, point_in_time=True,
                       measure=label, units=_ROLL_UNITS, diagnostics=diagnostics)
+
+
+# --------------------------------------------------------------------------------------------- #
+# regression diagnostics (gate G1): vif, condition_number, partial_r2, wald_test
+# --------------------------------------------------------------------------------------------- #
+def _design(X: Any, name: str = "X") -> np.ndarray:
+    """A validated finite (n, k) float design from a 1-D (n,) or 2-D (n, k) input, k ≥ 1, n ≥ 1."""
+    raw, _ = _unwrap_series(X)
+    Xv = _numeric(raw, name)
+    if Xv.ndim == 1:
+        Xv = Xv[:, None]
+    if Xv.ndim != 2 or Xv.shape[1] == 0 or Xv.shape[0] == 0:
+        raise ValueError(f"{name} must be (n,) or (n, k) with n, k >= 1, got shape {np.shape(raw)}")
+    _refuse_inf(Xv, name)
+    if np.isnan(Xv).any():
+        i = int(np.flatnonzero(np.isnan(Xv).any(axis=1))[0])
+        raise ValueError(f"{name} holds NaN (first in row {i}); drop the missing rows first")
+    return Xv
+
+
+def vif(X: Any, *, names: Any = None) -> np.ndarray:
+    """Variance inflation factors of the non-constant columns of ``X`` (module docstring, "Diagnostics").
+
+    VIF_j = 1/(1 − R²_j), the auxiliary regressions always including a constant; returns a new (k',) array in
+    the column order of X, one entry per non-constant column (a constant non-zero column is the intercept and
+    gets none). ``names``: one per column of X (default "x0" … "x{k-1}"), used in the error messages. An
+    identically zero column (ERRATA GV-12), a second constant column or an exact linear dependency among the
+    non-constant columns raises ValueError naming the column(s); a design without a non-constant column
+    raises naming X.
+    """
+    Xv = _design(X)
+    n, k = Xv.shape
+    col_names = _names(names, k, False)
+    const = np.all(Xv == Xv[0], axis=0)
+    zero = const & (Xv[0] == 0.0)
+    if zero.any():
+        raise ValueError(f"X has identically zero column(s) {[col_names[j] for j in np.flatnonzero(zero)]}: "
+                         "the design is rank-deficient (ERRATA GV-12: in a constant-sigma Black-Scholes "
+                         "world the nu*dsigma regressor is identically zero); drop it")
+    intercepts = np.flatnonzero(const)
+    if intercepts.size > 1:
+        raise ValueError(f"X has {intercepts.size} constant columns {[col_names[j] for j in intercepts]}: "
+                         f"they are collinear with each other (rank-deficient); keep one intercept")
+    cols = np.flatnonzero(~const)
+    kc = int(cols.size)
+    if kc == 0:
+        raise ValueError("X has no non-constant column: there is no regressor to compute a VIF for")
+    if n < kc + 2:
+        raise ValueError(f"X has {kc} non-constant columns but only {n} rows: the auxiliary regressions "
+                         f"(with a constant) need at least {kc + 2} rows")
+    if kc == 1:
+        return np.ones(1)
+    Z = Xv[:, cols] - Xv[:, cols].mean(axis=0)
+    norms = np.sqrt(np.einsum("ij,ij->j", Z, Z))
+    if not np.all(norms > 0.0):                          # spread below the float range: numerically constant
+        bad = [col_names[int(cols[j])] for j in np.flatnonzero(~(norms > 0.0))]
+        raise ValueError(f"X column(s) {bad} vary too little to centre (numerically constant): drop them")
+    Q, R, piv = linalg.qr(Z / norms, mode="economic", pivoting=True, check_finite=False)
+    d = np.abs(np.diag(R))
+    tol = max(n, kc) * np.finfo(np.float64).eps * d[0]
+    rank = int(np.count_nonzero(d > tol))
+    if rank < kc:
+        bad = [col_names[int(cols[j])] for j in sorted(int(p) for p in piv[rank:])]
+        raise ValueError(f"X is rank-deficient among its non-constant columns (numerical rank {rank} of {kc}): "
+                         f"column(s) {bad} are perfectly collinear with the others (VIF = inf); drop them")
+    Rinv = linalg.solve_triangular(R, np.eye(kc), lower=False, check_finite=False)
+    out = np.empty(kc)
+    out[piv] = np.einsum("ij,ij->i", Rinv, Rinv)         # diag(C^-1) = row sums of squares of R^-1
+    return out
+
+
+def condition_number(X: Any) -> Mapping[str, float]:
+    """Condition numbers of the design ``X`` (module docstring, "Diagnostics"): a read-only mapping
+    {"belsley": s_max/s_min of X with unit-norm columns, "raw": s_max/s_min of X = √(λmax/λmin(X'X))},
+    Python floats; ∞ for a zero column, fewer rows than columns or s_min = 0."""
+    Xv = _design(X)
+    n, k = Xv.shape
+    norms = np.sqrt(np.einsum("ij,ij->j", Xv, Xv))
+    if n < k or np.any(norms == 0.0):
+        raw = belsley = math.inf
+    else:
+        sv = np.linalg.svd(Xv, compute_uv=False)
+        sb = np.linalg.svd(Xv / norms, compute_uv=False)
+        with np.errstate(divide="ignore", over="ignore"):
+            raw = float(sv[0] / sv[-1]) if sv[-1] > 0.0 else math.inf
+            belsley = float(sb[0] / sb[-1]) if sb[-1] > 0.0 else math.inf
+    return MappingProxyType({"belsley": float(belsley), "raw": float(raw)})
+
+
+def _check_result(result: Any) -> OLSResult:
+    if not isinstance(result, OLSResult):
+        raise ValueError(f"result must be an OLSResult (the output of ols), got {type(result).__name__}")
+    return result
+
+
+def partial_r2(result: Any) -> np.ndarray:
+    """Partial R² of every column of a fit: (SSR_r − SSR_f)/SSR_r with SSR_r − SSR_f = β_j²/[(X'X)⁻¹]_jj
+    (module docstring, "Diagnostics"). Returns a new (k,) array in the order of ``result.names``."""
+    res = _check_result(result)
+    _, XtXi = _qr_solve(np.asarray(res.X), np.asarray(res.y), res.names)
+    beta = np.asarray(res.params)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        delta = beta * beta / np.diag(XtXi)
+        ssr_r = res.ssr + delta
+        out = np.where(ssr_r > 0.0, delta / np.where(ssr_r > 0.0, ssr_r, 1.0), np.nan)
+    return out
+
+
+def wald_test(result: Any, R: Any, r: Any = None) -> StatTestResult:
+    """Wald test of the linear restrictions Rβ = r with the fit's covariance ``result.cov`` (module
+    docstring, "Diagnostics"): W ~ χ²_q, q = rows of R. ``R``: (q, k) or (k,) for one restriction, full row
+    rank; ``r``: (q,) (default 0). Returns a ``StatTestResult`` named "wald" carrying the fit's label;
+    ``diagnostics``: df, cov_type, f_statistic, f_pvalue, f_df, rvr_min_eig, restriction_values (Rβ − r),
+    R, r, nobs_resid; NaN with a reason code when R V R' is not positive definite.
+    """
+    res = _check_result(result)
+    k = res.k
+    if R is None:
+        raise ValueError("R must be a (q, k) restriction matrix, got None")
+    Rm = _numeric(R, "R")
+    if Rm.ndim == 1:
+        Rm = Rm[None, :]
+    if Rm.ndim != 2:
+        raise ValueError(f"R must be (q, k) or (k,), got shape {np.shape(Rm)}")
+    q = Rm.shape[0]
+    if q == 0:
+        raise ValueError("R must hold at least one restriction (row)")
+    if Rm.shape[1] != k:
+        raise ValueError(f"R must have one column per parameter ({k}: {res.names}), got {Rm.shape[1]}")
+    if not np.isfinite(Rm).all():
+        raise ValueError("R must be finite (no NaN / +-inf)")
+    if q > k:
+        raise ValueError(f"R has {q} restrictions but the fit has only {k} parameters")
+    zero_rows = np.flatnonzero(~np.any(Rm != 0.0, axis=1))
+    if zero_rows.size:
+        raise ValueError(f"R row {int(zero_rows[0])} is all zero (it restricts nothing)")
+    rank = int(np.linalg.matrix_rank(Rm))
+    if rank < q:
+        raise ValueError(f"R must have full row rank: its {q} rows are linearly dependent (rank {rank})")
+    if r is None:
+        rv = np.zeros(q)
+    else:
+        rv = _numeric(r, "r")
+        if rv.ndim == 0:
+            rv = rv.reshape(1)
+        if rv.ndim != 1 or rv.shape[0] != q:
+            raise ValueError(f"r must be (q,) = ({q},), one value per row of R, got shape {np.shape(rv)}")
+        if not np.isfinite(rv).all():
+            raise ValueError("r must be finite (no NaN / +-inf)")
+    beta = np.asarray(res.params)
+    V = np.asarray(res.cov)
+    d = Rm @ beta - rv
+    # F-form denominator df: n - k, or G - 1 for a cluster covariance (Cameron-Miller; statsmodels)
+    df_resid = int(res.n_groups) - 1 if res.cov_type == "cluster" else int(res.df_resid)
+    code = None
+    rvr_min = float("nan")
+    W = p = F = pf = float("nan")
+    if not np.isfinite(V).all():
+        code = "covariance_not_finite"
+    else:
+        RVR = Rm @ V @ Rm.T
+        RVR = 0.5 * (RVR + RVR.T)
+        ev, U = np.linalg.eigh(RVR)
+        rvr_min = float(ev[0])
+        if not ev[0] > 0.0:
+            code = "restriction_cov_not_positive_definite"
+        else:
+            z = U.T @ d
+            with np.errstate(over="ignore"):
+                W = float(np.sum(z * z / ev))
+            if not math.isfinite(W):
+                code = "wald_statistic_not_finite"
+                W = float("nan")
+            else:
+                p = float(special.chdtrc(q, W))
+                F = W / q
+                pf = float(special.fdtrc(q, df_resid, F))
+    diagnostics = {
+        "df": q,
+        "distribution": "chi2",
+        "cov_type": res.cov_type,
+        "small_sample": res.small_sample,
+        "f_statistic": F,
+        "f_pvalue": pf,
+        "f_df": (q, df_resid),
+        "rvr_min_eig": rvr_min,
+        "restriction_values": d,
+        "R": Rm,
+        "r": rv,
+        "names": res.names,
+    }
+    if code is not None:
+        diagnostics["code"] = code
+    return StatTestResult(name="wald", statistic=W, pvalue=p, lags=None, nobs=res.nobs, regression=None,
+                          null_hypothesis=f"R beta = r ({q} linear restriction(s) on {res.names})",
+                          measure=res.measure, diagnostics=diagnostics)

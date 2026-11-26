@@ -77,7 +77,7 @@ Sources: Phase 6 interface contract §0.3 RF1, RF2, RF5–RF7, RF10, RF11, VF6, 
     (G08–G14b, RFSV forecaster / provider); SPEC_ROUGH_VOLATILITY §3.0, §3.5, §3.6, §5.3, §6.5, §6.7, §9.1;
     specs/COMPONENT_CATALOG.md RV.C04; IMPLEMENTATION_PLAN.md §4 Phase 6 (betainc buckets, K = 1000 renormalized,
     target = integrated variance over (t, t + Δ]), §7; docs/papers/2014-gjr-volatility-is-rough.md §5;
-    ERRATA RV-01, RV-05, RV-15, RV-16, RV-19.
+    ERRATA RV-01, RV-05, RV-11, RV-15, RV-16, RV-19, RV-27.
 
 Limitations
     * ``"paper"`` assumes the infinite past is observed continuously: on daily data the exact conditional variance

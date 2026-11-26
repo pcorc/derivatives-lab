@@ -7,8 +7,9 @@ and run in the suite. This file checks, independently of those tests' code, that
 1. every node id of the §10 table exists as a module-level test function, carries its pytest mark
    (items 1-10 ``invariant``, item 11 ``replication``) and is not skipped or xfailed, by parsing the
    files with ``ast``;
-2. the item-10 quote-ladder variant exists, carries ``invariant`` and is skipped with the S11
-   reason (plan Phase 6);
+2. the item-10 quote-ladder variant (``structures/test_quote_ladder_invariant.py``, Phase 6 B9)
+   exists, carries ``invariant`` and is active (not skipped or xfailed); the Phase 4 skipped
+   placeholder in ``structures/test_roll_existence.py`` is gone (Phase 6 contract §10.5, §10.6);
 3. the validation tiers of plan §5.1 have their nodes: T0 items 1, 5, 6; T1 item 7 plus the §7
    edge-case asymptotes (``structures/test_mark_edge_cases.py``); T2 item 8; T3 item 11; T4
    ``structures/test_roll.py::test_known_plug_recovery_every_pricer``;
@@ -16,8 +17,9 @@ and run in the suite. This file checks, independently of those tests' code, that
    still collected by pytest, unskipped, with their marks, in a fresh pytest collection run.
 
 Sources: Phase 4 interface contract §10, §0.6 ("Existing anchors stay green"), S11, §13.2 item 5;
-IMPLEMENTATION_PLAN.md §4 Phase 4 exit, §5.1 (tiers T0-T4); SPEC_DEFINED_OUTCOME_STRUCTURES §9;
-ERRATA DO-01, DO-07, DO-21, DO-26.
+Phase 6 interface contract §10.5, §10.6 (G9 switch of item 10); IMPLEMENTATION_PLAN.md §4 Phase 4
+exit, §5.1 (tiers T0-T4); SPEC_DEFINED_OUTCOME_STRUCTURES §9; ERRATA DO-01, DO-07, DO-20, DO-21,
+DO-26, DO-28.
 """
 from __future__ import annotations
 
@@ -36,6 +38,12 @@ import dlab
 TESTS = pathlib.Path(dlab.__file__).resolve().parent / "tests"
 REPO = TESTS.parents[2]
 
+#: item 10's quote-ladder variant (S11; Phase 6 contract §10.5, active since gate G9)
+ITEM10_QUOTE_LADDER = ("structures/test_quote_ladder_invariant.py"
+                       "::test_invariant_10_quote_ladder_safety")
+#: the Phase 4 skipped placeholder that G9 removed (Phase 6 contract §10.6); must stay gone
+ITEM10_REMOVED_PLACEHOLDER = ("structures/test_roll_existence.py"
+                              "::test_invariant_10_quote_ladder_safety_deferred_to_p6")
 #: contract §10: item -> (node ids under src/dlab/tests, required mark)
 BATTERY: dict[int, tuple[tuple[str, ...], str]] = {
     1: (("structures/test_roll_anchors.py::test_invariant_01_budget_identity_every_pricer",),
@@ -55,14 +63,12 @@ BATTERY: dict[int, tuple[tuple[str, ...], str]] = {
         "invariant"),
     9: (("structures/test_mark_battery.py::test_invariant_09_greeks_sanity_and_dollarization",),
         "invariant"),
-    10: (("structures/test_roll_existence.py::test_invariant_10_marks_safety",), "invariant"),
+    10: (("structures/test_roll_existence.py::test_invariant_10_marks_safety",
+          ITEM10_QUOTE_LADDER), "invariant"),
     11: (("structures/test_roll_anchors.py::test_invariant_11_t1_anchors",
           "structures/test_sensitivity.py::test_invariant_11_t2_anchors",
           "structures/test_pricing_anchors.py::test_invariant_11_f1_f2_anchors"), "replication"),
 }
-#: item 10's deferred variant (S11): present, marked invariant, skipped citing plan Phase 6
-ITEM10_DEFERRED = ("structures/test_roll_existence.py"
-                   "::test_invariant_10_quote_ladder_safety_deferred_to_p6")
 #: item 11's library anchors (contract §10 table)
 LIBRARY_ANCHORS = (
     "test_pricing_core.py::test_bs_known_value_hull",
@@ -139,14 +145,21 @@ def test_battery_item_nodes_exist_with_their_mark(item):
         assert not _module_skips(path), f"item {item}: {path.name} skips at module level"
 
 
-def test_item_10_quote_ladder_variant_is_skipped_citing_phase_6():
-    path, func = _split(ITEM10_DEFERRED)
+def test_item_10_quote_ladder_variant_is_active():
+    """Phase 6 G9 switch (contract §10.6): the quote-ladder variant of item 10 is a BATTERY[10]
+    node, exists as a module-level test, is marked ``invariant`` and is not skipped or xfailed
+    (no decorator and no module-level skip); the Phase 4 placeholder is gone."""
+    assert ITEM10_QUOTE_LADDER in BATTERY[10][0], BATTERY[10]
+    path, func = _split(ITEM10_QUOTE_LADDER)
+    assert path.is_file(), path
     fns = _functions(path)
-    assert func in fns, ITEM10_DEFERRED
+    assert func in fns, ITEM10_QUOTE_LADDER
     marks = _marks(fns[func])
-    assert "invariant" in marks and "skip" in marks, sorted(marks)
-    reason = ast.unparse(marks["skip"])
-    assert "Phase 6" in reason and "QuoteLadder" in reason, reason
+    assert "invariant" in marks, sorted(marks)
+    assert not set(marks) & SKIP_MARKS, sorted(marks)
+    assert not _module_skips(path), _module_skips(path)
+    old_path, old_func = _split(ITEM10_REMOVED_PLACEHOLDER)
+    assert old_func not in _functions(old_path), f"{ITEM10_REMOVED_PLACEHOLDER} is back"
 
 
 def test_every_battery_item_is_covered_once():
@@ -203,7 +216,7 @@ _COLLECT = """
 @pytest.fixture(scope="module")
 def collected() -> dict[str, list[str]]:
     nodes = [n for ns, _ in BATTERY.values() for n in ns]
-    nodes += [ITEM10_DEFERRED, T4_NODE, *LIBRARY_ANCHORS, *EXISTING_ANCHORS]
+    nodes += [T4_NODE, *LIBRARY_ANCHORS, *EXISTING_ANCHORS]
     files = sorted({"src/dlab/tests/" + n.split("::")[0] for n in nodes}
                    | {"src/dlab/tests/" + EDGE_CASE_FILE})
     env = dict(os.environ)
@@ -235,8 +248,6 @@ def test_battery_nodes_are_collected_unskipped_with_their_marks(collected):
             for marks in inst:
                 assert mark in marks, (item, node, marks)
                 assert not set(marks) & SKIP_MARKS, (item, node, marks)
-    inst = _instances(collected, ITEM10_DEFERRED)
-    assert inst and all("skip" in m and "invariant" in m for m in inst), inst
     inst = _instances(collected, T4_NODE)
     assert len(inst) >= 8, f"T4 covers every T1 pricer plus the D6 mock: {len(inst)} instances"
     assert not any(set(m) & SKIP_MARKS for m in inst)

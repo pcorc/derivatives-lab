@@ -93,6 +93,7 @@ from .._util.rng import DEFAULT_SEED
 from ..core.daycount import SESSIONS_PER_YEAR, busdays_between, to_datetime64
 from ..core.result import validate_measure
 from ..core.snapshot import EMPTY
+from ..data.schemas import PriceSeries, ReturnSeries, RVSeries
 
 __all__ = [
     "ANNUALIZATION_DEFAULT", "PCT_SCALE", "VOL_POINTS", "FORECAST_METHODS", "LOOKAHEAD_MODES", "COV_TYPES",
@@ -813,6 +814,22 @@ class ForecastInput:
             raise ValueError(f"rv must be P-labelled for a P-measure forecast{by} (contract VF7), got "
                              f"{self.rv_measure!r}")
         return self.rv
+
+
+def _return_values(returns: Any, name: str = "returns") -> tuple[np.ndarray, np.ndarray | None]:
+    """(values, session dates or None) of a model input: a ``ReturnSeries`` labelled ``"P"`` (its dates mapped to
+    sessions by ``session_dates``, VF12) or a 1-D array of finite decimal log returns (taken as P). Any other label
+    raises ValueError naming ``name`` (fits and filters are P-measure, VF14); a ``PriceSeries`` / ``RVSeries`` is
+    refused (pass ``PriceSeries.log_returns()``)."""
+    if isinstance(returns, ReturnSeries):
+        if returns.measure != "P":
+            raise ValueError(f"{name} must be a P-labelled series for a P-measure fit / filter (contract VF14), got "
+                             f"measure {returns.measure!r}")
+        return _vector(returns.values, name), session_dates(returns.dates, name)
+    if isinstance(returns, (PriceSeries, RVSeries)):
+        raise ValueError(f"{name} must be a ReturnSeries or a 1-D array of decimal log returns, got a "
+                         f"{type(returns).__name__} (use PriceSeries.log_returns())")
+    return _vector(returns, name), None
 
 
 def _label(x: Any, name: str) -> str:

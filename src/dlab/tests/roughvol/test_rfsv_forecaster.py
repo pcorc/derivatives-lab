@@ -18,8 +18,12 @@ Rows covered (contract §8.2 "RFSV forecaster / provider", G14b wiring, overflow
   gives NaN with code ``"overflow"`` (RF10);
 * the trailing-H machinery of RF7 (absolute anchors a_j = min_hurst_obs − 1 + j·refresh_every, the fit window
   [max(0, a − L_H + 1), a], ``insufficient_history`` before index 299, ``h_outside_guardrail`` as NaN plus a code,
-  the per-anchor cache and call-order invariance) with the scaling fit replaced by a recording stub. The fit itself
-  is ``roughvol.scaling.fit_scaling`` (B6, gate G6); its end-to-end tests are part B of G7 (``test_rolling_h.py``).
+  the per-anchor cache keyed on the fitted window, and call-order invariance) with the scaling fit replaced by a
+  recording stub. The fit itself is ``roughvol.scaling.fit_scaling`` (B6, gate G6); its end-to-end tests are part
+  B of G7 (``test_rolling_h.py``);
+* the point-in-time pair at the forecaster seam (§0.5 PIT rule 6): one instance driven over a base, a
+  future-perturbed and an appended series gives identical forecasts at every origin ≤ t₀ (atol 1e-15), for fixed
+  H and for the trailing anchors (data-dependent stub).
 
 Golden sources: ``dlab.tests._p6_oracle.roughvol`` (``kernel_predict_last``, ``predict_total_variance_last``,
 ``e12_total_constant``, ``c_H``) computed inside each test. Comparisons of the forecaster with
@@ -326,6 +330,64 @@ def test_rf7_a_trailing_nu_outside_its_domain_is_nan_with_a_code(monkeypatch, nu
     monkeypatch.setattr(F, "_scaling_fit", StubFit(H=0.14, nu=nu_hat))
     fr = F.RFSVForecaster().forecast(window(rough_rv(400, 0)), 5, refit=False)
     assert np.isnan(fr.variance).all() and fr.diagnostics["code"] == "nu_outside_domain"
+
+
+class DataStub:
+    """Stand-in for the scaling fit whose (H, ν) depend on every value it is given, so a leak through the window or
+    the per-anchor fit cache would change the forecast."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, log_rv, *, deltas):
+        self.calls += 1
+        return (0.14 + 0.02 * math.tanh(float(np.mean(log_rv) - S0)),
+                0.3 + 0.05 * math.tanh(float(np.std(log_rv))), {"stub": True})
+
+
+def test_rf7_fit_cache_is_keyed_on_the_fitted_window(monkeypatch):
+    """Two series that share an anchor but differ inside its fit window are fitted separately by one instance;
+    the same anchor and window bytes are fitted once."""
+    stub = DataStub()
+    monkeypatch.setattr(F, "_scaling_fit", stub)
+    rv = rough_rv(400, 0)
+    other = rv.copy()
+    other[100] *= 2.0
+    f = F.RFSVForecaster()
+    a = f.forecast(window(rv[:310]), 5, refit=False)
+    b = f.forecast(window(other[:310]), 5, refit=False)
+    assert stub.calls == 2 and a.diagnostics["h_anchor"] == b.diagnostics["h_anchor"] == 299
+    assert abs(a.params["H"] - b.params["H"]) > 1e-8
+    f.forecast(window(rv[:315]), 5, refit=False)                    # anchor 299, same window bytes: cached
+    assert stub.calls == 2
+    fresh = F.RFSVForecaster().forecast(window(other[:310]), 5, refit=False)
+    assert_close(b.variance, fresh.variance, rtol=1e-15)
+
+
+@pytest.mark.parametrize("mode", ["fixed", "trailing"])
+def test_pit_future_perturbation_and_append_with_one_forecaster_instance(monkeypatch, mode):
+    """Contract §0.5 PIT rule (6) at the forecaster seam: one instance (fit cache included) driven like the evaluator
+    drives an expanding forecaster (the window ends at each origin) over a base series, a copy perturbed after t₀
+    and an appended copy; every forecast at an origin ≤ t₀ is unchanged (atol 1e-15), and the perturbation shows
+    after t₀. Trailing origins 299 … 330 use anchors 299 and 319 (RF7)."""
+    monkeypatch.setattr(F, "_scaling_fit", DataStub())
+    n, t0 = 700, 330
+    rv = rough_rv(n + 80, 2)
+    base = rv[:n]
+    pert = base.copy()
+    pert[t0 + 1:] *= 3.0
+    f = given() if mode == "fixed" else F.RFSVForecaster()
+    origins = (299, 318, 319, 325, t0)
+    ref = {t: f.forecast(window(base[:t + 1]), 20, refit=True) for t in origins}
+    for series in (pert, rv):
+        for t in origins:
+            fr = f.forecast(window(series[:t + 1]), 20, refit=True)
+            assert_close(fr.variance, ref[t].variance, atol=1e-15, label=f"{mode} origin {t}")
+            assert_close(fr.log_variance, ref[t].log_variance, atol=1e-15, label=f"{mode} origin {t} (log)")
+            assert fr.diagnostics["h_anchor"] == ref[t].diagnostics["h_anchor"]
+    late_base = f.forecast(window(base[:t0 + 31]), 5, refit=False).variance
+    late_pert = f.forecast(window(pert[:t0 + 31]), 5, refit=False).variance
+    assert not np.allclose(late_base, late_pert)
 
 
 def test_rf7_a_window_shorter_than_the_fit_range_is_recorded(stub):

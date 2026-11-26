@@ -26,8 +26,9 @@ Battery items owned here (contract §10):
   slopes 0 / .55 / 1 / -1 pass S6 and S5 (slope 1 only because the bs_iv deep-leg reference is
   the exact BS closed form: deep put 1.4794e-6 > 1e-6, ERRATA DO-26); the first failing slope on a
   0.25 grid is -2.75 (+3.81e-3); ``PerLegMarks(extrapolation=None)`` that does not cover the
-  bracket raises naming K and the range. The quote-ladder variant is a skipped placeholder (plan
-  Phase 6).
+  bracket raises naming K and the range. The quote-ladder variant is
+  ``structures/test_quote_ladder_invariant.py::test_invariant_10_quote_ladder_safety`` (Phase 6
+  contract §10.5; its Phase 4 skipped placeholder here was removed at gate G9, §10.6).
 
 Goldens: ``dlab.tests._p4_oracle`` (runtime oracle solves and its EXISTENCE / ITEM2 /
 MONOTONICITY constants, all computed with the oracle's own BS); never dlab.structures.
@@ -380,15 +381,6 @@ def test_invariant_10_marks_safety():
     covered = MK.PerLegMarks(strikes=marks.strikes, vols=marks.vols, extrapolation="flat")
     assert math.isfinite(RL.solve_plug(terms(), PR.BSMarksPricer(**MKT, marks=covered))
                          .cap_vs_level)
-
-
-@pytest.mark.skip(reason="QuoteLadder/LadderPricer are plan Phase 6 (S11)")
-@pytest.mark.invariant
-def test_invariant_10_quote_ladder_safety_deferred_to_p6():
-    """Placeholder (contract S11, §14): a QuoteLadder with an injected butterfly / call-spread
-    arbitrage must be refused before the solve, and LadderPricer must refuse extrapolation beyond
-    the quoted range (ERRATA DO-06, DO-20; catalog DO.C07, DO.C14)."""
-    raise AssertionError("QuoteLadder is plan Phase 6")
 
 
 def test_s6_grid_record_matches_the_oracle_grid():

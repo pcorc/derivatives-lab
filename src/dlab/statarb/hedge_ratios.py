@@ -64,7 +64,7 @@ recursions, filtered-only default); specs/COMPONENT_CATALOG.md MS.C33; specs/ERR
 depends on (Q/R, P0/R)); IMPLEMENTATION_PLAN.md §1.2 (Kalman look-ahead and same-bar leakage; dense
 quantile LP) and Phase 1 (TR-P1-04); Koenker & Bassett (1978) for the quantile LP; Harvey (1989) and
 Durbin & Koopman (2012, ch. 4, including missing observations) for the Kalman recursions;
-MacKinnon (2010) for the EG critical values.
+MacKinnon (1991) for the EG critical values.
 
 Limitations:
   - Engle-Granger uses MacKinnon asymptotic critical values (N = 2) and a fixed ADF lag.
@@ -103,9 +103,11 @@ from scipy import sparse
 from scipy import stats
 from scipy.optimize import linprog
 
-# MacKinnon (2010) asymptotic critical values for the Engle-Granger residual
-# ADF, N=2 variables, constant in the cointegrating regression. Approximate —
-# finite-sample response-surface refinements are a documented backlog item.
+# MacKinnon (1991) asymptotic critical values for the Engle-Granger residual
+# ADF (Table 1, N=2 variables, constant in the cointegrating regression;
+# beta_inf -3.9001 / -3.3377 / -3.0462 rounded to 2 dp; ERRATA MS stale-claims
+# clarification). Approximate — the finite-sample MacKinnon (2010) values are
+# reported alongside as "critical_values_finite" (Phase 6).
 _EG_CRIT = {"1%": -3.90, "5%": -3.34, "10%": -3.05}
 
 
@@ -148,27 +150,34 @@ def _engle_granger(resid: np.ndarray, lags: int = 1) -> dict:
     """ADF on cointegrating residuals: du_t = rho * u_{t-1} + sum g_i du_{t-i}
     (no constant — residuals are mean-zero by construction). Compare the
     t-stat on rho to MacKinnon Engle-Granger critical values (N=2, constant
-    in the first stage)."""
+    in the first stage).
+
+    The regression is the shared ADF kernel of dlab.econometrics
+    (``timeseries_tests._adf_regression(u, regression="n", lags=lags)``; Phase 6
+    contract EC7: one ADF implementation, statarb -> econometrics). The legacy
+    keys and values are unchanged: adf_stat (bit-identical to the Phase 5 code),
+    critical_values (the asymptotic MacKinnon (1991) _EG_CRIT), cointegrated_5pct
+    (still adf_stat < _EG_CRIT["5%"]), lags, note. Two keys are ADDITIVE:
+    pvalue (MacKinnon 1994 response surface, N=2, constant; NaN when adf_stat is
+    not finite) and critical_values_finite (MacKinnon 2010, N=2, constant, at
+    T = len(resid) - 1, the statsmodels coint convention). A rank-deficient
+    design (e.g. a constant residual) raises ValueError.
+    """
+    from ..econometrics import timeseries_tests as _ts   # statarb -> econometrics (EC7), never the reverse
+
     u = np.asarray(resid, dtype=float).ravel()
-    du = np.diff(u)
-    ul = u[:-1]
-    rows = []
-    cols = [ul[lags:]]
-    for i in range(1, lags + 1):
-        cols.append(du[lags - i : -i])
-    Z = np.column_stack(cols)
-    dy = du[lags:]
-    coef, *_ = np.linalg.lstsq(Z, dy, rcond=None)
-    e = dy - Z @ coef
-    s2 = float(e @ e) / (dy.size - Z.shape[1])
-    cov = s2 * np.linalg.inv(Z.T @ Z)
-    t_rho = float(coef[0] / np.sqrt(cov[0, 0]))
+    fit = _ts._adf_regression(u, regression="n", lags=lags)
+    t_rho = fit.stat
+    pvalue = (_ts.mackinnon_pvalue(t_rho, regression="c", n_vars=2)
+              if np.isfinite(t_rho) else float("nan"))
     return {
         "adf_stat": t_rho,
         "critical_values": dict(_EG_CRIT),
         "cointegrated_5pct": bool(t_rho < _EG_CRIT["5%"]),
         "lags": lags,
         "note": "MacKinnon asymptotic approximations, N=2, constant in stage-1",
+        "pvalue": pvalue,
+        "critical_values_finite": dict(_ts.mackinnon_crit(regression="c", n_vars=2, nobs=u.size - 1)),
     }
 
 

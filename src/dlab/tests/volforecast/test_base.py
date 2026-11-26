@@ -13,8 +13,9 @@ Rows covered (contract §5.4):
   v_h = h·1e-6 and data ending Fri 2026-11-20, asked at asof Mon 2026-11-23 for expiry Wed 2026-11-25 (n 2): g = 1,
   TV = total_at(3) − total_at(1) = 5e-6, ``info["stale_origin"]`` True; a gap of 4 sessions with the default
   ``max_stale_sessions=3`` raises naming ``asof``.
-* the protocols (``VolModel`` is runtime-checkable; the ``GarchModel`` / ``EWMAModel`` conformance rows land
-  with gate G4, when those classes exist), ``FitResult`` / ``FilterResult`` / ``ForecastInput`` validation and
+* the protocols (``VolModel`` is runtime-checkable; ``GarchModel`` / ``EWMAModel`` conform and delegate to the
+  module functions, wiring rows at the end of this file, gate G4), ``FitResult`` / ``FilterResult`` /
+  ``ForecastInput`` validation and
   the base input policy (D-inf, bools refused, ValueError naming the argument).
 * ``provider_total_variance`` (additive helper, the engine of ``expected_total_variance``): several session
   counts from ONE provider forecast (the VRP term structure, contract §6.2), the stale-origin second call shared
@@ -994,3 +995,44 @@ def test_base_runs_warning_free():
         expected_total_variance(ConstantDouble(V_DYADIC), "2026-11-24", "2026-12-24", return_info=True)
         session_dates(np.array(["2026-11-23T21:00", "2026-11-24T21:00"], dtype="datetime64[us]"), "rv")
         session_date("2026-11-24T21:00Z", allow_instant=True)
+
+
+# --------------------------------------------------------------------------------------------- #
+# VolModel conformance of the library bindings (contract §5.4 row "VolModel conformance"; C-M6; gate G4)
+# --------------------------------------------------------------------------------------------- #
+def test_library_models_conform_to_volmodel():
+    from dlab.volforecast.ewma import EWMAForecaster, EWMAModel
+    from dlab.volforecast.garch import GarchForecaster, GarchModel, GarchSpec, ParamForecaster
+    assert isinstance(GarchModel(GarchSpec()), VolModel)
+    assert isinstance(GarchModel(GarchSpec(o=1, dist="t")), VolModel)
+    assert isinstance(EWMAModel(), VolModel)
+    assert GarchModel(GarchSpec(o=1, dist="t")).model_id == "gjr11-t" and EWMAModel().model_id == "ewma"
+    for fc in (GarchForecaster(), ParamForecaster(GarchSpec(), {"omega": 1e-6, "alpha[1]": 0.08,
+                                                                 "beta[1]": 0.9}), EWMAForecaster()):
+        assert isinstance(fc, Forecaster)
+
+
+def test_wiring_garch_model_delegates_to_the_module_functions():
+    """Each protocol method of ``GarchModel`` is the module function (wiring; the functions themselves are pinned
+    to ``_p6_oracle.garch`` in test_garch_fit / test_garch_forecast / test_garch_simulate)."""
+    from dlab.tests.volforecast._oracle_b4 import GJR, sample
+    from dlab.volforecast import garch as G
+    spec = G.GarchSpec(o=1)
+    m = G.GarchModel(spec)
+    r = np.asarray(sample("gjr")[:1500])
+    a, b = m.fit(r), G.fit(r, spec)
+    assert_close(a.loglik, b.loglik, rtol=1e-15)
+    assert_close(np.array(list(a.params.values())), np.array(list(b.params.values())), rtol=1e-15)
+    assert_close(m.forecast(a, 7).variance, G.forecast(a, 7).variance, rtol=1e-15)
+    assert_close(m.filter(r, GJR).sigma2, G.filter_variance(r, spec, GJR).sigma2, rtol=1e-15)
+    assert_close(m.simulate(GJR, 50, seed=3).returns, G.simulate(spec, GJR, 50, seed=3).returns, rtol=1e-15,
+                 atol=1e-300)
+    e = np.linspace(-0.02, 0.02, 5)
+    assert_close(m.news_impact(GJR, e), G.news_impact(spec, GJR, e), rtol=1e-15)
+
+
+def test_wiring_ewma_model_filter_is_ewma_variance():
+    from dlab.tests.volforecast._oracle_b4 import sample
+    from dlab.volforecast.ewma import EWMAModel, ewma_variance
+    r = np.asarray(sample("vf3"))
+    assert_close(EWMAModel().filter(r, {"lam": 0.94}).sigma2, ewma_variance(r).sigma2, rtol=1e-15)

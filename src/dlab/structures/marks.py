@@ -29,7 +29,7 @@ Public API
         structures pricer applies bumps per ROLE (ERRATA DO-03): a fixed leg sees base(K_i) + dv at
         its own strike only, the cap role sees base(K) + dv at every trial strike.
     CalibratedSurfaceAdapter      stub: raises NotImplementedError (calibrated surfaces are plan
-        Phase 7; catalog DO.C03's QuoteLadder is plan Phase 6).
+        Phase 7; QuoteLadder lives in ``structures.ladder`` (Phase 6)).
 
 Shapes and input policy (owner decision R1; contract §0.2 D-inf)
     A scalar K gives a Python float; any K with ndim >= 1 gives a float64 array of K's shape
