@@ -1,7 +1,7 @@
 # Automation state
 
 STATUS: READY
-CURRENT: Phase 6 build, wave 1b in progress (hand-off from the owner's PC, 2026-11-25 ~11:00 CST)
+CURRENT: Phase 6 build, wave 2/3 and G10 integration (owner's PC, 2026-11-26)
 
 ## Done
 - Phases 0–5 are committed. Phase 5 = `2cc035c` (v0.6.0). Its full suite: 10293 passed / 25 skipped on numpy 2.x, and
@@ -19,25 +19,16 @@ CURRENT: Phase 6 build, wave 1b in progress (hand-off from the owner's PC, 2026-
 - **Phase 6, wave-1a gates complete:** G1a (B1a), G2a (B2a), G4a (B4a). Their API notes are in
   `automation/state/p6_build_reports.json`.
 
-## In progress (stopped mid-work at hand-off; partial files are on disk in this commit)
-Each builder below was running when it was stopped. Resume each one:
-1. Read its contract section and its §13.1 files on disk.
-2. Run its tests to see what is done.
-3. Finish its gate.
-
-| Builder | Remaining work |
-|---|---|
-| B3a | G3a: laws.py, Normal / StudentT. Then B3 → G3: §4 laws, pricer, smiles. |
-| B1 | → G1: rest of §2 regression and covariance, plus `stats_oracles/test_sm_regression.py`. |
-| B2 | → G2: §3 ADF / MacKinnon / EG + statarb delegation / KPSS / LB / ARCH-LM / ACF / prefit ladder, plus `test_sm_timeseries.py`. Also apply the "MacKinnon (1991)" comment fix at `statarb/hedge_ratios.py` lines 67 and 106. |
-| B5a | §6 losses, DM, MZ, proxies, rolling engine, evaluate, bridge / providers on stubs, VRP. |
-| B6 | → G6: §7 fbm, rfsv, scaling, bias, adapters. |
-| B7a | §8 kernel, c(H), E11 / E12, H ≥ ½ refusal, fixed-H forecaster / provider. |
-| B8 | → G8: §9 greeks/surfaces.py, greeks/shadow.py. |
-| B9 | → G9: §10 structures/ladder.py, plus the two Phase 4 edits (solve_plug range guard, deep_leg_check quotes branch). Those edits are already partly applied: `structures/pricing.py` and `roll.py` show as modified. |
+## In progress
+- **Phase 6, wave 1b:** complete (checkpoint `90a63aa`). Builders B1–B9 reached gates G1–G9, and the lead G9 switch
+  is applied. B5b (G5 real-model integration, `test_volforecast_pit.py`) is also done. Reports are in
+  `automation/state/p6_build_reports.json`.
+- **Still to run** (an org spend limit stopped them; their files may be partly on disk): B1b `garch_spec` (G1b),
+  B7b (G7), B3c / B7c figures, the B5c notebook, and G10 integration. Before redoing any of them, check what is on
+  disk and run its tests.
 
 ## Next (in order; parallelize where gates allow, see contract §13.2)
-1. **Finish wave 1b:** B3a/B3 (G3a then G3), B1 (G1), B2 (G2), B4 (G4: innovations, recursions, GARCH / GJR / EWMA,
+1. **(Done 2026-11-26) Finish wave 1b:** B3a/B3 (G3a then G3), B1 (G1), B2 (G2), B4 (G4: innovations, recursions, GARCH / GJR / EWMA,
    QMLE, SEs, simulate, `stats_oracles/test_arch_garch.py`), B5a, B6 (G6), B7a, B8 (G8), B9 (G9).
 2. **Wave 2:**
    - B1b `garch_spec` (G1b, after G4).
@@ -81,3 +72,4 @@ Each builder below was running when it was stopped. Resume each one:
 
 ## Log
 - 2026-11-25 ~11:00 CST: hand-off from the owner's PC. WIP commit of the Phase 6 wave-1b partial work.
+- 2026-11-26: wave 1b complete, WIP `90a63aa`. Waves 2/3 and G10 resumed on the owner's PC.

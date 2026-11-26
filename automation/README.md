@@ -46,8 +46,12 @@ read `AGENTS.md` (repo root) before doing anything.
      This is a fresh clone, so the reset is safe.
    - If `STATE.md` says `STATUS: COMPLETE`, print "complete" and stop without committing.
 2. **Lock.**
-   - If `automation/LOCK` exists and its `started_utc` is less than 150 minutes old, print "previous run active" and
-     stop.
+   - If `automation/LOCK` exists, stop with "previous run active" in either of two cases:
+     - it has an `expires_utc` that is still in the future. The owner's PC writes this kind of lock while it is working
+       and refreshes it as it goes;
+     - it has no `expires_utc`, and its `started_utc` is less than 150 minutes old.
+     An expired or stale lock means the previous worker stopped. Take over from the last pushed commit, and check
+     `STATE.md` → "In progress" for partly finished units.
    - Otherwise write `automation/LOCK` with `started_utc: <now>`, commit it as `automation: lock`, and push. If the push
      is rejected, another run won: stop.
 3. **Environment** (about 5 min; Linux paths):
