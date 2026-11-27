@@ -23,17 +23,22 @@ Phase 7 specifics.
   from §0.5 below, and moves the §1 row "Box-spread / curve rates" from [P7] to in force).
 - **Requirements:** SPEC_heston_pq_box_rates.md §3.7, §3.8, §5, §6 A3–A6 and A8, §7, §8 Phases 2–3, §9 Groups 1, 2
   and 4; SPEC_DERIVATIVES_LAB.md §2.4 (bug #15), §3.3 (Δ / Γ control variates), §3.7, §3.8, §3.9 (SABR), §4 item 7,
-  §6.3, §6.7, §6.8, §6.9, §9; SPEC_variance_swaps.md §3.7, §4 Figure 5, §6.6; SPEC_GREEK_PNL_ATTRIBUTION.md §7.2 #8,
-  §10.3 #6 (recalibration); SPEC_DEFINED_OUTCOME_STRUCTURES.md §5.2 (the calibrated-surface seam); SPEC_GREEKS §3.6
+  §6.3, §6.7, §6.8, §6.9, §9; SPEC_variance_swaps.md §3.7, §4 Figure 5, §6.6; SPEC_GREEK_PNL_ATTRIBUTION.md §7.3 #8,
+  §10.3 #6 (recalibration); SPEC_DEFINED_OUTCOME_STRUCTURES.md §2.4 ("calibrated-surface equivalence for European
+  payoffs", RC-G4) and §5.2 (the calibrated-surface seam); SPEC_GREEKS §3.6
   (skew-implied β, via ERRATA GV-30). Catalog cards in scope: HP.C02 (gaps c and d: vectorization, CF caching),
   HP.C04, HP.C05 (carry-overs), HP.C06, HP.C07, HP.C08, HP.C09, HP.C12 (parameter wrappers), HP.C13 (consumed),
   HP.C14, HP.C16 (paths with ∫v and variance-reduced estimators); MS.C09, MS.C18 (converter alias), MS.C26, MS.C28;
-  VS.C11, VS.C13 (pricing function only), VS.C16 (F5); DO.C03; GP.C20 (recalibration part). Not in scope: HP.C03,
-  HP.C15, HP.C17, HP.C18, MS.C20–MS.C23, MS.C27, VS.C14 (§14).
-- **Corrections:** specs/ERRATA.md sections HP (HP-01 … HP-29), MS (MS-02, MS-03, MS-04, MS-05, MS-09, MS-12, MS-17,
-  MS-26, MS-27, MS-31), VS (VS-08, VS-10, VS-12, VS-14, VS-19, VS-20, VS-23), DO (DO-01, DO-03, DO-06, DO-17, DO-20,
-  DO-26, DO-28), GV (GV-02, GV-15, GV-30), GP (GP-11, GP-27), ME-15, the stale-claims tables and reader flags of
-  those sections, and the §0.4 entries below. Read them before coding: the specs are requirements, not truth (D8:
+  VS.C11, VS.C13 (pricing function only), VS.C16 (F5); DO.C03; GP.C20 (recalibration part). **Consumed / carried**
+  (recorded in the TR-P7 rows with the gaps P7 closes): HP.C01 (the Heston CF pricer; its "takes no `HestonParams`
+  input" gap is closed by `price_grid(params=)`, HE4), MS.C19 (Feller as a diagnostic only; closed for fits by
+  `FellerWarning`, HE3 / FT6, and left open for pricing, deviation (19)), MS.C25 (the vectorized IV solver consumed by
+  the surface and the harness; TR-P1-03, TR-BASE-07). Not in scope: HP.C03, HP.C15, HP.C17, HP.C18, MS.C20–MS.C23,
+  MS.C27, VS.C14 (§14).
+- **Corrections:** specs/ERRATA.md sections HP (HP-01 … HP-29), MS (MS-02, MS-03, MS-04, MS-05, MS-09, MS-10, MS-12,
+  MS-17, MS-26, MS-27, MS-31), VS (VS-08, VS-09, VS-10, VS-12, VS-14, VS-19, VS-20, VS-23), DO (DO-01, DO-03, DO-06,
+  DO-17, DO-20, DO-26, DO-28), GV (GV-02, GV-15, GV-30), GP (GP-11, GP-27), ME-15, the stale-claims tables and reader
+  flags of those sections, and the §0.4 entries below. Read them before coding: the specs are requirements, not truth (D8:
   never edit `specs/SPEC_*` or `specs/COMPONENT_CATALOG.md`).
 
 The public Phase 2–6 APIs listed in §0.6 are stable. Rely on nothing else.
@@ -54,11 +59,39 @@ closed form and by minimizing Λ (p* = 0.48366296); K_vol at ξ = 0.1 / 0.4 / 0.
 +6.3801 bp deviation; the box curve pillars, the 120-day zero and the 91 → 182-day forward; SABR S1 σ_B and call price,
 the MS-09 ATM vol and cubic roots; the MS-04 Merton series; the ξ = 0 Heston closed forms; the χ floor ratios at
 N = 21 / 63 / 252; the twelve recalibration prices V(m_i, p_j); the Heston time-scaling identity (difference 0.0 at
-c = 4); the SABR α-fixed deltas; the column-normalized condition numbers of the Merton IV Jacobian (Set A joint 35.2,
-single slices 21.7 / 53.1 / 128.5 at τ .25 / .5 / 1). All match to the printed digits, with one finding the readers
-did not state: a **complex-step derivative of σ_B taken through the log form of x(z) at K = F is wrong** (it loses the
-−ρz/2 term of z/x(z) at |z| ≈ 1e-22: α-fixed Δ 0.5817065 instead of 0.5720710 at S1, K = F); SB3 makes the rule
-binding.
+c = 4); the SABR α-fixed deltas; the column-normalized condition numbers of the Merton IV Jacobian (Revision 1 printed
+Set A joint 35.2, single slices 21.7 / 53.1 / 128.5; **Revision 2 corrects them to 38.04 / 23.28 / 71.10 / 328.93**,
+Appendix C F2). All others match to the printed digits, with one finding the readers did not state: a **complex-step
+derivative of σ_B taken through the log form of x(z) at K = F is wrong** (it loses the −ρz/2 term of z/x(z) at
+|z| ≈ 1e-22: α-fixed Δ 0.5817065 instead of 0.5720710 at S1, K = F); SB3 makes the rule binding.
+
+**Revision 2 (2026-11-25).** The critique round delivered no critique items. The architect instead used the 25
+critic probe scripts left in `scratchpad/p7_design/critic/`: 24 were re-run, and `heston_fit_starts.py`'s saved
+output was read. The architect added one independent script (`scratchpad/p7_rev2/merton_cond.py`) and inline checks,
+and applied every defect they showed: HE-G10 put floors (F1), the Merton condition numbers (F2), the HE-G3 pass count
+(F3), the HE-G2 ρ_r + ε tolerance (F4), the SF-G5 density formula (F5), the SB-G8 gamma golden (F6), the VC-G9
+small-value tolerance (F12), and five minor fixes (F7–F11). Appendix C logs each with its evidence. The builder
+partition, gates and owner questions are unchanged. The API gains one diagnostic key (`n_refinements` on `price_grid`,
+F3).
+
+**Revision 3 (2026-11-25).** Two critics (completeness; feasibility and architecture) delivered 1 blocker, 20 majors
+(17 distinct: three of B's duplicate four of A's) and 30 minor entries, with probe scripts under `scratchpad/p7_design/critic/r3_*.py` and
+`scratchpad/p7_design/critic2/`. The architect re-ran `sabr_merton/probe11_flat.py` (flat-smile Merton: λ̂ 0.0638 /
+0.0307, active_mask all 0), `critic/r3_bl_sign2.py` (exact − BL −1.69e-8 / −1.97e-8 vol pts at ξ .05 / .1 in the κ 1,
+v0 .09, T .25 cell) and `critic2/t_rc_resid.py` (Taylor residual relative error 2.72e-6 at K 100 against rtol 2e-6),
+and re-read the committed facts each finding cites (`_schema.DEFAULT_BRACKET` (1.01, 3.0), Ticket-A deep strike
+0.01 L, `BSMarksPricer` has no `strike_range`, `NegativeForwardWarning` only on `diff(log DF) > 0`, the
+`VIZ_P5_EXPORTS` pin, scipy 1.18.1 `least_squares` `x_scale` default None, the GREEK_PNL §7.3 #8 and ERRATA VS-09 /
+VS-19 texts). Every blocker and major is applied (three in modified form); the cheap minors are applied; one minor is
+rejected with reasons. Appendix C (Revision 3) logs each disposition. API changes: `CalibrationResult` / `SliceFits`
+gain a non-serialized `model` field and `from_record(rec, *, model=None)`; `identifiability` loses `scope`; `LOSSES` is
+`("linear",)`; `sabr_model` needs `sigma_atm` in `"atm"` mode; `BoxQuote` carries `premium_settlement` and
+`payoff_settlement` (τ between the two cash-flow instants), `BOX_SOURCES` gains `"option_chain"`, and `rates` gains
+`box_quotes_from_records`; `box_curves` / `theo_deviation` take the time origin into account; `build_surface` accepts a
+`DiscountCurve` as `discount`; `BrockhausLong` gains `model_dependent` and `tag`; the box and recalibration results gain
+`to_record()`. The builder partition is unchanged; gate dependencies change in two places (wave 3 needs G8; the lead's
+F5 viz pin edit moves wholly to G9) and the lead replaces the adapter stub test when B6 starts the adapter body.
+Owner questions 32–35 are new.
 
 **Notation.**
 - `= EMPTY` means a read-only empty mapping (`dlab.core.snapshot.EMPTY`).
@@ -154,9 +187,12 @@ binding.
   `forward="snapshot"` uses `snapshot.forward()` (F if given, else S·e^{(r−q)τ}); a float is accepted only for a
   single-expiry snapshot (ValueError naming `forward` otherwise). `discount="snapshot"` (default) uses DF = e^{−r_e τ},
   r_e the snapshot r of that expiry's rows (rows of one expiry with different r raise ValueError naming `r`);
-  `discount="parity"` uses the fit's DF (requires `forward="parity"`). The ATM-window parity regression of HP §6 A3 is
+  `discount="parity"` uses the fit's DF (requires `forward="parity"`); `discount=<DiscountCurve>` (catalog HP.C06
+  "curve" input; e.g. `BoxCurves.mid`, the traded-funding source of SPEC_variance_swaps §7) uses DF = curve.df(τ) and
+  the known-DF parity variants. The ATM-window parity regression of HP §6 A3 is
   **not** adopted (ERRATA HP-31). Recorded per slice: F, DF, se_F, n_pairs, resid_sd, r_implied, `forward_source` ∈
-  {"parity_ols", "parity_wls", "snapshot", "given"}, `discount_source` ∈ {"snapshot", "parity"}.
+  {"parity_ols", "parity_wls", "snapshot", "given"}, `discount_source` ∈ {"snapshot", "parity", "curve"} (a curve DF
+  is labelled `discount_measure`, default "Q"; e.g. "Q-model-free" for `BoxCurves.mid` read between pillars).
 - **SF4 OTM selection and forward-space inversion.** Per strike, the OTM leg: the put for K < F, the call for K ≥ F. A
   strike without its OTM quote is skipped and counted (`n_no_otm_quote`), never filled from the ITM leg through
   parity. Inversion: `implied_vol(mid, F*DF, K, tau, -log(DF)/tau, 0.0, right, return_info=True)` (the
@@ -187,7 +223,9 @@ binding.
   strike rule (SF6) applies.
 - **SF8 Arbitrage report.** Per slice: (a) **node battery**: `dlab.diagnostics.check_chain` on the slice's filtered
   quotes (mids, bid / ask bands, `TolerancePolicy(mode="market")`, `measure="traded"`), each finding mapped to check
-  `"node:<check_id>"`; (b) **Durrleman** g(k) = (1 − k w′/(2w))² − (w′²/4)(1/w + 1/4) + w″/2 on a check grid
+  `"node:<check_id>"`, called with **the slice's own forward and discount**: `discount` = the slice DF and `q` = q_τ =
+  r_τ − ln(F/S)/τ with r_τ = −ln(DF)/τ (the FT4 mapping), never the snapshot r and q, so the parity and bound checks
+  run on the same F and DF as the surface; (b) **Durrleman** g(k) = (1 − k w′/(2w))² − (w′²/4)(1/w + 1/4) + w″/2 on a check grid
   (`check_points` = 401 points uniform in k over [k_1, k_n], extended by 4·iv_edge·√τ beyond each edge under flat
   extrapolation), finding `"butterfly_durrleman"` where g < −1e-8; (c) **price convexity**: the undiscounted Black
   call c(K) = Black76(F, K, τ, σ(K)) on the same grid, non-uniform 3-point second difference < −1e-8/F → finding
@@ -233,13 +271,17 @@ binding.
     sets `penalized_at_solution` (ERRATA HP-33).
   - `"vega_scaled_price"` [X]: r_i = √w_i (P_model − P_mkt)/vega_i (P_mkt = Black-76 at the market IV), a first-order
     proxy that needs no model inversion.
-  - `"price"`: r_i = √w_i (P_model − P_mkt), a labelled negative control for the bug-#15 demonstration.
+  - `"price"`: r_i = √w_i (P_model − P_mkt), the efficient estimator under iid price noise with unit weights (MS-34,
+    FT-G5). The bug-#15 negative control is the **single-expiry ITM quote design** fitted in this space, not the space
+    itself.
 
   Market quotes with a NaN IV or a non-node code are dropped when the `QuoteSet` is built (counted by reason), never
   penalized.
 - **CH3 Optimizer.** `scipy.optimize.least_squares(fun, x0, jac="2-point", bounds=(lb, ub), method="trf",
-  x_scale="jac", loss=loss, f_scale=1.0, ftol=ftol, xtol=xtol, gtol=gtol, max_nfev=max_nfev, diff_step=None,
-  verbose=0)`: **every keyword explicit** (the `x_scale` default is 1.0 on scipy 1.11.4 and `"jac"` on 1.18.1). No
+  x_scale="jac", loss="linear", f_scale=1.0, ftol=ftol, xtol=xtol, gtol=gtol, max_nfev=max_nfev, diff_step=None,
+  verbose=0)`: **every keyword explicit** (the `x_scale` default is 1.0 on scipy 1.11.4 and None on 1.18.1, measured).
+  `LOSSES = ("linear",)` in P7: a robust loss (`soft_l1`) needs `f_scale` in residual units (r_i ≈ √w_i·1e-3, so
+  `f_scale=1.0` makes soft_l1 linear) and robust SEs; both are deferred together (§14). No
   `callback` (absent on 1.11.4). Evaluation inside `np.errstate(all="ignore")`; each optimizer call inside
   `warnings.catch_warnings(record=True)` with `simplefilter("always")`; messages recorded in
   `diagnostics["optimizer_warnings"]` (message → count), none re-raised. The harness counts model calls itself
@@ -248,31 +290,44 @@ binding.
   natural (no transforms); a start on a bound is moved inside by 1e-10·(ub − lb). Defaults ftol = xtol = gtol =
   1e-12, `max_nfev` = 200·(p + 1).
 - **CH4 Multistart (R3).** Starts, in order: `warm_start` (CH10), the model's identifiability seed
-  (`ModelSpec.seed`), `x0` (if given), then `n_starts` (default 5) Latin-hypercube draws. The LHS is normative so the
+  (`ModelSpec.seed`; **only when neither `warm_start` nor `x0` is given**), `x0` (if given), then `n_starts` (default 5)
+  Latin-hypercube draws. So `x0=` or `warm_start=` with `n_starts=0` is exactly one start (the cheap non-slow and
+  Monte Carlo study designs use it). The LHS is normative so the
   oracle reproduces it bit for bit: `rng, info = make_rng(seed)`; `perm_j = rng.permutation(n)` for j = 0..d−1 in
   free-parameter order; then `U = rng.random((n, d))`; u_ij = (perm_j[i] + U_ij)/n; x0_ij = lb_j + u_ij (ub_j − lb_j)
   (log-uniform, x0 = exp(ln lb + u (ln ub − ln lb)), for parameters listed in `ModelSpec.log_scale`, which need
   lb > 0). `qmc.LatinHypercube` is not used (its `rng=` keyword is missing on scipy 1.11.4). Every start is recorded
   (`StartRecord`); best = minimum finite cost; `diagnostics["multistart_dispersion"]` = per-parameter max − min over
   starts whose cost ≤ (1 + 1e-6)·best.
-- **CH5 Standard errors (ERRATA MS-33).** J is recomputed at the solution by central differences of r (h_j =
+- **CH5 Standard errors (ERRATA MS-33).** A parameter at a bound (least_squares `active_mask` ≠ 0, or within
+  1e-10·(ub − lb) of one) is first **snapped onto that bound** (trf iterates are strictly feasible, so "at" a bound
+  means 1e-10-close). J is then recomputed at the solution by central differences of r (h_j =
   1e-5·max(|x_j|, 1e-3·(ub_j − lb_j)), one-sided against a bound, the actual step as denominator). Over the free
-  parameters that are not at a bound (least_squares `active_mask` ≠ 0, or within 1e-10·(ub − lb) of one), with the
+  parameters that are not at a bound, with the
   SVD J = U S Vᵀ (singular values < 1e-12·s_max → `"rank_deficient"`, SEs NaN):
   - classical: s² = SSR/(n − p) (n > p, else NaN), cov = s²·V S⁻² Vᵀ;
-  - sandwich: HC0 = (JᵀJ)⁻¹ Jᵀ diag(e²) J (JᵀJ)⁻¹, reported as HC1 = HC0·n/(n − p).
+  - sandwich: HC0 = (JᵀJ)⁻¹ Jᵀ diag(r²) J (JᵀJ)⁻¹ with **r the weighted residual vector at the solution** (the same r
+    whose Jacobian is J; with J = W^{1/2}A and r = W^{1/2}e this is the WLS sandwich Aᵀdiag(w²e²)A; using the
+    unweighted `iv_error` instead is off by √w_i), reported as HC1 = HC0·n/(n − p). The oracle uses the same definition.
 
   `se="auto"` (default) selects HC1 when `quotes.weights_kind == "vega"` and the classical formula for `"unit"` /
   `"spread"` (inverse-variance proxies); both are always stored. A parameter at a bound gets SE NaN and is listed in
-  `at_bound`; a zero Jacobian column (‖J_j‖ ≤ 1e-14·max‖J‖) gets SE NaN and is listed in `unidentified`;
-  `loss != "linear"` gives NaN SEs with a note. SEs carry the label `"Q-model:<model_id>"`.
+  `at_bound`; a zero Jacobian column (‖J_j‖ ≤ 1e-14·max‖J‖) gets SE NaN and is listed in `unidentified`. A zero column
+  arises deterministically when a parameter that switches others on is **fixed** at its off value (Merton `fixed={"lam":
+  0.0}` makes the μ_J and δ columns exactly zero); a *fitted* parameter near such a value is not at a bound in general
+  (the flat-smile Merton fit stops inside a flat valley at λ̂ 0.03–0.06 with all-zero `active_mask` and small but
+  non-zero μ_J, δ columns; `probe11_flat.py`) and shows up as weak identification (CH6) instead. SEs carry the label
+  `"Q-model:<model_id>"`.
 - **CH6 Identifiability.** Reported on every result: cond_n, singular values, the weakest right-singular direction
   as {name: coefficient}, the correlation matrix from the selected covariance, pairs with |corr| > `CORR_FLAG` (0.95),
   parameters with finite relative SE > 1. `IdentifiabilityWarning` (`"weakly_identified"`) is emitted once per result
-  when cond_n > `COND_WARN` (1e2) or any finite relative SE > 1; `result.identified` is its negation. Evidence: Heston
-  single slices cond_n 4.6e2–2.0e3, joint 4.5–5.5 (CH-G4); Merton joint 29–35, Merton single slices 22 / 53 / 128 at
-  τ 0.25 / 0.5 / 1 (architect, column-normalized IV Jacobian). `identifiability(problem, params, *, noise_sd=None,
-  noise_space=None)` evaluates the same diagnostics at given parameters without fitting; with `noise_sd` it also
+  when cond_n > `COND_WARN` (1e2), any finite relative SE > 1, or `unidentified` is non-empty; `result.identified` is
+  its negation (so a non-empty `unidentified` always gives `identified` False). cond_n and the SVD run over the
+  identified columns (zero columns removed). Evidence: Heston
+  single slices cond_n 4.6e2–2.0e3, joint 4.5–5.5 (CH-G4); Merton Set A joint 38.0, single slices 23.3 / 71.1 / 328.9
+  at τ 0.25 / 0.5 / 1 (column-normalized IV Jacobian; Revision 2, FT-G7). `identifiability(problem, params, *, noise_sd=None,
+  noise_space=None)` evaluates the same diagnostics at given parameters without fitting, over **all** quotes of the
+  problem as one joint design (no `scope` argument: a single slice is `problem` built on `quotes.select([i])`); with `noise_sd` it also
   returns the sandwich SEs of the problem's estimator under iid noise of sd `noise_sd` in `noise_space` ∈ {"iv",
   "price"} (default: the problem's space, "iv" for `"vega_scaled_price"`): Cov = B Aᵀ W Σ W A B, B = (Aᵀ W A)⁻¹, A the
   **unweighted** Jacobian of the model quantity in the residual space (IV or price), W = diag(w), Σ = the noise
@@ -289,19 +344,31 @@ binding.
   exception note. A model check that reports `quad_converged = False` at the solution adds the warning
   `"quadrature_not_converged_at_solution"` (HP-11, HP-17, HP-18).
 - **CH9 Result.** `CalibrationResult` (§3.1) is frozen with read-only arrays; `to_record()` returns plain
-  JSON-serializable Python data for application-layer persistence (`calib_params`; SQL is out of scope) and
-  `CalibrationResult.from_record(rec)` round-trips it. `QuoteSet.snapshot_id` is the caller's string or
-  `vol.surface.snapshot_content_id(snapshot)` = `"sha256:"` + the first 16 hex digits of SHA-256 over a canonical byte
-  string (asof
-  ISO text, underlying, S, and the float64 / text bytes of τ, K, right, bid, ask): `OptionChainSnapshot` has no id
-  field, and the snapshot time lives in `asof` (plan §7).
-- **CH10 Warm start and point-in-time.** `warm_start` must be a `CalibrationResult` with the same `model_id` and
-  `param_names` (ValueError naming `warm_start`); it requires `quotes.asof`; `prior.asof > quotes.asof` raises
+  JSON-serializable Python data for application-layer persistence (`calib_params`; SQL is out of scope; every record
+  carries `measure` / `measures`) and `CalibrationResult.from_record(rec, *, model=None)` round-trips every serialized
+  field. **The result holds the `ModelSpec` it was fitted with** in the non-serialized field `model` (`repr=False`,
+  excluded from `to_record`; `SliceFits` and each child result carry it too, SABR's per-slice σ_ATM closure included):
+  `model_smile(K, tau)` reprices through `model.price_slice` + inversion (or `model.iv_slice`) at the fitted
+  parameters and the slice F, DF, and raises ValueError naming `model` when `model` is None (a result rebuilt by
+  `from_record` without `model=`). Where a model source's price is not invertible (e.g. a 1%-strike call equal to
+  forward intrinsic to 1e-12), `model_smile` returns NaN, never a silent value; `model_smile(K, tau,
+  return_info=True)` returns `(iv, info)` with the per-cell `implied_vol` code. `QuoteSet.snapshot_id` is the caller's string or
+  `vol.surface.snapshot_content_id(snapshot)` = `"sha256:"` + the first 16 hex digits of SHA-256 over a **canonical**
+  byte string: asof as `datetime64[us]` ISO text; underlying, `right` and `style` as UTF-8 (`right` per row,
+  fixed-width); then the float64 bytes of S, multiplier and, per row, τ, K, bid, ask, mid, r, q, F (scalar r / q / F
+  broadcast to rows; an absent `mid` or `F` hashed as NaN), after canonicalizing every NaN to the single bit pattern of
+  `np.float64("nan")` and −0.0 to 0.0. `OptionChainSnapshot` has no id field, and the snapshot time lives in `asof`
+  (plan §7). Two snapshots that differ in any field the surface or a fit reads (r, q, F, mid, style, multiplier
+  included) get different ids; equal values get equal ids however their NaNs were produced.
+- **CH10 Warm start and point-in-time.** `warm_start` accepts a `CalibrationResult` (joint), a `SliceFits` (per
+  slice) or a fit object exposing `.result` (`HestonFit`, `MertonFit`, `SABRFit`; unwrapped), with the same `model_id`
+  and `param_names` (ValueError naming `warm_start` otherwise; a bare `HestonParams` is not a warm start: pass
+  `x0=params.as_kwargs()`); it requires `quotes.asof`; `prior.asof > quotes.asof` raises
   ValueError naming `warm_start` (look-ahead; conventions §7). It becomes start #0; its asof and `snapshot_id` are
   recorded.
 - **CH11 Validation.** ValueError naming the argument for: lb ≥ ub, non-finite bounds or x0, x0 outside bounds,
-  duplicate or unknown parameter names, `fixed` names not in `param_names`, unknown `space` / `scope` / `se` / `loss`,
-  a `model_id` with whitespace. Fixed parameters never move.
+  duplicate or unknown parameter names, `fixed` names not in `param_names`, unknown `space` / `scope` / `se` / `loss`
+  (`"soft_l1"` included in P7), a `model_id` with whitespace. Fixed parameters never move.
 - **CH12 Synthetic chains (plan §3: "later generators live with their modules").** `model_chain(pricer, *, S, r, q,
   taus, strikes, ...)` prices calls and puts with any K-vectorized pricer, leaves F unset (the parity fit must recover
   it), and records the seed per R3 in `snapshot.diagnostics` (the `bs_chain` precedent).
@@ -324,8 +391,9 @@ binding.
   theta, lam, xi, rho, v0, provenance)` (through `measures.heston_p_to_q`). No warning at construction (calibration
   builds thousands of candidates). λ is never a fitted or Q-side field (HP §3.1, §7 C2).
 - **HE3 Feller warning.** `FellerWarning(UserWarning)` (in `models/heston.py`, the `core.curves` warning precedent) is
-  emitted exactly once per calibration result whose fitted parameters violate Feller (FT6), never at construction or
-  pricing. `heston.price` diagnostics are unchanged; `simulate_paths` and `price_mc_vr` record the flags and add the
+  emitted exactly once per calibration result whose fitted parameters violate Feller (FT6; a per-slice `HestonFit`
+  emits one warning listing every violating τ), never at construction or pricing (pricing silence departs from HP §9
+  G1 / HP.C04 "Feller violation warns" and MASTER §5: deviation (19), owner question 16). `heston.price` diagnostics are unchanged; `simulate_paths` and `price_mc_vr` record the flags and add the
   `price_mc` "biased" diagnostic warning.
 - **HE4 `price_grid` (vectorization with CF caching; plan §4 P7 bullet 2).** Broadcast over S, K, T, r, q, `right`
   (string or array of strings) and an optional `v0` override (array), R1. κ, θ, ξ, ρ stay scalar (they change the CF
@@ -334,8 +402,10 @@ binding.
   max |d log φ/du| over the group's v0 (DO-01), head depth by HP-18. The CF tables C(u), D(u) of both integrands
   (z = u and z = u − i) are computed **once per (T, κ, θ, ξ, ρ, node set)**: log φ = C + D·v0 with C, D independent of
   v0 (and of S, K, r, q), so every S, K, r, q, v0 of the group, and the Greek bumps of S, r, q and v0, reuse them; only
-  T and parameter bumps recompute. Per-element error estimate, NaN screening (the `heston.price` thresholds), the ξ = 0
-  branch and the T ≤ 1e-12 payoff are kept. No cross-call cache in P7.
+  T and parameter bumps recompute. Each adaptive doubling is a new node set and so one more pass for the whole group
+  (`diagnostics["n_refinements"]`); the count never scales with the number of elements. Per-element error estimate, NaN
+  screening (the `heston.price` thresholds), the ξ = 0 branch and the T ≤ 1e-12 payoff are kept. No cross-call cache
+  in P7.
 - **HE5 Greeks on the grid (`greeks=True`).** As `heston.price`: delta analytic (e^{−qτ}P1; put −e^{−qτ}(1 − P1));
   gamma, theta (per calendar year), rho (q fixed), vega = ∂V/∂√v0 (`vega_kind="sqrt_v0"`) and the extras dv0, dtheta,
   dxi, drho, dkappa by central bumps on the base nodes (h = min(h_abs, 1% of the parameter), actual step as
@@ -348,14 +418,15 @@ binding.
   ∂V/∂θ*, ∂V/∂ρ, ∂V/∂ξ} plus ∂V/∂κ*, `vega_sqrt_v0`, `d_sqrt_theta`, `parallel_var`, `parallel_vol`, ε, ρ_r, ρ_b, a
   `units` mapping (text per field, carried **in the result**, HP-28) and a `vega_kinds` mapping. dv0 and dtheta are
   cross-checked against the analytic CF derivatives on the same nodes (∂ log φ/∂v0 = D, ∂ log φ/∂θ = C/θ;
-  `diagnostics["dv0_analytic"]`, `["dtheta_analytic"]`). `include_bs_vega=True` [X] adds `model_iv` and
+  `diagnostics["dv0_analytic"]`, `["dtheta_analytic"]`). A `"P"`-labelled `params` raises ValueError naming `params`
+  (as `price_grid`; the HE7 and VC functions follow the same rule). `include_bs_vega=True` [X] adds `model_iv` and
   `bs_vega_at_model_iv` (BS vega at the Heston-implied vol, kind "sigma"), a separately labelled field that never
   replaces `GreekVector.vega`. No new `VEGA_KINDS` entry (pinned). Display units only in `dlab.greeks.units` (P7 adds
   no display keys; owner question 15).
 - **HE7 Forde-Jacquier long-maturity limit (ERRATA MS-02).** `long_maturity_atm_vol(params)` = σ∞ with σ∞² =
   8Λ*(0) = 4κθ/(a + √(a² + ξ²(1 − ρ²))), a = 2κ − ρξ (the cancellation-free form of 4κθ/(ξ²(1−ρ²))[√(a² + ξ²(1−ρ²))
   − a]). It requires κ − ρξ > 0, else NaN with code `"kappa_minus_rho_xi_nonpositive"`; it equals √θ only as ξ → 0.
-  This replaces the spec's "long-T price → BS(θ*)" (SPEC_DERIVATIVES_LAB §6.7).
+  A `"P"`-labelled `params` raises ValueError naming `params` (the limit is a Q implied vol). This replaces the spec's "long-T price → BS(θ*)" (SPEC_DERIVATIVES_LAB §6.7).
 - **HE8 Paths with ∫v (plan §2.2 heston.py "paths with ∫v"; P5 deferral).** `simulate_paths` is full-truncation
   Euler (the `price_mc` scheme; bugs #9 / #10 stay fixed) and returns ∫v dt = Σ v_k⁺ dt (left point, the scheme's own
   variance), ∫√v⁺ dW_v = Σ √(v_k⁺ dt)·Z_v,k, terminal S and v, and optionally full paths. V2: `mu` is required;
@@ -369,12 +440,17 @@ binding.
   - `"cv_terminal"`: control variate e^{−rT}S_T with known mean S·e^{−qT}, in-sample β (O(1/M) bias flagged).
   - `"conditional"` (Willard / Romano-Touzi mixing): ln S_T | v-path ~ N(ln S + (r − q)T − I_v/2 + ρ I_W,
     (1 − ρ²)I_v) with I_v = ∫v, I_W = ∫√v⁺ dW_v, so E[payoff | v] = BS(S_eff, K, T, r, σ_eff, q) with S_eff =
-    S·exp(ρ I_W − ρ² I_v/2), σ_eff²·T = (1 − ρ²)·I_v.
+    S·exp(ρ I_W − ρ² I_v/2), σ_eff²·T = (1 − ρ²)·I_v (the BS call or put of the requested right, never a put by parity
+    on the conditional call; HE-G10 floors are per right).
   - `"conditional_cv"`: the conditional estimator with a control variate on S_eff − S (an exact discrete martingale
     of the scheme: E[exp(ρ Σ a_k Z_k − ρ² Σ a_k²/2)] = 1 for predictable a_k), in-sample β flagged.
 
-  Label `"Q-model:heston"`, model_id `"heston_mc:<estimator>"`. `step_bias=True` also runs 2·n_steps (same seed) and
-  reports the difference.
+  Label `"Q-model:heston"`, model_id `"heston_mc:<estimator>"`. `step_bias=True` leaves the reported price unchanged (the
+  plain n_steps run on children 0 and 1 of `make_rng(seed).spawn`) and adds a **Brownian-coupled** pair on the next two
+  spawned children (2, 3): a fine run at 2·n_steps, and an n_steps run built from the summed fine normals Z_c,k =
+  (Z_{2k} + Z_{2k+1})/√2 per stream (an independent 2n run drawn row-major shares no increments with the n run, so its
+  difference is bias plus √2·SE of noise). It reports d = P_n − P_2n from the pair with its paired SE and
+  `diagnostics["step_bias_coupling"] = "coupled"`.
 
 **FT-rules — Heston and Merton fits (`dlab.calibration.heston`, `dlab.calibration.merton`, B4)**
 - **FT1 Scope (ERRATA HP-30; owner question 1).** `fit_heston` defaults to `scope="joint"` (HP §6 A4 "default joint";
@@ -387,15 +463,19 @@ binding.
 - **FT2 Bounds (owner question 3).** `HESTON_BOUNDS` (HP §6 A4): κ* [0.01, 20], θ* [1e-4, 1], ξ [0.01, 3], ρ [−0.999,
   0.999], v0 [1e-4, 1] (positive ρ is needed for FX / commodity / some single names; HP-18 regime).
   `HESTON_BOUNDS_EQUITY` (SPEC_DERIVATIVES_LAB §3.7): κ [0.1, 15], θ, v0 [1e-4, 1], ξ [0.01, 3], ρ [−0.999, 0.5], a
-  named preset. `MERTON_BOUNDS` (§3.7, closed): σ [0.01, 2], λ [0, 5], μ_J [−1, 1], δ [0.01, 1]. λ = 0 makes μ_J and δ
-  unidentified: it surfaces as zero Jacobian columns (SE NaN, `unidentified`), never as a silent number.
+  named preset. `MERTON_BOUNDS` (§3.7, closed): σ [0.01, 2], λ [0, 5], μ_J [−1, 1], δ [0.01, 1]. λ **fixed** at 0
+  makes μ_J and δ unidentified: zero Jacobian columns (SE NaN, `unidentified`, `identified` False), never a silent
+  number. A **fit** to a jump-free (flat) smile does not reach λ̂ = 0: with δ ≥ 0.01 it stops inside a flat valley of
+  small jump variance (λ̂ 0.06 / 0.03 from two starts, λ(μ² + δ²) ≈ 8e-6 / 6e-6, `active_mask` all 0;
+  `probe11_flat.py`) and is reported weakly identified (CH6), not at a bound.
 - **FT3 Starts.** Heston identifiability seed (HP §6 A4): v0 = ATM IV² of the shortest slice; θ* = ATM IV² of the
   longest slice (biased low by MS-02: σ∞² = 0.03734 vs θ* = 0.04 on the MS-02 set; a seed only); ρξ from the shortest
   slice's ATM skew, dIV/dk → ρξ/(4√v0) (HP-04, valid for τ ≤ 0.05); ξ from the wing curvature; κ* = 2.0; all clipped
   into the bounds (the rule is documented; the seed is one start, never asserted). Merton: the variance-matched start
-  σ0² = σ_ATM² − λ0(μ0² + δ0²), (λ0, μ0, δ0) = (0.5, −0.05, 0.15), through `structures.pricing.variance_matched_sigma`
-  (imported inside the function; Phase 4 frozen); when the floor binds (that function raises), σ0 = max(0.5·σ_ATM,
-  lb_σ) and the fallback is recorded. σ_ATM = the ATM IV (at k = 0, IV linear in k between the two nodes bracketing 0)
+  σ0² = σ_ATM² − λ0(μ0² + δ0²), (λ0, μ0, δ0) = (0.5, −0.05, 0.15), **computed locally in `calibration/merton.py`**
+  (calibration is upstream of `structures` and imports it at no level; a wiring test compares it with
+  `structures.pricing.variance_matched_sigma`); when σ_ATM² − λ0(μ0² + δ0²) < 1e-8 (the floor case, where
+  `variance_matched_sigma` with its default eps raises), σ0 = max(0.5·σ_ATM, lb_σ) and the fallback is recorded. σ_ATM = the ATM IV (at k = 0, IV linear in k between the two nodes bracketing 0)
   of the median-τ slice (the lower middle one for an even count).
 - **FT4 Per-slice carry (VS-23, ME-15).** Every adapter prices a slice with r_τ = −ln(DF)/τ and q_τ = r_τ −
   ln(F/S)/τ, so model and quotes share the slice forward.
@@ -403,7 +483,8 @@ binding.
   through an array `right`), adaptive quadrature at `quad_tol=1e-12` (adapter keyword). Frozen node sets are not used
   (the adaptive pricer recovered planted parameters to 2.8e-13, FT-G1).
 - **FT6 Feller.** `FellerWarning` exactly once per fit whose parameters violate Feller (warn, never constrain; HP §3.1,
-  §7 C3); `HestonFit.feller_ok` and `feller_margin` are always reported.
+  §7 C3); for a per-slice `HestonFit`, one warning per fit whose message lists every violating τ;
+  `HestonFit.feller_ok` and `feller_margin` are always reported (per slice for per-slice fits).
 - **FT7 Bug #15 (ERRATA MS-34).** The pathology is demonstrated through the **quote design** (single expiry, ITM-heavy
   vs multi-expiry OTM): deterministic sandwich-SE ordering in the non-slow test, the seeded RMS study as `slow`. The
   catalog skip `catalog/test_bug_catalog.py::test_bug_15_calibration_in_iv_space` is replaced (B4's one targeted edit).
@@ -423,6 +504,10 @@ binding.
   h_α = 1e-4·α, h_ρ = h_ν = 1e-4; ρ ± h kept inside (−1, 1), ν − h ≥ 0 one-sided; the actual step as denominator).
   A complex-step derivative is allowed only if the |z| < Z_SERIES branch is selected on |Re z| and evaluated by the
   series (the log form drops the −ρz/2 term at a complex step: Δ_α 0.5817065 instead of 0.5720710 at S1, K = F).
+  Outside that branch numpy's complex `log1p` is not cancellation-free (real-part relative error 1.1e-13 at 1e-4,
+  6.1e-9 at 1e-8, measured): a complex-step Δ through it at |z| ≈ 2.5e-4 put the S1 α-fixed gamma 9.6e-7 off
+  (Appendix C F6). A real-valued second difference of the stable-form price is accurate (1.4e-8 relative at
+  h_F = 1e-4·F).
 - **SB4 Breakdown guard (MS-35).** When the correction factor 1 + [(1−β)²α²/(24(FK)^{1−β}) + ρβνα/(4(FK)^{(1−β)/2}) +
   (2 − 3ρ²)ν²/24]·T ≤ 0, or σ_B ≤ 0 or non-finite: NaN for that cell with code `"hagan_expansion_breakdown"`
   (counted); never a non-positive vol into Black-76, never a raise mid-vector. Prices are NaN; fits penalize (CH2).
@@ -450,7 +535,13 @@ binding.
   `volga` keep their BS meanings and are None here.
 - **SB9 Input policy.** F > 0 and K > 0 (ValueError; the message names shifted SABR as deferred, MS.C27); T ≥ 0;
   α > 0; 0 ≤ β ≤ 1; −1 < ρ < 1; ν ≥ 0; ±inf raises naming the argument; NaN → NaN cell by cell. `fit_smile` requires
-  `beta` (keyword, a float in [0, 1]; a free β raises: β and ρ are never co-fitted, spec §3.9); ν ∈ [0, `NU_MAX` = 5].
+  `beta` (keyword, a real number in [0, 1], int `1` included; bool, None and non-numbers raise naming beta; a free β
+  raises: β and ρ are never co-fitted, spec §3.9); ν ∈ [0, `NU_MAX` = 5]. `sabr_model` in `"atm"` mode needs
+  `sigma_atm` (a mapping τ → σ_ATM, or a float for a single slice; None raises naming sigma_atm), because
+  `ModelSpec.iv_slice` never sees the market IVs; `fit_smile` computes the mapping from the `QuoteSet` (ATM IV per slice,
+  linear in k between the two nodes bracketing k = 0) when its own `sigma_atm` is None, and the fitted result's `model`
+  closes over it (CH9). In `"free"` mode the α bounds are [1e-3·min_s, 10·max_s] of σ_ATM,s·F_s^{1−β} over the fitted
+  slices (one bound box per problem; documented).
 - **SB10 Density check (spec §3.9 wing guard).** e^{rT}·∂²C/∂K² through `measures.q_density_from_calls` on K =
   F·exp(linspace(−span·s, span·s, n)) ∪ the quote strikes (s = σ_ATM√T; span 6, n 401), relabelled `"Q-model:sabr"`;
   reports the minimum and its strike, negative intervals and mass; `SABRDensityWarning` plus a diagnostic on any
@@ -460,29 +551,48 @@ binding.
 - **SB12 Shifted SABR is deferred** (catalog MS.C27; appended to the plan's Deferred "Model extensions" at close-out).
 
 **RC-rules — recalibration decomposition and the calibrated-surface adapter (B6)**
-- **RC1 Decomposition (HP §6 A6, GP §7.2 #8; ERRATA HP-14).** "Market" = the block (S, r, q, t) from the market
+- **RC1 Decomposition (HP §6 A6, GP §7.3 #8; ERRATA HP-14).** "Market" = the block (S, r, q, t) from the market
   states; "calibration" = the `HestonParams` change. Both stepwise orders and the 2-player Shapley split come from
   `attribution.revaluation.stepwise_core` / `shapley_core` over the two factors (no second engine); the order gap and
   a four-way Taylor explanation of the calibration component at (m1, p0) with its residual are reported. Every
   component is `"Q-model:heston"`. A genuine implied-vol move reaches G only through recalibrated parameters and is
   therefore labelled "calibration" (documented). The three-bucket "surface-moved" mode is deferred (owner question 23).
 - **RC2 Point-in-time.** Parameters given as a `HestonFit` carry its asof, which must equal the matching market
-  state's asof unless `allow_stale_params=True` (recorded); P-labelled parameters are refused.
+  state's asof unless `allow_stale_params=True` (recorded); P-labelled parameters are refused. A per-slice `HestonFit`
+  (`params` None) is refused with ValueError naming `params0` / `params1` (one parameter set per state; per-expiry
+  recalibration is not a P7 mode).
 - **RC3 Adapter (catalog DO.C03).** `structures.marks.CalibratedSurfaceAdapter` (same name, body replaced): a
   strike-only `VolMarks` over **one expiry** of a `VolSurface` or of a calibrated slice; forward frozen at
   construction (DO-17, S9); sticky-strike; `shifted(dv)` → `ShiftedMarks`; R1; input policy as `PerLegMarks` (K ≤ 0 or
   ±inf raises naming K, NaN propagates, masked arrays raise); no silent extrapolation (the surface's SF6 policy;
-  model sources price any K > 0). No new module-level import in `marks.py`: sources are duck-typed. Structures
-  hygiene holds (no RNG / seed, no `u_max` / `n_nodes` identifiers, no `monte_carlo` import).
+  model sources price any K > 0, and a K whose model IV is not invertible, such as the 1%-strike deep leg where the
+  price equals forward intrinsic to ~1e-12, returns **NaN** with the `implied_vol` code recorded, never a silent value).
+  The adapter exposes `strike_range` (the surface's for surface sources, None for model sources), but `BSMarksPricer`
+  does not forward it, so `solve_plug`'s P6 bracket guard never sees it: a caller must keep the plug bracket inside
+  `adapter.strike_range` and give the deep leg its own mark (`leg_marks={"deep": ...}`; by DO-26 the deep leg is
+  forward intrinsic to ≤ 3e-8 for σ ≤ 0.8, so the choice does not matter); otherwise SF6 raises ValueError naming K
+  mid-solve (documented limitation; owner question 33). Label: `"Q-model-free"` for a surface source without
+  extrapolation, `"Q-model:flat_wing"` for a surface source built with `extrapolation="flat"` (its marks may be
+  extrapolated values), `"Q-model:<model_id>"` for a model source. No new module-level import in `marks.py`: sources are
+  duck-typed. Structures hygiene holds (no RNG / seed, no `u_max` / `n_nodes` identifiers, no `monte_carlo` import).
 
 **BX-rules — box-spread rates (`dlab.rates.box_spreads`, B7)**
 - **BX1 European only by default** (HP §3.7, §7 C7). An American snapshot or quote raises ValueError naming `style`
   unless `allow_american=True`, which flags every point `"american_early_exercise"` (the number is not a discount
   rate; American legs bias the rate by −362 to −849 bp at r = 5% and can price a box above D at positive rates; §0.4
   HP-10 clarification).
-- **BX2 Day count and τ (HP-10).** τ = `year_fraction(asof, settlement)` ACT/365F to the **settlement instant** (SPX
-  AM-settled at the 09:30 ET open, PM at 16:00 ET; the caller supplies the UTC instant, e.g. through
-  `core.daycount.at_time`); `tau_source` ∈ {"settlement_instant", "snapshot_tau"} is recorded on every point. Rates
+- **BX2 Day count and τ (HP-10, catalog HP.C14 "τ must use cash-flow settlement dates").** A box rate finances the
+  premium from the instant it is paid to the instant the payoff D is fixed: τ = `year_fraction(premium_settlement,
+  payoff_settlement)` ACT/365F, **both caller-supplied UTC instants carried by every `BoxQuote`** (L1; never measured
+  from `asof` or from the quote timestamp). `premium_settlement`: when the package premium settles (listed options:
+  trade date + 1 business day, computed by the caller with an explicit holiday list, e.g. `numpy.busday_offset`; dlab
+  has no exchange calendar); `payoff_settlement`: the SPX AM (09:30 ET open) or PM (16:00 ET) settlement instant (ERRATA
+  HP-10: "τ from the settlement date to the SPX AM/PM settlement time"), or the payoff cash date if the caller follows
+  that convention (owner question 32). An old last-sale or dealer quote carries its own premium settlement, so its τ is
+  its own. Each business day is ≈ 17 bp on a 30-day 5% box, the size of the spreads measured: premium at T+0 vs T+1
+  is −16.667 bp (B = D·e^{−0.05·29/365} read with τ = 30 d); a 2-calendar-day error, e.g. a Monday trade on a Friday expiry with cash-flow dates (premium
+  Tuesday, payoff cash Monday: τ = instant τ + 2 d), is ±33.333 bp (28 vs 30 d: −33.333 bp).
+  `tau_source` ∈ {"cash_flow_instants", "snapshot_tau"} is recorded on every point with both instants. Rates
   are continuous ACT/365F internally; display conventions (simple ACT/360, simple ACT/365, annual, semiannual / "bey")
   go only through `core.curves.convert_rate` / `df_to_rate`. The T-bill money-market BEY under six months is not
   implemented (a `core.curves` limitation, stated).
@@ -492,7 +602,9 @@ binding.
   (`"native_package"` | `"leg_combined"`). borrow ≥ lend whenever bid ≤ ask.
 - **BX4 QC flags (HP §6 A8.2; ERRATA HP-29).** `QC_FLAGS` = ("invalid_price", "crossed", "nonpositive_rate",
   "below_r_min", "wide", "stale", "missing_leg", "american_early_exercise"):
-  - `invalid_price` (B ≤ 0 or non-finite): NaN rate, excluded;
+  - `invalid_price` (B ≤ 0 or non-finite, ±inf included): NaN rate, excluded; `box_rate_points` maps a non-finite
+    `BoxQuote.package_price` to this flag **before** calling the kernels, which themselves follow D-inf (`box_rate` and
+    `box_package_from_legs`: ±inf raises naming the argument; NaN propagates; B ≤ 0 → NaN rate);
   - `crossed` (bid > ask): excluded from blending;
   - `nonpositive_rate` (B ≥ D): **flagged, not rejected**, unless `positive_rate_regime=True` (then excluded);
   - `below_r_min` (r < r_min ⇔ B > D·e^{−r_min τ}; `r_min` may be negative): excluded;
@@ -505,17 +617,23 @@ binding.
   (`n_future_dated`; point-in-time).
 - **BX5 Waterfall (HP §6 A8.4; spec §7 Proposed 5).** Tiers `TIERS` = ("firm", "last_sale", "box_index",
   "dealer_run"); the first tier with a valid quote at a settlement wins, and tiers are never mixed. Tier mapping:
-  firmness `"firm"` (quoted spread book or complex order book) → firm; firmness `"last_sale"` → last_sale; source
-  `"box_index"` → box_index; source `"dealer_run"` (indicative) → dealer_run. Within a tier: firm → per strike pair
+  firmness `"firm"` (quoted spread book, complex order book, or `"option_chain"`: a leg-combined box assembled from an
+  option-chain snapshot by `boxes_from_snapshot`, assembly `"leg_combined"`) → firm; firmness `"last_sale"` → last_sale;
+  source `"box_index"` → box_index; source `"dealer_run"` (indicative) → dealer_run. Within a tier: firm → per strike pair
   the best bid (highest price) and best ask (lowest price); last_sale → rate mean with weights w = 2^{−Δt/h}, h =
   `half_life_s` (bid and ask NaN); box_index → the latest level (mid only); dealer_run → median indicative bid and ask.
 - **BX6 Several strike pairs per settlement.** Per-pair rates are aggregated by `pair_aggregation="median"` (default,
   side by side) or `"tightest"` (the pair with the smallest rate width) (owner question 20).
-- **BX7 Labels.** `BoxQuote`, `BoxRatePoint`: `"traded"` (an algebraic transform of traded package prices, no fit).
+- **BX7 Labels.** `BoxQuote`, `BoxRatePoint`: `"traded"` (an algebraic transform of quoted package prices, no fit;
+  dealer-run points are indicative quotes and keep `"traded"`, with `tier = "dealer_run"` carrying the firmness;
+  owner question 34).
   `BoxCurves`: pillars `("traded",)`, interpolated values `("Q-model-free",)` (QL5). `DeviationReport`: (box label,
   curve label), the curve label given by the caller (default `"traded"`).
 - **BX8 Curves.** `core.curves.DiscountCurve.from_discount_factors(τ_i, B_i/D)` per side; no new interpolation in
-  `rates/` (plan §1.5); a pillar with DF ≥ 1 passes through `core.curves`' `NegativeForwardWarning` (tests catch it).
+  `rates/` (plan §1.5). The curve's time origin is the points' common premium settlement (`BoxCurves.origin`; points
+  with different premium settlements raise ValueError naming `points`: filter first), and pillar times are the points'
+  τ. A pillar with DF > 1 (B > D) passes through `core.curves`' `NegativeForwardWarning` (tests catch it); DF = 1
+  exactly (B = D) gives a zero rate and no warning (the curve warns only when log DF increases).
 - **BX9 Units.** Rates in decimal per year (continuous ACT/365F); no bp scaling in `rates/` (hygiene §1.3).
 
 **CV-rules — Monte Carlo delta / gamma control variates (`dlab.models.paths`, appended; B8)**
@@ -532,7 +650,8 @@ binding.
   cv2 = Σ_{i<N} Γ(t_i, S_i)[(S_{i+1} − S_i)² − S_i²(e^{(2b+σ²)dt} − 2e^{b dt} + 1)] e^{r(T − t_{i+1})}
   (E[cv1] = E[cv2] = 0 for any adapted Δ, Γ; σ is the simulation vol). `beta="fixed"` (default): (β1, β2) = (1, 0)
   for `"delta_cv"`, (1, ½) for `"delta_gamma_cv"` (unbiased); `"regression"`: in-sample OLS β with the O(1/M) bias
-  flagged (the `cv_beta_source` pattern). `"antithetic"` uses pair averages (bug #5); `"combined"` = antithetic +
+  flagged (the `cv_beta_source` pattern) and its OLS standard error in `diagnostics["beta_se"]` (the coefficient SE of
+  the per-path regression of e^{−rT}·payoff on the controls; tests band β with it, §9.2). `"antithetic"` uses pair averages (bug #5); `"combined"` = antithetic +
   Δ+Γ. The spec-literal e^{−rT}·payoff − cv mixes units (effective β = e^{rT}) and is a test-only negative control.
 - **CV4 Ladder (ERRATA MS-38).** SE and VRF = (SE_plain/SE_x)² at equal M; non-antithetic and antithetic rungs use
   independent spawned streams (recorded). Tests assert only the robust orderings (§9.2).
@@ -545,20 +664,33 @@ binding.
 - **VC1 Home (owner question 18).** The CIR integrated-variance law (Laplace transform, moments, E√X, capped
   expectation) lives in `varswaps/convexity.py`, its only P7 consumer (one implementation). The lead lands a G0 stub
   (§1.2) because of the P5 on-disk pin. Parameters are duck-typed (`kappa`, `theta`, `xi`, `v0`; `rho` accepted and
-  ignored: the law of ∫v does not involve ρ); `varswaps` imports no `models` module (none is needed).
+  ignored: the law of ∫v does not involve ρ); `varswaps` imports no `models` module (none is needed). A params object
+  whose `measure` attribute is `"P"` raises ValueError naming `params` (the outputs are labelled `"Q-model:heston"`;
+  P-parameter K_vol would carry a false label); an object without `measure` and the scalar form are treated as Q
+  (documented).
 - **VC2 Cancellation-free transform.** With γ = √(κ² + 2ξ²s), e = e^{−γT}, g = 2ξ²s/(γ + κ)²: B = 2s(1 − e)/((γ +
   κ)(1 + g e)); ln A = 2κθ[ln(1 + g)/ξ² − ln(1 + g e)/ξ² − sT/(γ + κ)] with ln(1 + g)/ξ² = (log1p(g)/g)·2s/(γ + κ)² and
   ln(1 + g e)/ξ² = (log1p(g e)/(g e))·2s e/(γ + κ)²; L(s) = exp(ln A − B v0). No e^{+γT}, no division by ξ² of O(ξ²)
-  quantities (the naive form gives quad roundoff warnings and ~5e-10 vol-pt error at ξ = 0.05). E√X =
-  (1/√π)∫₀^∞ −expm1(ln L(u²/T))/u² du, split at u = 1 (`quad` on [0, 1] and [1, ∞)). ξ = 0 returns K_vol = K_var
-  exactly (no quadrature).
+  quantities (the naive form gives quad roundoff warnings and errors of ~5e-10 (readers) up to 1.2e-6 (critic) vol pts
+  at ξ = 0.05, depending on the quadrature; Appendix C F11). E√X =
+  (1/√π)∫₀^∞ −expm1(ln L(u²/T))/u² du, split at u = 1 (`quad` on [0, 1] and [1, ∞) with **epsabs = 1e-14, epsrel =
+  1e-12, limit = 200** on both pieces: quad's default epsabs 1.49e-8 cannot reach the rtol-1e-9 VC-G1 goldens; with
+  these settings no `IntegrationWarning` occurs on any VC-G1 / G4 / G5 cell, `r3_vc_warn.py`). The removable
+  singularities are explicit: log1p(x)/x := 1 for x = g or g·e equal to 0 (and its series below 1e-8), so
+  `cir_laplace(0) == 1.0` exactly and s = 0 never evaluates 0/0. ξ = 0 returns K_vol = K_var exactly (no quadrature).
 - **VC3 Basis.** Continuous calendar quadratic variation per ACT/365F year (stated on every result, `basis =
   "continuous_qv_act365f"`); the contract basis follows by the VS-12 conversion (stated, not applied). Feller
   violation is allowed.
 - **VC4 Brockhaus-Long [H]** is its own function (never the default route): K_vol ≈ K_var − Var(σ²_R)/(8K_var³) in vol
-  pts / var pts; flag `taylor_unreliable` when sd(X)/E(X) ≥ 0.5 (VS-08).
+  pts / var pts; flag `taylor_unreliable` when sd(X)/E(X) ≥ 0.5 (VS-08); `BrockhausLong` carries `model_dependent=True`
+  and `tag="[H]"` (VS §3.7, catalog VS.C11). It is **not** a one-sided bound on exact K_vol: the leading term of
+  exact − BL is ξ⁴[μ3/(16m^{5/2}) − 15V²/(128m^{7/2})] (m = E X, Var X = V·ξ² + O(ξ⁴), E(X − m)³ = μ3·ξ⁴ + O(ξ⁶);
+  decimal vol), negative (−3.5e-5·ξ⁴) at κ 1, θ .04, v0 .09, T .25, where BL exceeds exact by ≈ 2e-8 vol pts at
+  ξ .05 / .1 (`r3_bl_sign2.py`). VS-08's discrete-sampling term (Var(σ²_R) under discrete monitoring) is not computed by
+  `vol_swap_strike` (continuous QV only, VC3); `brockhaus_long` accepts any Var, including one with the 2σ⁴/N term
+  (VC-G6), and the gap is a stated limitation tied to VS-24.
 - **VC5 Jensen (VS-19).** E^Q[√X] ≤ √E^Q[X] on one definition; never asserted against a model-free strip K_var (jumps
-  and discrete monitoring break strip = E^Q[σ²_R]; VS-09 / VS-11).
+  and discrete monitoring break strip = E^Q[σ²_R]; ERRATA VS-09 for jumps, VS-19 / VS-24 for discrete monitoring).
 - **VC6 Capped variance [X] (owner question 19).** `capped_variance_expectation` prices E[min(X, c)] by Bromwich
   inversion of the same transform; `varswaps.mtm.mark_variance_swap` is unchanged (`CAP_REASON` pinned).
 - **VC7 Labels and units.** `"Q-model:heston"`, `model_dependent=True`, tag [M] (exact) / [H] (Brockhaus-Long); vol
@@ -577,7 +709,7 @@ conventions §12 at G10; nothing existing is reordered):
 | `sabr.price(F, K, T, r, alpha, beta, rho, nu, right="call", greeks=False, *, delta_convention="alpha_fixed")` | F in the S slot; SABR parameters replace σ; no q | the Black-76 forward form (SB2) |
 | `sabr.hagan_vol(K, F, T, alpha, beta, rho, nu, *, return_info=False)` | a vol formula | spec §3.9 argument order σ_B(K, f) |
 | `paths.hedge_cv_price(S, K, T, r, sigma, q=0.0, right="call", *, n_steps, ...)` | no greeks | MC Greeks via `numerical_greeks` (the `knock_out_call_mc` precedent) |
-| `box_spreads.box_rate(B, D, tau)`, `box_payoff(S_T, k1, k2)` | not option pricers | rate and payoff kernels |
+| `box_spreads.box_rate(B, D, tau)`, `box_payoff(S_T, k1, k2)` | not option pricers | rate and payoff kernels (D-inf: ±inf raises naming the argument) |
 | `convexity.vol_swap_strike(T, *, params=None, kappa=None, theta=None, xi=None, v0=None, rho=None)` | not an option pricer | a model expectation |
 
 ### 0.4 ERRATA entries the lead adds at kickoff (wave 0; trace_check validates ids)
@@ -712,12 +844,19 @@ antithetic / Δ-CV / Δ+Γ-CV / combined)
   1.83 / 1.10 / 1.10; N 12: 2.60 / 2.23 / 2.22) and β (1.021 / 1.007 / 1.0015) re-measured to 0.6%.
 - **VS-08 / catalog VS.C11:** the card's Taylor values 19.06 / 16.32 / 11.63 used an Euler-MC variance; with the exact
   Var they are 19.048109 / 16.192436 / 11.432982, and exact K_vol is 19.162190 / 17.507637 / 15.891341 (ξ .4 / .8 /
-  1.2). Tests use the exact values. The naive and cancellation-free transforms differ by ≤ 4.7e-10 vol pts.
+  1.2). Tests use the exact values. The naive and cancellation-free transforms differ by ≤ 4.7e-10 vol pts. VS-08's
+  "always overstates the convexity adjustment" is not universal: the leading-order sign of exact − BL is that of
+  μ3/(16m^{5/2}) − 15V²/(128m^{7/2}) (m = E X, Var X ≈ Vξ², third central moment ≈ μ3ξ⁴); it is negative
+  (−3.5e-5·ξ⁴) at κ 1, θ .04, v0 .09, T .25 (BL above exact by 1.7e-8 / 2.0e-8 vol pts at ξ .05 / .1) and positive in
+  the other VC-G2 cells (e.g. +0.0454·ξ⁴ at κ 2, v0 .04, T 1).
 - **MS (cross-spec Heston bounds):** MASTER §3.7 (κ (0.1, 15), ρ (−0.999, 0.5)) and HP §6 A4 (κ* [0.01, 20], ρ
   [−0.999, 0.999]) disagree; dlab defaults to HP §6 A4 and offers MASTER's as the preset `HESTON_BOUNDS_EQUITY`.
 - **HP-04:** converged ATM skew −0.4367 / −0.4328 / −0.3924 / −0.2323 at τ .01 / .05 / .25 / 1 vs the limit −0.4375
   (κ 2, θ = v0 .01, ξ .25, ρ −.7); use the limit for seeding at τ ≤ 0.05 only.
-- **HP-10:** AM (09:30 ET) vs PM (16:00 ET) settlement moves a 30-day 5% box rate by −4.5139 bp. American-leg boxes (own
+- **HP-10:** AM (09:30 ET) vs PM (16:00 ET) settlement moves a 30-day 5% box rate by −4.5139 bp. The premium leg
+  matters as much (catalog HP.C14 "cash-flow settlement dates"): measuring τ from the trade instant when the premium
+  settles T+1 biases a 30-day 5% box by −16.667 bp (0.05·29/30), and a 2-calendar-day error (a Monday trade on a Friday expiry under cash-flow dates) by ±33.333 bp (28 vs 30 days);
+  dlab measures τ between the caller's premium and payoff settlement instants. American-leg boxes (own
   CRR-4000): K 90/110, T 1, r 5%, q 2%, σ 20%: 19.72577925 vs European 19.02458849 (−361.94 bp); K 95/105, T .25, r 5%,
   q 0: 10.08750296 > D = 10 at a positive rate (HP-29's B ≥ D flag fires as a style artifact).
 - **HP stale claims:** "calibration/least_squares.py EXISTS" (stale table) — created in P7.
@@ -762,13 +901,13 @@ and §1.4 follow.
   | `sabr.price`, `hagan_vol` info, `SABRRisks`, `DensityCheck` | `"Q-model:sabr"`, model_id `"sabr"` |
   | `BackboneFit` | `"P"` (inference on observed history) |
   | `RecalibrationResult` | `"Q-model:heston"` |
-  | `CalibratedSurfaceAdapter.measure` | the source's label (`"Q-model-free"` surface interpolation; `"Q-model:<id>"` model) |
-  | `BoxQuote`, `BoxRatePoint` | `"traded"` |
+  | `CalibratedSurfaceAdapter.measure` | `"Q-model-free"` (surface source, `extrapolation=None`); `"Q-model:flat_wing"` (surface source with `extrapolation="flat"`); `"Q-model:<id>"` (model source) (RC3) |
+  | `BoxQuote`, `BoxRatePoint` | `"traded"` (dealer-run points included; BX7, owner question 34) |
   | `BoxCurves` (mixed) | pillars → ("traded",); interpolated → ("Q-model-free",) |
   | `DeviationReport` (mixed) | rates → ("traded",); deviations → ("traded", curve label) |
   | `hedge_cv_price`, `SELadder` | `"Q"`, model_id `"paths:hedge_cv:<estimator>"` |
   | `VolSwapStrike`, `IVMoments`, `CappedVariance` | `"Q-model:heston"` |
-  | `BrockhausLong` (mixed when inputs differ) | k_vol → (label of k_var, label of the variance input) |
+  | `BrockhausLong` (mixed when inputs differ) | k_vol → (label of k_var, label of the variance input); `model_dependent=True`, `tag="[H]"` |
 
 - **Dataclasses.** `@dataclass(frozen=True, kw_only=True)`; `eq=False` on every result type and every type with an
   ndarray field. Value types without ndarray fields keep `eq=True` and are exempt: `HestonParams`, `SABRParams`,
@@ -796,6 +935,12 @@ and §1.4 follow.
 
   Replication tests are marked `replication` (exact or approximate in the docstring); tests over 5 s are `slow`;
   timing guards `performance`.
+- **Persistence records (HP §8 Phase 2 "parameter-persistence schema draft", HP §9 Group 4 "no row written without a
+  measure tag", HP.C18).** `CalibrationResult`, `SliceFits`, `HestonFit`, `MertonFit`, `SABRFit`, `BoxRatePoint`,
+  `BoxCurves`, `DeviationReport` and `RecalibrationResult` have `to_record() -> dict` (plain JSON data; arrays as lists;
+  NaN as None; instants as ISO text) and every record carries a valid `measure` or `measures` entry
+  (`infra/test_p7_labels.py` checks it). The draft schemas (`calib_params`, `box_rates`) are written for owner review
+  in the runbook §8; SQL stays out of scope.
 - **Point-in-time rules.** (1) A warm start or a recalibration input dated after the quotes it is used with raises
   (CH10, RC2). (2) Box quotes with timestamp > asof are ignored and counted (BX4). (3) `asof` and `snapshot_id` are
   recorded on every fit and surface. (4) Simulations take an explicit μ and label (HE8, CV2). No backtest or forecaster
@@ -806,10 +951,13 @@ and §1.4 follow.
 **G0 re-verification (lead).** Every signature, field list and constant below was re-read with `git show 2cc035c:<path>`
 while this contract was written. At G0 the lead re-reads each item on the **Phase 6 close-out commit** (scripted probe
 `scratchpad/p7_w0/w0_api_probe.py`; results in the runbook §6) and patches this file before builders start. Phase 6
-touches `structures/{__init__, ladder, roll, pricing}.py`, `tests/infra/test_p4_imports.py`, `statarb/hedge_ratios.py`,
-`dlab/__init__.py`, `greeks/__init__.py`, `viz/__init__.py`, `pyproject.toml`, CI, ERRATA and the docs; nothing below is
-expected to move, but `solve_plug`'s P6 strike-range guard (pricers exposing `strike_range`) and the `dlab.__all__` tail
-must be re-read.
+touches `structures/{__init__, ladder, roll, pricing, marks, _schema}.py`, `tests/infra/test_p4_imports.py`,
+`statarb/hedge_ratios.py`, `dlab/__init__.py`, `greeks/__init__.py`, `viz/__init__.py`, `pyproject.toml`, CI, ERRATA and
+the docs; nothing below is expected to move, but `solve_plug`'s P6 strike-range guard (pricers exposing
+`strike_range`), the `dlab.__all__` tail and any Phase 6 viz pin must be re-read. **`structures/marks.py` (its two
+docstring lines describing `CalibratedSurfaceAdapter`, which B6 owns; the working tree already reads "Phase 7;
+QuoteLadder lives in ``structures.ladder`` (Phase 6)") and `structures/_schema.py` (P6 G9 docstring edits) are re-read
+on the P6 close-out commit; B6 merges onto the Phase 6 text, never the 2cc035c text.**
 - **`dlab.core`.** `result`: `GreekVector(delta, gamma, vega, theta, rho, extras={}, *, epsilon, vanna, volga, charm,
   veta, speed, zomma, color, ultima, vega_kind="sigma")`; `PricingResult(price, greeks=None, stderr=None,
   diagnostics={}, measure="Q", model_id=None)` (the label is validated only at construction: relabel by building a new
@@ -881,7 +1029,8 @@ must be re-read.
   strikes, vols, interpolation="linear_logk", extrapolation=None, name="per_leg")`, `ShiftedMarks(base, dv)`,
   `CalibratedSurfaceAdapter` (stub raising NotImplementedError "Phase 7"; `marks.__all__` exact, pinned by
   `structures/test_marks.py::test_module_exports` and `infra/test_p4_imports.py`). `pricing.BSMarksPricer(spot, r, q, T,
-  marks, leg_marks=EMPTY, name="bs_marks")` (measure "Q", vol_basis "bs_iv"), `HestonPricer(spot, r, q, T, kappa, theta,
+  marks, leg_marks=EMPTY, name="bs_marks")` (measure "Q", vol_basis "bs_iv"; role r is priced at
+  `leg_marks.get(r, marks)`; **no `strike_range` attribute**, so `solve_plug`'s P6 guard never fires for it), `HestonPricer(spot, r, q, T, kappa, theta,
   xi, rho, v0, name="heston")`, `variance_matched_sigma(sigma_atm, *, lam, mu_j, delta, eps=1e-8, allow_floor=False)`
   (raises when the floor binds), `implied_smile(pricer, strikes) -> SmileResult`. `roll.solve_plug(terms, pricer, *,
   bracket=DEFAULT_BRACKET, xtol=DEFAULT_XTOL, greeks=False, order=1, conventions=ConventionSet(), on_deep_leg="raise")
@@ -916,7 +1065,7 @@ must be re-read.
 - **Environment.** `.venv`: numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, pytest 9.2.0, hypothesis, and the P6
   `[stats]` packages (unused by P7). numpy-1.26 venv (`scratchpad/venv126`): numpy 1.26.4, scipy 1.11.4, `[test]` only
   (no matplotlib, pandas, hypothesis). scipy cross-version facts (CH-G5): `least_squares` `x_scale` default 1.0 (1.11.4)
-  vs `"jac"` (1.18.1); no `callback` on 1.11.4; `qmc.LatinHypercube(rng=...)` raises TypeError on 1.11.4
+  vs None (1.18.1, measured); no `callback` on 1.11.4; `qmc.LatinHypercube(rng=...)` raises TypeError on 1.11.4
   (`seed=Generator(0)` gives identical first rows (.8114, .3367, .2555, .5749, .9154) on both).
 - **Pinned — do not break (targeted lead edits only, §13.1):** `pricing/test_heston_quadrature.py::
   test_non_scalar_inputs_other_than_strike_raise`; `pricing/test_merton_mc.py` scalar-only rule;
@@ -942,9 +1091,9 @@ must be re-read.
 - No new extras, no new CI leg, no new pytest marker (P7 uses `replication`, `invariant`, `crossval`, `slow`,
   `performance`). Record the `.venv` and numpy-1.26 baselines (passed / skipped) at G0.
 - Verify on both venvs that the scipy APIs P7 relies on exist: `optimize.least_squares` (`method="trf"`, `bounds`,
-  `x_scale`, `loss="soft_l1"`), `interpolate.PchipInterpolator` / `CubicSpline(bc_type="natural")`,
+  `x_scale`), `interpolate.PchipInterpolator` / `CubicSpline(bc_type="natural")`,
   `integrate.quad` (infinite limits), `special.ndtri`, `special.gammaln`, `stats.ncx2` (oracle only),
-  `np.random.Generator.spawn` (numpy ≥ 1.25).
+  `np.random.Generator.spawn` (numpy ≥ 1.25), `np.busday_offset` (box fixtures). (`loss="soft_l1"` is not used in P7.)
 
 ### 1.2 New packages, stubs and test packages (lead)
 - `src/dlab/calibration/__init__.py` and `src/dlab/rates/__init__.py`: docstring and `__all__ = []` only (imports at
@@ -975,7 +1124,7 @@ Tokenize-based (reuse `tests/infra/test_repo_hygiene._code_only` to drop comment
 - Import-graph rules (module level unless stated): `vol/surface.py` imports no `dlab.calibration`, `dlab.structures`,
   `dlab.attribution`, `dlab.exposure` (any level) and imports `dlab.diagnostics`, `dlab.measures`, `dlab.greeks` only
   inside functions; `vol/sabr.py` imports `dlab.calibration` only inside `fit_smile`; `calibration/*` imports no
-  `dlab.structures`, `dlab.attribution`, `dlab.exposure`, `dlab.viz`; `rates/*` imports no `dlab.models`,
+  `dlab.structures`, `dlab.attribution`, `dlab.exposure`, `dlab.viz` **at any level** (function bodies included; FT3); `rates/*` imports no `dlab.models`,
   `dlab.calibration`, `dlab.structures`; `attribution/recalibration.py` imports no `dlab.structures` (P4 no-cycle pin)
   and imports `dlab.models.heston` only inside functions; `structures/marks.py` gains no module-level import;
   `models/paths.py` keeps the V1 bans (any level).
@@ -1014,23 +1163,30 @@ same wave and records the merge in the runbook. Builders never edit `_p7_oracle/
   `probe5_lhs_api.py`, `probe5b_lsq_versions.py`, `probe8_slice_reduced.py`, `probe10_dlab_heston_rt.py` without its
   dlab part; `sabr_merton/merton_ref.py`, `probe7_merton_fit.py`, `probe8_bug15.py`, `probe8b_se.py`,
   `probe10_merton_smile.py`, `probe11_flat.py`): the hand LHS (the CH4 algorithm), a reference IV-space LS fit over
-  oracle pricers, classical / sandwich SEs, the column-normalized Jacobian diagnostics, quote-set builders priced by the
+  oracle pricers, classical / sandwich SEs (HC0 on the weighted residual r, CH5), the column-normalized Jacobian
+  diagnostics, quote-set builders priced by the
   oracle (Merton series, vectorized Lewis Heston), the bug-#15 designs (seeded and sandwich), the Merton smile
   concavity table.
 - **heston** (`heston/hlib.py`, `g1_selfcheck_fj.py`, `g2_vega.py`, `g3_recal.py`, `g3b_goldens.py`, `g4_lib.py`,
   `g4b_slice3.py`, `g5_vectorize.py`, `g6_mc.py`, `g8_dlab_longT_table1.py` without its dlab part, `g9_misc.py`,
   `g10_trap.py`, `g11_calib_taylor.py`): the closed-form CF (with the ODE self-check), the original-paper CF (negative
   control), a composite-GL Lewis pricer (vectorized over K), FJ by closed form and by Λ minimization, ξ = 0 closed forms,
-  the FD four-way vega set at the HE-G3 point, the time-scaling and ρ_r + ε identities, CIR moments of ∫v, the
-  recalibration goldens and Taylor residual ladders, Eq. 27 and the parametric VRP, the conditional MC reference loop.
+  the FD four-way vega set at the HE-G5 point, the time-scaling and ρ_r + ε identities, CIR moments of ∫v, the
+  recalibration goldens and Taylor residual ladders, Eq. 27 and the parametric VRP, the conditional MC reference loop
+  (with the Brownian-coupled n / 2n step-bias difference, HE9).
 - **sabr** (`sabr_merton/sabr_ref.py`, `probe1_formula.py`, `probe2_exact_beta1.py`, `probe2b_otm.py`,
   `probe3_density.py`, `probe3b_cross.py`, `probe4_risks.py`, `probe5_fit.py`, `probe9_cubic_edge.py`,
   `probe12_misc.py`, `probe13_naive.py`): numpy Hagan with the stable z/x, a 60-digit `Decimal` Hagan, the cubic and the
   branch rule, Black-76, complex-step Greeks **through the series branch** (SB3), the BL density, the backbone OLS, the
-  Romano-Touzi mixing MC for β = 1.
+  Romano-Touzi mixing MC for β = 1, the brentq root of the FD density (SB-G11 K*), the SB-G13 / SB-G14 fits with the
+  stated strikes, weights and SE kind (`critic/r3_sabr.py`). **Do not port `probe9_cubic_edge.py` part (d)'s gamma** (complex-step Δ through
+  the log1p branch at |z| ≈ 2.5e-4; 9.6e-7 relative error, Appendix C F6): the SB-G8 gamma comes from the 60-digit
+  `Decimal` Hagan by a central second difference of the price (h_F = 1e-5·F, converged to 12 digits).
 - **rates** (`box_volswap_cv/g_box.py`, `g_box2.py`): box payoff and rates, conventions, the leg assembly, the HP-10 /
-  HP-29 tables, log-linear curves, the theo basis, a reference waterfall, CRR-4000 American legs.
-- **mc** (`g_mccv.py`): the per-path loop Δ / Γ control variates, the MS-05 table helper, regression βs, the SE ladder.
+  HP-29 tables, the cash-flow τ cases (T+0 / T+1 premium, weekend; BX-G3), log-linear curves, the theo basis (spot and
+  forward-starting), a reference waterfall, CRR-4000 American legs.
+- **mc** (`g_mccv.py`): the per-path loop Δ / Γ control variates, the MS-05 table helper, regression βs **with their OLS
+  SEs**, the SE ladder.
 - **varswap** (`g_volswap.py`, `g_volswap2.py`, `g_volswap3.py`, `g_cap.py`; the Lewis ATM from `heston/hlib.py`): the
   cancellation-free CIR transform with two quadrature splittings, moments for any v0, exact K_vol and Brockhaus-Long,
   the χ floor, the Bromwich capped expectation, an exact-CIR (noncentral χ²) simulation with Simpson ∫v.
@@ -1064,7 +1220,10 @@ American-chain refusal for SPY; quote-timestamp synchronization is not handled, 
 spread book, complex order book, box index, dealer runs) and the `BoxQuote` file-loader shape; (3) Treasury CMT /
 OIS / SOFR curve loaders and the HP-15 rule (literature magnitudes and the box-vs-curve sign are never test targets);
 (4) Hagan (2002) market-fit figures and the ν / ρ term-structure sanity check (proprietary data); (5) the ERRATA id map
-published at G0; (6) the G0 §0.6 re-verification record; (7) the `_p7_oracle` proposal merges. Each data section names
+published at G0; (6) the G0 §0.6 re-verification record; (7) the `_p7_oracle` proposal merges; (8) **persistence schema
+draft for owner review** (HP §8 Phase 2 deliverable): the `calib_params` and `box_rates` row layouts derived from
+`CalibrationResult.to_record()` / `BoxRatePoint.to_record()` (columns, types, the mandatory `measure` column, `asof`,
+`snapshot_id`, both box settlement instants), written at G10 from the landed records. Each data section names
 the skipped test that becomes live when data arrives (skip reasons start with "data-gated").
 
 ---
@@ -1079,7 +1238,7 @@ HP-31, VS-18, VS-23, ME-15, MS-12, BS-10, DO-20, DO-28, GV-15, GV-30. Gate G1a n
 ```python
 # vol/surface.py
 INTERPOLATIONS = ("pchip", "cubic", "linear"); EXTRAPOLATIONS = (None, "flat")
-FORWARD_SOURCES = ("parity", "snapshot"); PARITY_WEIGHTINGS = ("ols", "wls_spread"); DISCOUNT_SOURCES = ("snapshot", "parity")
+FORWARD_SOURCES = ("parity", "snapshot"); PARITY_WEIGHTINGS = ("ols", "wls_spread"); DISCOUNT_SOURCES = ("snapshot", "parity", "curve")
 WEIGHT_KINDS = ("vega", "unit", "spread"); ARBITRAGE_POLICIES = ("flag", "raise")
 SLICE_STATUS = ("ok", "no_quotes", "forward_unavailable", "too_few_nodes")
 NON_NODE_CODES = ("below_lower_bound", "above_upper_bound", "near_upper_bound", "at_lower_bound", "no_convergence",
@@ -1090,12 +1249,13 @@ FLAT_WING_LABEL = "Q-model:flat_wing"; MIN_NODES_DEFAULT = 3; CHECK_POINTS_DEFAU
 def build_surface(snapshot, *, forward="parity", discount="snapshot", parity_weighting="ols", filters=None,
                   weights="vega", interpolation="pchip", extrapolation=None, time_extrapolation=None,
                   arbitrage="flag", allow_american=False, min_nodes=MIN_NODES_DEFAULT,
-                  check_points=CHECK_POINTS_DEFAULT, snapshot_id=None) -> VolSurface
+                  check_points=CHECK_POINTS_DEFAULT, snapshot_id=None, discount_measure=None) -> VolSurface
 #   normative order SF2; filters None -> snapshot.filter_quotes() defaults, else a mapping of its keywords (unknown key
-#   raises naming filters); forward per SF3 (a float only for a single-expiry snapshot); snapshot_id None ->
+#   raises naming filters); forward per SF3 (a float only for a single-expiry snapshot); discount "snapshot" | "parity" |
+#   a core.curves.DiscountCurve (SF3; discount_measure labels its DF, default "Q"); snapshot_id None ->
 #   snapshot_content_id(snapshot)
 
-def snapshot_content_id(snapshot) -> str          # "sha256:" + 16 hex digits (CH9); deterministic, order-sensitive
+def snapshot_content_id(snapshot) -> str          # "sha256:" + 16 hex digits (CH9 canonical bytes); order-sensitive
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class SurfaceSlice:
@@ -1166,12 +1326,14 @@ smile), or from `_p7_oracle` model prices (Heston Lewis) packed into an `OptionC
 | SF-G2 smile round trip (HP.C06) | σ(k, τ) = 0.2 − 0.3k/(1 + 2τ) + 0.5k², S 100, r 4%, q 1.5%, τ ∈ {7/365, 30/365, .25, 1, 3}, 41 strikes rounded to cents over ±3·0.2√τ in k, `bs_chain(..., rel_spread=0.02, noise=0)`, F from the OLS parity fit: node IV = generating σ (measured 3.9e-15 with curve DF, 3.7e-15 with parity DF); \|F_par/F − 1\| (2.2e-16) | atol 1e-12; rtol 1e-12 |
 | accounting and statuses | n_in = n_nodes + Σ exclusions on a chain with injected missing, crossed, zero-bid and no-OTM rows; a one-node expiry has status `"too_few_nodes"` and node arrays of shape (1,); a one-pair expiry has `"forward_unavailable"` (parity `insufficient_pairs`) and NaN, never a fallback forward; the sweep never raises | exact |
 | SF-G3 parity weighting (HP-31) | S 100, r 4%, q 1.5%, T .5, strikes 60..140 step 2.5, σ = 0.2 − 0.25 ln(K/F) + 0.4 ln²(K/F), full spread max(.05, 4% of price), uniform noise within the half spread: rmse_F(WLS) < 0.8·rmse_F(OLS) over seeds 1000..1399 (measured 0.0330 vs 0.0524), `slow` if > 5 s with a non-slow 50-seed version at < 0.9 | as stated |
-| forward / discount routes | `forward="snapshot"` uses `snapshot.forward()`; a float on a multi-expiry snapshot raises naming forward; `discount="parity"` returns the fit DF; rows of one expiry with different r raise naming r; American raises naming style, `allow_american=True` sets the flag | exact |
+| forward / discount routes | `forward="snapshot"` uses `snapshot.forward()`; a float on a multi-expiry snapshot raises naming forward; `discount="parity"` returns the fit DF; `discount=DiscountCurve.flat(r)` gives DF = e^{−rτ}, `discount_source` "curve" and the `discount_measure` label (wiring); rows of one expiry with different r raise naming r; American raises naming style, `allow_american=True` sets the flag | exact; rtol 1e-15 |
+| node battery on the slice F / DF (SF8 a) | a `bs_chain` snapshot whose rows carry r, q inconsistent with the quotes (quotes priced at r 4%, q 1.5%; the snapshot rebuilt with r 2%, q 0%): with `forward="parity", discount="parity"` the node battery reports no parity / bound finding (it runs at the slice DF and q_τ), while the same `check_chain` call at the snapshot r, q (oracle-side negative control) does | exact |
+| snapshot id (CH9) | equal snapshots hash equal, including NaN bids produced as `np.nan` and as `0.0/0.0` (negative-sign NaN) and −0.0 vs 0.0; changing r, q, F, mid, style or multiplier of one row changes the id; asof given at second vs microsecond unit hashes equal | exact |
 | low vega and half spread | a deep-OTM node with code `"low_vega"` is kept with `use_in_fit=False`; iv_half_spread = (ask − bid)/(2·vega) (oracle) | rtol 1e-12 |
 | SF-G8 ρ = 0 symmetry (HP-03, HP-25) | Heston κ 2, θ = v0 .01, ξ .4, ρ 0, T .5, r = q = 0 (oracle Lewis prices at K = F·e^{±k}): \|iv(k) − iv(−k)\| at k = .05 / .1 / .2; iv = 0.094967665221 / 0.108150222482 / 0.133368832302 | 1e-10; atol 1e-9 |
-| SF-G6 interpolants (DO-20) | Heston κ 1.5, θ .04, ξ .8, ρ −.7, v0 .03; S 100, r 3%, q 1%, T .25; 9 nodes k = linspace(−.35, .25, 9) (oracle prices): `"linear"` has `butterfly_price` findings at the first three interior nodes (k = −.275, −.2, −.125; min d²C/dK² −0.150) and max IV error 0.745 vol pts vs the true smile on a 4001-point grid; `"pchip"` (0.522 vol pts, min density +7.06e-5) and `"cubic"` (0.146 vol pts, +7.45e-5) have no butterfly finding | signs exact; IV errors ≤ 1.5× measured |
+| SF-G6 interpolants (DO-20) | Heston κ 1.5, θ .04, ξ .8, ρ −.7, v0 .03; S 100, r 3%, q 1%, T .25; 9 nodes k = linspace(−.35, .25, 9) (oracle prices): `"linear"` has `butterfly_price` findings at the first three interior nodes (k = −.275, −.2, −.125; min d²C/dK² −0.150) and max IV error 0.745 vol pts vs the true smile on a 4001-point grid; `"pchip"` (0.522 vol pts, min density +7.06e-5) and `"cubic"` (0.146 vol pts, +7.45e-5) have no butterfly finding. The printed second-difference magnitudes depend on the difference grid (the linear interpolant's node kinks are Dirac-like: −0.0057 on a 401-point k grid; pchip / cubic minima +7.46e-5 / +7.86e-5 there) and are documentation only | signs exact; IV errors ≤ 1.5× measured |
 | nodes and extrapolation | node values reproduced; a query outside [K_min, K_max] with `extrapolation=None` raises ValueError naming K and the range; `"flat"` returns the edge IV with info measure `"Q-model:flat_wing"` | rtol 1e-15; exact |
-| SF-G5 Durrleman (Gatheral-Jacquier 2014 raw SVI a −0.0410, b 0.1331, ρ 0.3060, m 0.3586, σ 0.4153, τ 1; parameters quoted from memory, the test is self-validating) | `durrleman_g` on analytic w, w′, w″: min g = −0.032864 at k = 0.8793; g < 0 exactly on [0.6425, 1.2569] (grid 1e-4); the Durrleman density g/√(2πw)·e^{−d₋²/2} at k 0.8793 (−4.828657e-5) equals the oracle's BS-price second difference (−4.828652e-5). Surface level: a chain from that SVI (81 strikes, k ∈ [−1, 2], `"cubic"`) has `butterfly_durrleman` findings only inside k ∈ [0.55, 1.35] and at least one inside [0.7, 1.2] | atol 1e-5; ends ±2e-4; rtol 1e-5; exact |
+| SF-G5 Durrleman (Gatheral-Jacquier 2014 raw SVI a −0.0410, b 0.1331, ρ 0.3060, m 0.3586, σ 0.4153, τ 1; parameters quoted from memory, the test is self-validating) | `durrleman_g` on analytic w, w′, w″: min g = −0.032864 at k = 0.8793; g < 0 exactly on [0.6425, 1.2569] (grid 1e-4); the strike-space Durrleman density g/(K√(2πw))·e^{−d₋²/2} (F = 1, K = e^k) at k 0.8793 (−4.828657e-5) equals the oracle's undiscounted BS-price second difference ∂²C/∂K² (−4.828654e-5 at h = 1e-4·K). The log-moneyness density g/√(2πw)·e^{−d₋²/2}, without 1/K, is −1.163326e-4: compare like with like (Appendix C F5). Surface level: a chain from that SVI (81 strikes, k ∈ [−1, 2], `"cubic"`) has `butterfly_durrleman` findings only inside k ∈ [0.55, 1.35] and at least one inside [0.7, 1.2] | atol 1e-5; ends ±2e-4; rtol 1e-5; exact |
 | SF-G7 calendar | two expiries at the same k: σ .30 at τ .25 and .14 at τ 1 (w .0225 > .0196) → a `"calendar"` finding; equal IVs (w increasing) → none; `arbitrage="raise"` raises `SurfaceArbitrageError` carrying the report | exact |
 | Lee | `lee_slope_ok`: SVI wing slopes b(1 ± ρ) = 0.1738 / 0.0924 pass; 2.5 fails; the flat wing's slope is 0 | exact |
 | node battery wiring | a butterfly injected at a node (+3% of the middle call) yields a `"node:B10.call_convex"` finding; a clean BS chain yields none | exact |
@@ -1193,7 +1355,7 @@ decision R3; ERRATA MS-33, MS-34, HP-30, HP-33. Gate G2a needs G0-calib; `QuoteS
 ```python
 # calibration/least_squares.py
 SPACES = ("iv", "vega_scaled_price", "price"); SCOPES = ("per_slice", "joint")
-SE_KINDS = ("auto", "classical", "sandwich"); LOSSES = ("linear", "soft_l1")
+SE_KINDS = ("auto", "classical", "sandwich"); LOSSES = ("linear",)          # soft_l1 deferred (CH3)
 RESULT_STATUS = ("converged", "not_converged", "all_starts_failed", "insufficient_quotes")
 PENALTY_IV = 1.0; COND_WARN = 1e2; CORR_FLAG = 0.95; DEFAULT_N_STARTS = 5; VOL_POINTS = 100.0
 class IdentifiabilityWarning(UserWarning): ...
@@ -1229,9 +1391,11 @@ class CalibrationProblem:
 def calibrate(problem, *, scope="per_slice", x0=None, n_starts=DEFAULT_N_STARTS, seed=DEFAULT_SEED, warm_start=None,
               se="auto", ftol=1e-12, xtol=1e-12, gtol=1e-12, max_nfev=None) -> CalibrationResult | SliceFits
 #   scope "joint" -> CalibrationResult; "per_slice" -> SliceFits (child seeds make_rng(seed) -> spawn(n_slices), recorded);
-#   x0: mapping of free parameters; warm_start: CalibrationResult (joint) or SliceFits (per slice)
+#   x0: mapping of free parameters; warm_start: CalibrationResult (joint), SliceFits (per slice) or a fit object with
+#   .result (CH10); the model seed start runs only when neither x0 nor warm_start is given (CH4)
 def latin_hypercube(n, lb, ub, *, seed=DEFAULT_SEED, log_scale=None) -> tuple[np.ndarray, dict]   # CH4 algorithm
-def identifiability(problem, params, *, scope="joint", noise_sd=None, noise_space=None) -> IdentifiabilityReport
+def identifiability(problem, params, *, noise_sd=None, noise_space=None) -> IdentifiabilityReport
+#   one joint design over all of problem.quotes (CH6); a single slice: build the problem on quotes.select([i])
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class StartRecord:
@@ -1257,18 +1421,25 @@ class CalibrationResult:
     measures: Mapping[str, tuple[str, ...]]; units: Mapping[str, str]; warnings: tuple[str, ...]
     diagnostics: Mapping[str, Any]                # optimizer_warnings, multistart_dispersion, model check output,
                                                   # dropped_quote_counts, warm_start provenance, nfev
-    def model_smile(self, K, tau)                 # R1: model IV at a fitted slice tau (exact), at that slice's F, DF
+    model: ModelSpec | None = field(default=None, repr=False)   # the fitted spec (CH9); NOT serialized by to_record
+    def model_smile(self, K, tau, *, return_info=False)   # R1: model IV at a fitted slice tau (exact), at that slice's
+                                                  # F, DF, through self.model; model None -> ValueError naming model; a
+                                                  # non-invertible model price -> NaN, code in info (CH9)
     def forward(self, tau) -> float
-    def to_record(self) -> dict
+    def to_record(self) -> dict                   # JSON data with measures; excludes model
     @classmethod
-    def from_record(cls, record) -> CalibrationResult
+    def from_record(cls, record, *, model=None) -> CalibrationResult
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class SliceFits:
     results: tuple[CalibrationResult, ...]; taus: np.ndarray; status: np.ndarray; param_names: tuple[str, ...]
     params_table: np.ndarray                      # (n_slices, n_params), NaN for failed slices
     model_id: str; measures: Mapping[str, tuple[str, ...]]; warnings: tuple[str, ...]; diagnostics: Mapping[str, Any]
-    def model_smile(self, K, tau); def forward(self, tau) -> float
+    model: ModelSpec | None = field(default=None, repr=False)   # as CalibrationResult.model (each child carries it too)
+    def model_smile(self, K, tau, *, return_info=False); def forward(self, tau) -> float
+    def to_record(self) -> dict
+    @classmethod
+    def from_record(cls, record, *, model=None) -> SliceFits
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class IdentifiabilityReport:
@@ -1300,15 +1471,17 @@ Harness tests use model specs built in the test from **upstream** pricers (`mode
 | toy model (model-agnostic harness) | a BS smile model σ(k) = a + b·k, once as `iv_slice` and once as `price_slice` (Black-76): noise-free round trip from every LHS start | rtol 1e-10 |
 | CH-G1 Merton noise-free | quotes from the oracle series (σ .15, λ .6, μ_J −.12, δ .10; S 100, r 3%, q 1%; τ .25 / .5 / 1 × 13 k ∈ [−.3, .2]; OTM; vega weights; bounds σ [.01, 2], λ [0, 5], μ_J [−1, 1], δ [.01, 1]; LHS seed 0, 5 starts): every LHS start recovers the truth (measured max relative error 6.4e-14 / 1.4e-9 / 7.6e-14 / 2.7e-12 / 1.1e-11) on both venvs (CH-G5: parameters agree across scipy 1.11.4 / 1.18.1; no nfev / status assertion) | rtol 1e-6 |
 | CH-G3 LHS | one point per stratum per dimension; seed 0 equals the oracle's CH4 algorithm draws; `seed=None` replays from `seed_info`; a Generator is recorded as "generator"; log-uniform for `log_scale` names (lb > 0 required) | atol 1e-15 |
-| CH5 SE formulas | an exactly linear toy model (IV = a + b·k with iid noise in the data): classical SE equals the OLS SE and HC1 the White HC1 SE computed by the oracle's numpy formulas; `se="auto"` picks HC1 for vega weights and classical for unit weights | rtol 1e-8 |
-| CH-G2 SE coverage (`slow`; MS-33) | Merton as CH-G1, iid IV noise .002, 40 seeds (10000..10039), start truth × (1.1, 1.1, .9, 1.1): vega weights — sandwich/MC-sd ∈ [0.7, 1.45] for every parameter (measured .99–1.16) and classical/MC-sd > 1.3 for σ (1.52); unit weights — classical/MC-sd ∈ [0.5, 2.0] (measured .92 / .86 / .71 / .64) | as stated |
-| CH-G4 identifiability at the truth (no fit; HP-30) | `identifiability` with unit weights on a Heston spec over `heston.price` (κ 1.5, θ .04, ξ .6, ρ −.7, v0 .03; S 100, r 3%, q 1%; 11 strikes k = linspace(−2.5, 1.5, 11)·0.2√τ): single slices τ .1 / .5 / 2 → cond_n > 1e2 (1.98e3 / 4.64e2 / 1.36e3), \|corr(θ, v0)\| > 0.99, `weakly_identified`; joint (.1, .25, .5, 1, 2) → cond_n < 2e1 (4.51) and not weakly identified; joint (.25, 1) < 2e1 (5.47); single slices with κ, θ fixed → cond_n < 1e1 (1.86 / 2.74 / 2.16); `noise_sd=.002` SEs at τ .5 (5 free): relative κ, θ, v0 > 1 | as stated |
-| CH2 spaces | Merton noise-free: `"iv"`, `"vega_scaled_price"` and `"price"` all recover the truth (rtol 1e-6); `slow`: over 25 seeds (MS-34 design, 3 expiries OTM, vega weights) the rms error ratio iv / vega_scaled_price per parameter ∈ [0.8, 1.25] (measured .0056 / .2939 / .0556 / .0356 vs .0056 / .2953 / .0538 / .0351) | as stated |
+| CH5 SE formulas | an exactly linear toy model (IV = a + b·k with iid noise in the data): classical SE equals the OLS SE and HC1 the White HC1 SE computed by the oracle's numpy formulas, **under non-uniform (vega) weights as well as unit weights** (the HC0 meat uses the weighted residual r, so it equals the WLS sandwich Aᵀdiag(w²e²)A; an implementation on `iv_error` fails this row); `se="auto"` picks HC1 for vega weights and classical for unit weights | rtol 1e-8 |
+| CH-G2 SE coverage (`slow`; MS-33) | Merton as CH-G1, iid IV noise .002, 40 seeds (10000..10039), `x0` = truth × (1.1, 1.1, .9, 1.1) with `n_starts=0` (one start per fit, CH4): vega weights — sandwich/MC-sd ∈ [0.7, 1.45] for every parameter (measured .99–1.16) and classical/MC-sd > 1.3 for σ (1.52); unit weights — classical/MC-sd ∈ [0.5, 2.0] (measured .92 / .86 / .71 / .64) | as stated |
+| CH-G4 identifiability at the truth (no fit; HP-30) | `identifiability` with unit weights on a Heston spec over `heston.price` (κ 1.5, θ .04, ξ .6, ρ −.7, v0 .03; S 100, r 3%, q 1%; 11 strikes k = linspace(−2.5, 1.5, 11)·0.2√τ): single slices τ .1 / .5 / 2 → cond_n > 1e2 (1.98e3 / 4.64e2 / 1.36e3), \|corr(θ, v0)\| > 0.99, `weakly_identified`; joint (.1, .25, .5, 1, 2) → cond_n < 2e1 (4.51) and not weakly identified; joint (.25, 1) < 2e1 (5.47); single slices with κ, θ fixed → cond_n < 1e1 (τ .1 / .5 / 2: 2.74 / 1.86 / 2.16); `noise_sd=.002` SEs at τ .5 (5 free): relative κ, θ, v0 > 1 | as stated |
+| CH2 spaces | Merton noise-free: `"iv"`, `"vega_scaled_price"` and `"price"` all recover the truth (rtol 1e-6); `slow`: over 25 seeds (MS-34 design, 3 expiries OTM, vega weights, `x0` = the FT-G4 start, `n_starts=0`) the rms error ratio iv / vega_scaled_price per parameter ∈ [0.8, 1.25] (measured .0056 / .2939 / .0556 / .0356 vs .0056 / .2953 / .0538 / .0351) | as stated |
 | CH2 / CH8 penalties and drops (HP-33) | a NaN market IV is dropped and counted in `QuoteSet.diagnostics`; a spec returning NaN prices in a parameter corner gives `n_penalized_evals` > 0 and a finite fit; a spec returning NaN everywhere gives status `"all_starts_failed"`, NaN params and a warning; nothing raises from least_squares | exact |
-| CH5 bounds and unidentified columns | flat BS smile (IV .2; τ .25 / .5 / 1; K/F .8 … 1.2) fitted with the Merton spec: λ̂ at 0 → `at_bound` ∋ lam, `unidentified` ⊇ {mu_j, delta}, their SEs NaN, \|σ̂ − .2\| ≤ 1e-4, jump variance λ(μ² + δ²) ≤ 1e-4 | as stated |
-| CH6 / CH7 scope | `scope="per_slice"` returns `SliceFits` with one result per slice and per-slice warnings; a slice with fewer quotes than free parameters has status `"insufficient_quotes"` and NaN; a joint problem with n ≤ p raises naming quotes; `IdentifiabilityWarning` emitted exactly once per weakly identified result (`pytest.warns`) | exact |
-| CH9 result | labels validate (`params` / `model_iv` `"Q-model:<id>"`, `market_iv` `"traded"`, residuals mixed); immutability; `rmse_*` reproduce from the per-quote fields; `to_record()` survives `json.dumps` / `json.loads` and `from_record` round-trips every field | exact / rtol 1e-12 |
-| CH10 warm start | a prior dated after `quotes.asof` raises naming warm_start; a different model_id or param_names raises; a warm start on the same data reproduces the prior's parameters with no more model calls than the cheapest LHS start | rtol 1e-8 |
+| CH5 flat smile (weak identification, not a bound) | flat BS smile (IV .2; τ .25 / .5 / 1; K/F .8 … 1.2) fitted with the Merton spec from the variance-matched start and from (0.19, 0.1, 0, 0.05) (`n_starts=0`): only the invariant outcomes are asserted: \|σ̂ − .2\| ≤ 1e-4, jump variance λ̂(μ̂² + δ̂²) ≤ 1e-4, one `IdentifiabilityWarning`, `identified` False (cond_n > `COND_WARN` or a relative SE > 1). λ̂ itself is not asserted (`probe11_flat.py`: 0.0638 / 0.0307, `active_mask` all 0) | as stated |
+| CH5 zero columns (deterministic) | the same quotes with `fixed={"lam": 0.0}`: the μ_J and δ Jacobian columns are exactly zero → `unidentified` == ("mu_j", "delta"), their SEs NaN, the σ SE finite, `identified` False (CH6: non-empty `unidentified`), one `IdentifiabilityWarning` | exact |
+| CH5 at-bound snap | a toy `iv_slice` model IV = a + b·k on data generated with b = 0.3 and bounds b ∈ [−1, 0.1] (unconstrained optimum outside the box): b̂ = 0.1 exactly after the snap, `at_bound` == ("b",), SE(b) NaN, SE(a) from the Jacobian at the snapped point (oracle formula) | rtol 1e-10; exact |
+| CH6 / CH7 scope | `scope="per_slice"` returns `SliceFits` with one result per slice and per-slice warnings; a slice with fewer quotes than free parameters has status `"insufficient_quotes"` and NaN; a joint problem with n ≤ p raises naming quotes; `IdentifiabilityWarning` emitted exactly once per weakly identified result (`pytest.warns`); `identifiability` has no `scope` keyword (inspect) | exact |
+| CH9 result | labels validate (`params` / `model_iv` `"Q-model:<id>"`, `market_iv` `"traded"`, residuals mixed); immutability; `rmse_*` reproduce from the per-quote fields; `to_record()` survives `json.dumps` / `json.loads`, carries `measures`, and `from_record(rec, model=spec)` round-trips every serialized field; `model_smile` on the rebuilt result equals the original's, and raises ValueError naming model after `from_record(rec)` without `model`; `result.model is spec` after a fit; `model` is absent from the record | exact / rtol 1e-12 |
+| CH10 warm start | a prior dated after `quotes.asof` raises naming warm_start; a different model_id or param_names raises; a `HestonFit`-like object with `.result` is unwrapped; a bare parameter mapping as `warm_start` raises naming warm_start; a warm start on the same data with `n_starts=0` runs exactly one start (no model seed start, CH4) and reproduces the prior's parameters with no more model calls than the cheapest LHS start | rtol 1e-8; exact |
 | CH11 validation | lb ≥ ub, non-finite bounds or x0, x0 outside bounds, duplicate / unknown names, `fixed` not in param_names, unknown space / scope / se / loss, a model_id with whitespace: each raises ValueError naming the argument; fixed parameters are unchanged after a fit | exact |
 | call counts (performance contract) | a counting toy spec on a 5-slice problem: one `price_slice` call per slice per residual evaluation and one `implied_vol` call per evaluation (monkeypatched spy); `n_model_calls` equals the spy count | exact |
 | CH12 `model_chain` | the same seed gives bit-identical quotes; `seed=None` replays from `diagnostics["seed"]`; F unset; with noise 0 the parity fit recovers F | exact; rtol 1e-12 |
@@ -1343,8 +1516,9 @@ class HestonParams:                               # HE2; eq=True, hashable
 def price_grid(S, K, T, r, q=0.0, right="call", *, params, v0=None, greeks=False, quad_tol=1e-12,
                max_nodes=2**18) -> PricingResult
 #   HE4 / HE5; params must be Q-labelled (a "P" HestonParams raises naming params); v0 overrides params.v0 (array OK);
-#   diagnostics: engine "grid", quad_converged (per cell), quad_error_estimate (per cell), n_cf_table_passes, nan_cells,
-#   feller flags, kappa_minus_rho_xi, sensitivity_units, warnings
+#   diagnostics: engine "grid", quad_converged (per cell), quad_error_estimate (per cell), n_cf_table_passes,
+#   n_refinements (mapping T -> adaptive doublings of that group), nan_cells, feller flags, kappa_minus_rho_xi,
+#   sensitivity_units, warnings
 
 def vega_report(S, K, T, r, q=0.0, right="call", *, params, include_bs_vega=False, quad_tol=1e-12) -> HestonVegaReport
 @dataclass(frozen=True, kw_only=True, eq=False)
@@ -1375,21 +1549,22 @@ def price_mc_vr(S, K, T, r, q=0.0, right="call", *, params, estimator="condition
 | check | content | tolerance |
 |---|---|---|
 | HE2 `HestonParams` | invalid / ±inf / NaN / bool fields raise naming the field; κ 2, θ .04, ξ .4 (margin −2.8e-17) is `feller_ok`; κ 1.5, θ .06, ξ .8 has margin −0.46, `feller_ok` False, no exception, no warning; `heston.price(**p.as_kwargs())` equals the explicit-keyword call bit for bit; equal values hash equal; a "P" label needs lam; `to_p` / `from_p` round trip; κ*θ* invariant; Feller margin identical under P and Q; HE-G12: κ_P 3, θ_P .03, λ −1 → κ* 2, θ* .045 | exact; rtol 1e-14 |
-| HE-G1 grid vs scalar engine | a (S × K × T × v0) grid (S 80..120, K 60..140, T ∈ {1/365, 7/365, .25, 1, 5}, v0 ∈ {.01, .04, .09}) equals a loop of `heston.price` calls; the Phase 1 stress lattice (τ 1h / 1d / 7d, K = 0.01·S, κ − ρξ < 0) matches the Lewis oracle; NaN cells propagate cell by cell; R1 shapes for 0-d, (1,), (n,), 2-D | 2e-12·(S e^{−qT} + K e^{−rT}); 1e-11·S; exact |
-| HE-G2 exact identities | homogeneity V(S_i, K) = (S_i/S0)·V(S0, K·S0/S_i) on 241 spots (measured 1.26e-13); time scaling V(τ, r, q; κ, θ, ξ, ρ, v0) = V(cτ, r/c, q/c; κ/c, θ/c, ξ/c, ρ, v0/c) at c ∈ {0.25, 3, 4, 12} (S 100, K 80 / 100 / 120, T .75, r .04, q .015, κ 2, θ .04, ξ .5, ρ −.7, v0 .03; V = 22.2082270216 / 6.8328269046 / 0.4393639827); ρ_r + ε = −τV with analytic ε | 1e-11·(S e^{−qT} + K e^{−rT}); rtol 2e-6 |
-| HE-G3 CF caching (HE4) | a monkeypatched counter of the CF-table pass: one pass per (T, parameter set) for a 50-strike × 41-spot × 3-v0 call; the S, r, q, v0 Greek bumps add no pass; T and parameter bumps add one each; a repeated call is bitwise identical | exact |
+| HE-G1 grid vs scalar engine | a (S × K × T × v0) grid of 5 S (80..120) × 9 K (60..140) × 5 T ({1/365, 7/365, .25, 1, 5}) × 3 v0 ({.01, .04, .09}) equals a loop of 75 `heston.price` calls (one 9-strike vector per (S, T, v0); 15–30 ms each); the Phase 1 stress lattice (τ 1h / 1d / 7d, K = 0.01·S, κ − ρξ < 0) matches the Lewis oracle; NaN cells propagate cell by cell; R1 shapes for 0-d, (1,), (n,), 2-D | 2e-12·(S e^{−qT} + K e^{−rT}); 1e-11·S; exact |
+| HE-G2 exact identities | homogeneity V(S_i, K) = (S_i/S0)·V(S0, K·S0/S_i) on 241 spots (measured 1.26e-13); time scaling V(τ, r, q; κ, θ, ξ, ρ, v0) = V(cτ, r/c, q/c; κ/c, θ/c, ξ/c, ρ, v0/c) at c ∈ {0.25, 3, 4, 12} (S 100, K 80 / 100 / 120, T .75, r .04, q .015, κ 2, θ .04, ξ .5, ρ −.7, v0 .03; V = 22.2082270216 / 6.8328269046 / 0.4393639827); ρ_r + ε = −τV with analytic ε and the HE5 bump ρ_r, asserted as \|ρ_r + ε + τV\| ≤ 2e-6·(\|ρ_r\| + \|ε\|) (measured with the committed steps 2.2e-7 / 1.3e-6 / 1.9e-6 absolute, i.e. ≤ 1.3e-7 of \|ρ_r\| + \|ε\| but 5.8e-6 of τV at K 120, so no rtol on τV; Appendix C F4) | 1e-11·(S e^{−qT} + K e^{−rT}); as stated |
+| HE-G3 CF caching (HE4) | a monkeypatched counter of the CF-table pass (one evaluation of C(u), D(u) on one node set): (a) the counter equals `diagnostics["n_cf_table_passes"]`; (b) **prices only** on a 50-strike × 41-spot × 3-v0 call at T ∈ {.25, 1} (0.23–0.52 s per T group measured): per T group, passes = 1 + `diagnostics["n_refinements"][T]` (the adaptive doublings; the committed engine refines once at every tested T: 2 table passes per solve, measured), so ≤ 1 + the refinement cap and independent of the 6150 S × K × v0 elements; (c) `greeks=True` on a **small** grid (5 K × 4 S × 3 v0, one T; the claim is that the count does not depend on the element count, and the per-element trig product of 18 bump valuations costs 3–7 s per T group on 6150 elements, `t_grid_cost.py`) adds exactly 2 passes per bumped quantity among T, κ, θ, ξ, ρ (up and down states on the base nodes: 10 per T group) and none for the S, r, q, v0 bumps, and the same count holds on a 2 K × 2 S × 1 v0 grid; (d) a repeated call is bitwise identical (Appendix C F3) | exact |
 | HE-G4 ξ = 0 closed forms (S 100, K 110, T 1, r .03, q 0, κ 1.5, θ .05, v0 .03) | price 5.258500920139, v̄ .039641735469, dv0 50.550536867020, dtheta 47.053722444961, parallel_var 97.604259311982 (= vega_BS/(2σ̄)), vega_sqrt_v0 17.511219640713, d_sqrt_theta 21.043064396268, parallel_vol 38.554284036981, dkappa 0.383627771408, drho 0; one-sided dxi at ξ → 0⁺ with ρ −.6: −1.52666 | rtol 1e-6; dxi rtol 1e-4 |
 | HE-G5 four-way vega at a general point (S 100, K 80 / 100 / 120, T .75, r .04, q .015, κ 2, θ .04, ξ .5, ρ −.7, v0 .03; oracle FD h 1e-5) | dv0 [17.3256181, 44.62131987, 16.34236791]; dtheta [13.87277584, 45.4569472, 18.31474414]; dxi [0.6735585, −1.57528167, −0.92252641]; drho [−0.5533418, 0.15697313, 1.59105235]; dkappa [−0.03170626, 0.29211281, 0.14668483]; rho_r [52.94870354, 44.82864434, 7.10561356]; epsilon [−69.60487381, −49.95326452, −7.43513655]; theta [−3.22922845, −5.32979874, −1.63688633]; vega [6.00177017, 15.45727862, 5.66116231]; parallel_var [31.19839395, 90.07826708, 34.65711205]; parallel_vol [11.5508805, 33.64005751, 12.98705996]; vega = 2√v0·dv0; analytic vs FD dv0 / dtheta; units present on every field and every grid extra | rtol 2e-6; 2e-6; 1e-6 |
 | HE-G5 Euler identity (non-tautological) | −τΘ = r·ρ_r + q·ε + κ·dκ + θ·dθ + ξ·dξ + v0·dv0 at the HE-G5 point: LHS [2.42192134, 3.99734906, 1.22766475] (measured residual 6.6e-7 for the current extras, 1.8e-8 independent) | atol 1e-5 |
 | HE-G6 `bs_vega_at_model_iv` (opt-in) | model IV 0.2310539304 / 0.1735664292 / 0.1334702775 and BS vega 14.5051422306 / 33.4871359988 / 13.5987396771 at the HE-G5 point; `GreekVector.vega` unchanged | rtol 1e-8 |
 | HE-G7 Forde-Jacquier (MS-02) | κ 2, θ = v0 .04, ξ .4, ρ −.7: σ∞ 0.1932398480; forward-ATM IVs (S = K = 100, r = q = 0) from `price_grid` + `implied_vol` at T 1 / 5 / 10 / 30 / 60 / 120: 0.1861284491 / 0.1888156323 / 0.1906522268 / 0.1922799793 / 0.1927467973 / 0.1929899720; \|IV(60) − σ∞\| < 1e-3 while \|IV(60) − √θ\| > 5e-3; log-log slope of \|IV − σ∞\| over T 30..120 ∈ [−1.1, −0.85] (−0.971); a quadratic-in-1/T extrapolation of IV² over T 10..120 within 1e-5 of σ∞ (−1.55e-6). Feller-violating κ 1.5, θ .06, ξ .8, ρ −.5, v0 .03: σ∞ 0.2289164388, IVs 0.1754592070 / 0.2056827844 / 0.2150792993 / 0.2235628166 / 0.2261194894 / 0.2274849637, extrapolation within 1e-4 (−4.68e-5). ξ .1, ρ 0: σ∞ 0.1999843793, IV(120) 0.1999715452. σ∞ does not depend on v0; κ − ρξ ≤ 0 → NaN with the code | rtol 1e-9; atol 1e-9; as stated |
-| HE-G8 battery carry-overs (HP.C05) | ρ = 0 smile symmetry in k = ln(K/F) (κ 2, θ = v0 .01, ξ .4, T .5; values in SF-G8) through `price_grid`; negative control: the oracle's original-paper CF on 300 τ ∈ [0.1, 15] (S = K = 100, r 0) gives NaN or deviates > 1e-3 at ≥ 50 points on the three stress sets (κ .5 ξ 1 ρ −.9: 193 NaN; κ 1.5 ξ 1.5 ρ −.7: 258; κ 2 ξ .4 ρ −.7: 137) while `price_grid` matches the Lewis oracle at every τ (adjacent smooth prices legitimately move up to 0.53, so "no jumps > tol" is not used; HP-22); ∂V/∂θ* > 0 with converged quadrature on a (K, T) grid | 1e-10; 1e-11·S; sign |
+| HE-G8 battery carry-overs (HP.C05) | ρ = 0 smile symmetry in k = ln(K/F) (κ 2, θ = v0 .01, ξ .4, T .5; values in SF-G8) through `price_grid`; negative control: the oracle's original-paper CF on 300 τ ∈ [0.1, 15] (S = K = 100, r = q = 0, θ = v0 = .04 for all three sets) gives NaN or deviates > 1e-3 at ≥ 50 points on the three stress sets (κ .5 ξ 1 ρ −.9: 193 NaN; κ 1.5 ξ 1.5 ρ −.7: 258; κ 2 ξ .4 ρ −.7: 137) while `price_grid` matches the Lewis oracle at every τ (adjacent smooth prices legitimately move up to 0.53, so "no jumps > tol" is not used; HP-22); ∂V/∂θ* > 0 with converged quadrature on a (K, T) grid | 1e-10; 1e-11·S; sign |
 | HE-G9 paths (HE8) | κ 2, θ = v0 .04, ξ .4, T 1, 400 steps: E[∫v] = θT + (v0 − θ)(1 − e^{−κT})/κ within z_B over the tested cells; Var(∫v) = 6.0921020e-4 (oracle closed form; MC 6.127e-4) within z_B·SE plus a 2% Euler budget; seed replay bitwise; batch-size invariance; `seed=None` replays; a Q label with μ ≠ r − q raises naming mu; Q parameters under "P" without lam raise naming lam; a Feller-violating set runs finite with the flag | z_B(m, .01); exact |
-| HE-G10 variance reduction (HE9) | ATM call S = K = 100, T 1, r 3%, q 0, 50k paths, 64 steps, fixed seed. Feller-boundary set (κ 2, θ = v0 .04, ξ .4, ρ −.7; CF 9.0987244916): VR vs plain ≥ 2 (cv_terminal, measured 3.8), ≥ 2 (conditional, 3.7), ≥ 10 (conditional_cv, 23.5). Feller-violated (κ 1, ξ .8; CF 7.8476025805): ≥ 1.5 (2.4), ≥ 5 (10.9), ≥ 20 (47.9); calls and puts | as stated |
-| HE-G11 CF ↔ MC (HP-32) | (a) Feller-boundary set, `conditional_cv`, 100k paths, 64 steps: \|MC − CF\| ≤ 4·SE with no absolute slack (measured bias −0.004, SE 0.0072); (b) `slow`: Feller-violated set, bias(n)/bias(2n) ∈ [1.5, 3.5] for n = 16, 32, 64 (measured 2.37 / 2.32 / 2.49) and the bias decreasing to ≈ +0.033 at 128 steps. The legacy `test_heston_cf_vs_full_truncation_mc` stays as is | as stated |
+| HE-G10 variance reduction (HE9) | ATM S = K = 100, T 1, r 3%, q 0, 50k paths, 64 steps, fixed seed. **Calls:** Feller-boundary set (κ 2, θ = v0 .04, ξ .4, ρ −.7; CF 9.0987244916): VR vs plain ≥ 2 (cv_terminal, measured 3.7–3.8), ≥ 2 (conditional, 3.6–3.7), ≥ 10 (conditional_cv, 22.6–23.8). Feller-violated (κ 1, ξ .8; CF 7.8476025805): ≥ 1.5 (2.4), ≥ 5 (10.6–11.1), ≥ 20 (45.9–48.2). **Puts** (the conditional put is the BS put at (S_eff, σ_eff), not parity on the conditional call): Feller-boundary ≥ 2 (3.75–3.79), ≥ 1.3 (1.79–1.85), ≥ 10 (23.1–23.9); Feller-violated ≥ 2 (4.67–4.79), ≥ 1.2 (1.51–1.58), ≥ 40 (91.4–93.0). The call floors do not hold for puts under `"conditional"` (Appendix C F1); the ranges span the readers' run and two critic seeds (puts: the two critic seeds) | as stated |
+| HE-G11 CF ↔ MC (HP-32) | (a) Feller-boundary set, `conditional_cv`, 100k paths, 64 steps: \|MC − CF\| ≤ 4·SE with no absolute slack (measured bias −0.004, SE 0.0072); (b) `slow`: Feller-violated set, `step_bias=True` (Brownian-coupled, HE9) at n = 16, 32, 64 gives d_n = P_n − P_2n; assert d_16/d_32 and d_32/d_64 ∈ [1.5, 3.5] (≈ 2.40 / 2.22 from the HP-32 ladder: d = 0.262 / 0.109 / 0.049), each ratio asserted only when its denominator satisfies \|d_2n\| ≥ 5·SE(d_2n) (coupled SE; otherwise the ratio is reported, not asserted), and `diagnostics["step_bias_coupling"] == "coupled"`; MC − CF at 128 steps ≈ +0.033 is reported (documentation). The legacy `test_heston_cf_vs_full_truncation_mc` stays as is | as stated |
+| HE9 coupling (non-slow wiring) | `step_bias=True` at n = 8, 5k paths: the reported price equals the `step_bias=False` price bit for bit; the coupled pair's n-step leg equals the oracle's n-step loop on the summed fine normals Z_c,k = (Z_{2k} + Z_{2k+1})/√2 of children 2 and 3, and its 2n-step leg the oracle's 2n-step loop on the same children; the paired SE and the SE of an independent-run difference are both reported (documentation, not asserted: their ratio was not measured at design time) | exact; rtol 1e-12 |
 | HE1 frozen engines | `heston.price` / `price_mc` signatures equal the §0.6 text (inspect); `pricing/test_heston_quadrature.py`, the Heston tests of `tests/test_models_and_statarb.py` and the Phase 4 anchors (T1 13.8086%, F2 6.7993) unchanged | exact |
-| input policy | ±inf raises naming the argument; NaN cells propagate (contract terms in `HestonParams` refuse NaN); array κ, θ, ξ, ρ refused (they live in `params`); unknown estimator / store raise | exact |
-| performance (`performance`) | 241 spots × 1 strike × 1 τ < 50 ms (scalar loop 360 ms, homogeneity trick 7.1 ms measured); the same with `greeks=True` < 0.3 s | generous guard |
+| input policy | ±inf raises naming the argument; NaN cells propagate (contract terms in `HestonParams` refuse NaN); array κ, θ, ξ, ρ refused (they live in `params`); unknown estimator / store raise; a `"P"` `HestonParams` raises naming params in `price_grid`, `vega_report` and `long_maturity_atm_vol` | exact |
+| performance (`performance`) | 241 spots × 1 strike × 1 τ < 0.2 s (scalar loop 360 ms; the equivalent 241-strike committed call takes 12–28 ms, `t_241.py`); the same with `greeks=True` < 1.0 s (145–232 ms measured); the price-only case is also guarded as a ratio: `price_grid` time ≤ 0.25 × the 241-call scalar-loop time measured in the same test (≈ 0.03–0.08 measured) | generous guard |
 
 ---
 
@@ -1412,7 +1587,9 @@ def fit_heston(quotes, *, scope="joint", fixed=None, from_joint=None, allow_unid
                n_starts=DEFAULT_N_STARTS, seed=DEFAULT_SEED, warm_start=None, space="iv", se="auto",
                quad_tol=1e-12) -> HestonFit
 #   per-slice: free (xi, rho, v0) with kappa, theta from fixed= or from_joint= (a joint HestonFit, same asof), else
-#   ValueError naming fixed; allow_unidentified=True frees all five per slice (IdentifiabilityWarning on every slice)
+#   ValueError naming fixed; allow_unidentified=True frees all five per slice (IdentifiabilityWarning on every slice);
+#   warm_start: a HestonFit (its .result is used) or a CalibrationResult / SliceFits (CH10); x0 accepts
+#   HestonParams.as_kwargs(); FellerWarning once per fit (per-slice: one warning listing the violating taus, FT6)
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class HestonFit:
@@ -1422,12 +1599,14 @@ class HestonFit:
     feller_ok: bool | np.ndarray; feller_margin: float | np.ndarray; identified: bool | np.ndarray
     asof: np.datetime64 | None; snapshot_id: str | None; measure: str      # "Q-model:heston"
     warnings: tuple[str, ...]; diagnostics: Mapping[str, Any]
-    def model_smile(self, K, tau); def forward(self, tau) -> float
+    def model_smile(self, K, tau, *, return_info=False); def forward(self, tau) -> float
+    def to_record(self) -> dict                   # §0.5 persistence (measure; wraps result.to_record())
 
 # calibration/merton.py
 MERTON_BOUNDS = {"sigma": (0.01, 2.0), "lam": (0.0, 5.0), "mu_j": (-1.0, 1.0), "delta": (0.01, 1.0)}
 def merton_model(*, bounds=MERTON_BOUNDS) -> ModelSpec   # merton.price per slice, lam / mu_j / delta always explicit; FT4
-def merton_start(quotes, *, lam0=0.5, mu_j0=-0.05, delta0=0.15) -> dict[str, Any]   # FT3; includes "fallback": bool
+def merton_start(quotes, *, lam0=0.5, mu_j0=-0.05, delta0=0.15) -> dict[str, Any]   # FT3 (local formula, no
+                                                  # structures import); includes "fallback": bool
 def jump_mean_multiplier(mu_j, delta) -> float    # spec-named alias of models.merton.m_from_mu_j (bug #13, MS.C18)
 def fit_merton(quotes, *, scope="joint", bounds=None, x0=None, n_starts=DEFAULT_N_STARTS, seed=DEFAULT_SEED,
                warm_start=None, space="iv", se="auto") -> MertonFit
@@ -1437,7 +1616,8 @@ class MertonFit:
     result: CalibrationResult | SliceFits; scope: str; start: Mapping[str, Any]; identified: bool | np.ndarray
     asof: np.datetime64 | None; snapshot_id: str | None; measure: str      # "Q-model:merton"
     warnings: tuple[str, ...]; diagnostics: Mapping[str, Any]
-    def model_smile(self, K, tau); def forward(self, tau) -> float
+    def model_smile(self, K, tau, *, return_info=False); def forward(self, tau) -> float
+    def to_record(self) -> dict                   # §0.5 persistence
 ```
 Rules. FT1–FT7 and the harness rules. σ_ATM for the Merton start (FT3) is the ATM IV of the **median-τ slice** (the
 lower middle one for an even count), interpolated linearly in k at k = 0. `FellerWarning` is emitted by `fit_heston`
@@ -1450,20 +1630,20 @@ Noise-free data come from `_p7_oracle` pricers (Lewis Heston, Merton series), ne
 |---|---|---|
 | FT-G1 Heston joint, noise-free (`slow`) | oracle-Lewis quotes; κ 1.5, θ .04, ξ .6, ρ −.7, v0 .03; S 100, r 3%, q 1%; τ .1 / .25 / .5 / 1 / 2 × 11 k ∈ 0.2√τ·[−2.5, 1.5]; HP bounds; LHS seed 0, 5 starts: the best start recovers the truth (measured 2.78e-13 / 1.28e-13 for starts 0 and 3 with the library pricer); RMSE IV ≤ 1e-12. Non-slow version: slices (.25, 1), one start from truth × (1.05, .95, 1.05, .95, 1.05) | rtol 1e-6 |
 | FT-G2 second design | 5 slices T .1 / .25 / .5 / 1 / 2, 8 strikes K = F·e^{z·0.2√T}, z ∈ {−2, −1.5, −1, −.5, 0, .5, 1, 1.5}; truth (2, .04, .5, −.7, .03); x0 = (1, .06, .8, −.3, .05), `n_starts=0` (measured 1.4e-13 in 9 nfev) | rtol 1e-8 |
-| FT-G3 noisy joint (`slow`; HP-30) | design FT-G1, iid IV noise .005, 12 seeds (30000..30011), start truth × (1.3, 1.2, .8, .9, 1.2): \|Δρ\| ≤ 0.05, v0 and θ* within 10% relative (measured max .018, 2.6%, 4.2%; κ 14.9%, ξ 7.8%). Non-slow: one seed at noise .002, every parameter within 4 SE (classical, unit weights) | as stated |
+| FT-G3 noisy joint (`slow`; HP-30) | design FT-G1, iid IV noise .005, 12 seeds (30000..30011), `x0` = truth × (1.3, 1.2, .8, .9, 1.2), `n_starts=0`: \|Δρ\| ≤ 0.05, v0 and θ* within 10% relative (measured max .018, 2.6%, 4.2%; κ 14.9%, ξ 7.8%). Non-slow: one seed at noise .002, every parameter within 4 SE (classical, unit weights) | as stated |
 | residual bias (HP §6 A4) | on the FT-G3 fits: \|mean_slice(ΔIV)\| ≤ z_B(60, .01)·σ_noise/√n_slice for every (seed, slice) | as stated |
-| per-slice scope (FT1) | `scope="per_slice"` without `fixed` / `from_joint` raises naming fixed; with `from_joint` of a joint fit: (ξ, ρ, v0) per slice within 4 SE of the truth and slice cond_n < 1e1; `allow_unidentified=True` emits `IdentifiabilityWarning` on every slice (cond_n > 1e2) | as stated |
-| Feller-violating truth (FT6) | κ 1.5, θ .06, ξ .8, ρ −.5, v0 .03 (margin −0.46), 5 slices noise-free: recovered with exactly one `FellerWarning` (`pytest.warns`), `feller_ok` False, no NaN | rtol 1e-6 |
+| per-slice scope (FT1) | `scope="per_slice"` without `fixed` / `from_joint` raises naming fixed (non-slow). `slow`: on the FT-G1 design with iid IV noise .002 (one seed, 30100), unit weights, `se="classical"`, `from_joint` = a joint fit of the same quotes (x0 = truth, `n_starts=0`), each slice fit with x0 = truth (ξ, ρ, v0) and `n_starts=0`: (ξ, ρ, v0) per slice within z_B(15, .01) SE of the truth and slice cond_n < 1e1; `allow_unidentified=True` (x0 = truth, `n_starts=0`) emits `IdentifiabilityWarning` on every slice (cond_n > 1e2). Non-slow reduced version: two slices (.25, 1), same settings | as stated |
+| Feller-violating truth (FT6) | κ 1.5, θ .06, ξ .8, ρ −.5, v0 .03 (margin −0.46), noise-free: `slow` 5 slices from 5 LHS starts, non-slow 2 slices (.25, 1) from x0 = truth × (1.05, .95, 1.05, .95, 1.05) with `n_starts=0`: recovered with exactly one `FellerWarning` (`pytest.warns`), `feller_ok` False, no NaN; a per-slice fit (κ, θ fixed at the truth) whose every slice violates Feller emits one warning listing the τ | rtol 1e-6; exact |
 | seed rule (FT3) | `heston_seed` on FT-G1 quotes: v0 seed = the shortest slice's ATM IV², θ* seed = the longest slice's ATM IV² (formula check against the oracle IVs); seeds lie inside the bounds | rtol 1e-12 |
 | HP-33 policy | a 7-day slice whose deep-OTM model prices round negative fits without error; `n_penalized_evals` and the dropped-quote counts are reported | exact |
 | FT-G6 Merton Set A | S 100, r 3%, q 1%; σ .15, λ .5, μ_J −.10, δ .15; τ .25 / .5 / 1; K/F = .80, .85, …, 1.20; OTM; 27 quotes (oracle ATM IVs at K = F: 0.17759248326069704 / 0.1827890743290332 / 0.1868924109234577): recovered from the variance-matched start and from 5 LHS starts (measured ≤ 3.6e-14); CodeArmo set B (σ .2, λ 1, μ_J 0, δ .3) (1.35e-7); `jump_mean_multiplier` = e^{μ_J + δ²/2} | atol 1e-6; IVs atol 1e-9 |
-| variance-matched start (FT3) | Set A: σ_ATM = 0.1827890743290332 (median slice) → σ0 = 0.14460928633412456; a floor case (σ_ATM² < λ0(μ0² + δ0²)) uses σ0 = max(0.5·σ_ATM, 0.01) with `fallback=True` and does not raise | rtol 1e-12 |
-| FT-G7 Merton identification (no fit) | `identifiability(..., noise_sd=1e-4)`, unit weights, Set A at the truth: SE (σ, λ, μ_J, δ) joint (1.559e-4, 4.716e-3, 5.410e-4, 4.504e-4); τ .25 (1.772e-4, 5.212e-3, 5.918e-4, 5.118e-4); τ .5 (5.388e-4, 1.518e-2, 1.944e-3, 1.171e-3); τ 1 (2.591e-3, 6.637e-2, 8.871e-3, 3.847e-3); cond_n joint 35.2, slices 21.7 / 53.1 / 128.5 (architect) → only the τ 1 slice is weakly identified | rtol 1e-3; cond_n rtol 1e-2 |
-| λ at its bound (FT2) | flat BS smile (IV .2) fitted with `fit_merton`: λ̂ = 0 → μ_J, δ SEs NaN and listed `unidentified`; `identified` False | exact |
+| variance-matched start (FT3) | Set A: σ_ATM = 0.1827890743290332 (median slice) → σ0 = 0.14460928633412456; a floor case (σ_ATM² < λ0(μ0² + δ0²)) uses σ0 = max(0.5·σ_ATM, 0.01) with `fallback=True` and does not raise; wiring: the local σ0 equals `structures.pricing.variance_matched_sigma` (imported in the test only) wherever the latter does not raise; an AST scan finds no `dlab.structures` import anywhere in `calibration/merton.py` | rtol 1e-12; exact |
+| FT-G7 Merton identification (no fit) | `identifiability(..., noise_sd=1e-4)`, unit weights, Set A at the truth: SE (σ, λ, μ_J, δ) joint (1.559e-4, 4.716e-3, 5.410e-4, 4.504e-4); τ .25 (1.772e-4, 5.212e-3, 5.918e-4, 5.118e-4); τ .5 (5.388e-4, 1.518e-2, 1.944e-3, 1.171e-3); τ 1 (2.591e-3, 6.637e-2, 8.871e-3, 3.847e-3); cond_n joint 38.04, slices 23.28 / 71.10 / 328.93 (Revision 2: critic `c_merton_cond.py` and architect `p7_rev2/merton_cond.py` agree, with the SEs above reproduced to 4 digits; Revision 1's 35.2 / 21.7 / 53.1 / 128.5 did not reproduce, Appendix C F2) → only the τ 1 slice is weakly identified (cond_n > `COND_WARN`) | rtol 1e-3; cond_n rtol 1e-2 |
+| jump-free smile (FT2) | flat BS smile (IV .2; the CH5 design) fitted with `fit_merton` (x0 = the variance-matched start, `n_starts=0`): \|σ̂ − .2\| ≤ 1e-4, λ̂(μ̂² + δ̂²) ≤ 1e-4, `identified` False with one `IdentifiabilityWarning`; λ̂ is not asserted (it stays interior, `probe11_flat.py`). The zero-column case is the CH5 `fixed={"lam": 0.0}` row (through the harness; `fit_merton` has no `fixed` keyword) | as stated |
 | Merton smile shape (MS-37) | a fitted Set A slice: call prices convex in K on a dense grid and the skew sign negative (μ_J < 0); no wing-convexity assertion; the oracle's set-B table (T .1 second differences −6.50e-3 / −5.88e-3 / +2.55e-2) documented in the docstring | sign; atol 1e-9 on IVs |
 | FT-G5 bug #15, deterministic (MS-34; replaces the catalog skip) | Set A at the truth, sandwich SE(σ) under declared iid noise (`identifiability(..., noise_sd=, noise_space=)`): single expiry T .25 calls K 60..105 step 5 in price space, unit weights vs the 27 multi-expiry OTM quotes in IV space, vega weights: price noise (0.05/√12) 0.0062 vs 0.0028 (ratio ≥ 2); 1-vol-pt IV noise 0.0637 vs 0.0180 (ratio ≥ 2); IV-vega on the single-expiry quotes 0.0085 / 0.0520 | SE rtol 1e-2; ratios ≥ 2 |
-| FT-G4 bug #15, seeded (`slow`) | Merton truth (σ .15, λ .6, μ_J −.12, δ .10); 25 seeds (20000..); quote noise U(−1, 1)·0.5·max(.05, .02P); start (0.3, 1.0, 0.0, 0.2): rms σ error (price space, one expiry .25, calls K 50..105, unit weights) > 1.5 × rms σ error (IV space, vega weights, 3 expiries OTM) (measured .0162 vs .0056, ratio 2.9); IV space on the single-expiry ITM data does not fix it: rms ≥ 0.8 × the price-space rms (.0154 vs .0162). No "\|Δσ\| > 0.05" assertion (not reproduced) | as stated |
-| performance (`slow`, `performance`) | 5 slices × 11 strikes Heston joint fit from 5 LHS starts < 30 s (measured 1.3–1.6 s per start); a residual evaluation of a 5 × 8 Heston problem makes ≤ 5 `price_grid` calls and 1 `implied_vol` call (spy) | generous guard; exact |
+| FT-G4 bug #15, seeded (`slow`) | Merton truth (σ .15, λ .6, μ_J −.12, δ .10); 25 seeds (20000..); quote noise U(−1, 1)·0.5·max(.05, .02P); `x0` (0.3, 1.0, 0.0, 0.2), `n_starts=0`: rms σ error (price space, one expiry .25, calls K 50..105, unit weights) > 1.5 × rms σ error (IV space, vega weights, 3 expiries OTM) (measured .0162 vs .0056, ratio 2.9); IV space on the single-expiry ITM data does not fix it: rms ≥ 0.8 × the price-space rms (.0154 vs .0162). No "\|Δσ\| > 0.05" assertion (not reproduced) | as stated |
+| performance (`slow`, `performance`) | 5 slices × 11 strikes Heston joint fit from 5 LHS starts < 30 s (measured 1.3–1.6 s per start idle, 2.1–3.0 s under concurrent builder load); a residual evaluation of a 5 × 8 Heston problem makes ≤ 5 `price_grid` calls and 1 `implied_vol` call (spy) | generous guard; exact |
 
 ---
 
@@ -1513,16 +1693,20 @@ def fit_smile(quotes, *, beta, **kwargs)         # delegates to dlab.calibration
 # calibration/sabr.py
 FIT_MODES = ("atm", "free")
 def sabr_model(*, beta, mode="atm", sigma_atm=None, nu_max=NU_MAX) -> ModelSpec
-#   model_id "sabr"; iv_slice (Hagan, no inversion); "atm": free (rho, nu), alpha = alpha_from_atm(sigma_ATM of the slice)
-#   inside the residual (sigma_ATM given per slice or interpolated linearly in k at k = 0); "free": (alpha, rho, nu),
-#   alpha bounds [1e-3, 10] x sigma_ATM F^(1 - beta); rho [-0.999, 0.999]; nu [0, nu_max]
-def fit_smile(quotes, *, beta, mode="atm", sigma_atm=None, bounds=None, n_starts=DEFAULT_N_STARTS,
+#   model_id "sabr"; iv_slice (Hagan, no inversion); "atm": free (rho, nu), alpha = alpha_from_atm(sigma_atm[tau])
+#   inside the residual; sigma_atm is REQUIRED here (mapping tau -> sigma_ATM, or a float for one slice; None raises
+#   naming sigma_atm: iv_slice never sees the market IVs); "free": (alpha, rho, nu), alpha bounds
+#   [1e-3 min_s, 10 max_s] of sigma_ATM,s F_s^(1 - beta) (needs sigma_atm too); rho [-0.999, 0.999]; nu [0, nu_max]
+def fit_smile(quotes, *, beta, mode="atm", sigma_atm=None, bounds=None, x0=None, n_starts=DEFAULT_N_STARTS,
               seed=DEFAULT_SEED, warm_start=None, density=True, se="auto") -> SABRFit
+#   sigma_atm None -> per-slice ATM IV from the quotes (linear in k between the nodes bracketing k = 0); the result's
+#   model closes over the mapping (CH9); x0 per CH4 (one start with n_starts=0)
 @dataclass(frozen=True, kw_only=True, eq=False)
 class SABRFit:
     params: tuple[SABRParams | None, ...]; result: SliceFits; density: tuple[DensityCheck | None, ...]
     beta: float; mode: str; measure: str; warnings: tuple[str, ...]; diagnostics: Mapping[str, Any]
-    def model_smile(self, K, tau); def forward(self, tau) -> float
+    def model_smile(self, K, tau, *, return_info=False); def forward(self, tau) -> float
+    def to_record(self) -> dict                   # §0.5 persistence
 ```
 Rules. SB1–SB12. Per expiry (SABR is a per-slice smile model); the harness scope is `"per_slice"` always (a joint
 request raises naming scope). NaN α or σ_B during a fit becomes the CH2 penalty, counted.
@@ -1536,17 +1720,17 @@ S1: F 100, T 1, r .03, α .2, β 1, ρ −.5, ν .5. S2: F .05, T 2, r 0, α .03
 | SB-G2 formula vs 60-digit Decimal | a strike grid, \|ρ\| ≤ 0.999 (measured ≤ 3.2e-13); z/x(z) for z ∈ ±[1e-12, 3000] | rtol 1e-12 |
 | SB-G3 ATM limit (MS-09) | S2: σ_ATM 0.13676910826034086; K = f(1 − 1e-4), f(1 − 1e-6), f(1 + 1e-6), f(1 + 1e-4): 0.1367786352605826 / 0.1367692035080040 / 0.1367690130131290 / 0.1367595857731587; K = f(1 ± 1e-12) vs Decimal (the naive form is off by 1.6e-6 / 3.4e-6 there) | atol 1e-13; atol 1e-15 |
 | symmetry | F 100, T 1, α .2, β 1, ρ 0, ν .3: σ_B(80) = σ_B(125) = 0.20514947981954254 | atol 1e-15 |
-| SB-G4 breakdown (MS-35) | F = K = 100, T 10, α .2, β 1, ρ −.9, ν 1.5 (factor −0.015625; also K 80, 125): NaN with code `"hagan_expansion_breakdown"`, NaN price, no warning, other cells of the vector unaffected | exact |
+| SB-G4 breakdown (MS-35) | F = K = 100, T 10, α .2, β 1, ρ −.9, ν 1.5 (correction factor −0.078125, σ_ATM = α·factor −0.015625; K-independent at β = 1, so K 80 and 125 too): NaN with code `"hagan_expansion_breakdown"`, NaN price, no warning, other cells of the vector unaffected | exact |
 | SB-G5 α from σ_ATM (MS-09, MS-35) | S2: cubic coefficients [0.416666666666667, −0.134164078649987, 1.023066666666667, −0.030582502329215], roots .03 and 0.145996894379985 ± 1.557332685449258i → α = 0.03; round trip α → σ_ATM → α. Branch case f .05, T 10, β .5, ρ −.9, ν 1: σ_ATM .10 → 0.03438521, .155 → 0.08294055, .16 → NaN `"sigma_atm_above_branch_max"` with branch max 0.15521235163846303. β 1, ρ −.9, ν 1.5, T 10: .02 → 0.04491479574143853, .0263 → 0.08327308367482408, .2 → NaN (max 0.026389612268518502) | atol 1e-12; 1e-14; rtol 1e-8 |
 | SB-G6 prices | S1 σ_B 0.200104166667 (= α{1 + [ρνα/4 + (2 − 3ρ²)ν²/24]T}), call 7.73416206577; S2 call 0.0038521795397; parity C − P = e^{−rT}(F − K) | rtol 1e-12 |
 | SB-G7 deltas [black / α-fixed / σ_ATM-fixed / Bartlett] | S1 call: K 80 0.833739705819 / 0.867746434065 / 0.867746434065 / 0.815011205346; K 100 0.523893577103 / 0.572071008935 / 0.572071008935 / 0.476919954083; K 120 0.177447602123 / 0.191611995381 / 0.191611995381 / 0.130279866276. S2 call: K .04 0.859144929821 / 0.881891649447 / 0.903974844334 / 0.842388029505; K .05 0.538521795397 / 0.553730212401 / 0.592008693063 / 0.485255584534; K .06 0.176149180783 / 0.159099508787 / 0.181628480633 / 0.118798458778. Identities: β 1 → Δ_atm = Δ_α; ρ 0 → Δ_bartlett = Δ_α; β 1, ν = 1e-12 → Δ_α = Δ_black; Δ_call − Δ_put = e^{−rT} for every convention | rtol 1e-7; identities atol 1e-12 |
-| SB-G8 gamma, theta, rho | S1 K 100 α-fixed: gamma 0.0202515772, theta −3.6261823806, rho −7.73416206577 (= −T·V) | rtol 1e-6; 1e-6; 1e-10 |
+| SB-G8 gamma, theta, rho | S1 K 100 α-fixed: gamma 0.0202515967444 (60-digit `Decimal` second difference, h_F 1e-5 and 1e-7·F agree to 12 digits; Revision 1's 0.0202515772 was 9.6e-7 low, Appendix C F6), theta −3.6261823806, rho −7.73416206577 (= −T·V) | rtol 1e-6; 1e-6; 1e-10 |
 | SB-G9 vegas [Hagan / Black / ∂V/∂α / proportional] (MS-36) | S1: K 80 21.3498448372 / 21.6908128326 / 21.0940914876 / 25.1900382083; K 100 38.5218819854 / 38.5218819854 / 38.0604219408 / 38.5218819854; K 120 24.8302979192 / 25.7163123693 / 24.532851642 / 23.52340532. S2: K .04 0.0161983704312 / 0.0158037530337 / 0.0736106496233 / 0.0189860212707; K .05 Hagan = Black = 0.0280778670148; K .06 0.0165253548349 / 0.0183032276669 / 0.0750965728201 / 0.0169220470142. Call vegas = put vegas; `GreekVector.vega` is the Black vega with `vega_kind="sigma"` | rtol 1e-7 |
 | SB-G10 rho_risk / nu_risk (MS-09 names) | S1 α-held: K 80 −0.619324042887 / 1.65412246216; K 100 0.433371172336 / 0.208660194088; K 120 1.64529310048 / −0.38907640049. S1 σ_ATM-held: K 80 −0.859509797305 / 1.5384774693; K 100 0 / 0; K 120 1.36595224888 / −0.523573847552. S2 α-held: K .04 −0.000456157714432 / 0.00121591762393; K .05 0.00014094914843 / 0.000396560293143; K .06 0.000789899662663 / 0.000375835360788. Call = put; `vanna` / `volga` are None | rtol 1e-7; ATM zeros atol 1e-9 |
-| SB-G11 density check | f .0325, T 10, α .0873, β .7, ρ −.48, ν .47 (σ_ATM 0.250464; parameters as commonly cited from Hagan et al. 2014, the signs computed here): density < 0 for every grid K below K* = 0.0083494725 and > 0 above (21.067 at K = f), `passed` False, one `SABRDensityWarning`; the MS-09 set and the β = 1 equity sets (F 100: T 1 and 5 with α .2, ρ −.5, ν .5; T 2, ρ −.7, ν 1) have no negative density over ±6 sd and no warning | signs exact; K* rtol 1e-3 on the default grid refined to n 2001 |
-| SB-G12 fit round trips | the MS-09 smile on K/f ∈ {.5, .6, .7, .8, .9, 1, 1.1, 1.25, 1.4, 1.6, 2}: `mode="atm"` from (ρ, ν) starts (0, .5), (.5, 1.5), (−.9, .05) and `mode="free"` recover (α, ρ, ν) (measured ≤ 6e-16, residual ≤ 1.1e-16); β 1 equity (F 100, T .5, α .2, ρ −.6, ν .8, K/F .7..1.3); a missing or non-float β raises naming beta; `density_check` runs after the fit | atol 1e-10 |
-| SB-G13 non-identifiability of β (spec §3.9) | β .5 truth (S2), σ_ATM held: fits at β 0 / β 1 on K/f ∈ [.8, 1.25] give ρ̂ −0.1242 / −0.4419, ν̂ .3703 / .4415, max \|ΔIV\| 2.57 / 2.82 bp (≤ 3 bp); on [.5, 2.0] max \|ΔIV\| 36.5 / 36.7 bp (≥ 30 bp) | ρ̂ atol 1e-3 |
-| SB-G14 SEs | `mode="free"` on the MS-09 smile plus iid N(0, 1e-4) IV noise from `default_rng(0)` on the 11 strikes: SE (α, ρ, ν) = (8.0e-6, 4.0e-4, 2.9e-4), corr(α, ν) −0.79 | rtol 5e-2 |
+| SB-G11 density check | f .0325, T 10, α .0873, β .7, ρ −.48, ν .47 (σ_ATM 0.250464; parameters as commonly cited from Hagan et al. 2014, the signs computed here): density < 0 for every grid K below K* = 0.0083494725 and > 0 above (21.067 at K = f), `passed` False, one `SABRDensityWarning`; `negative_intervals` ends are the **linearly interpolated zero crossings of the density between adjacent grid nodes** (never the first positive node: on the default n 401 grid the sign change falls between 0.0081915 and 0.0083884, a 2.4% gap); on n = 2001 the upper end equals the oracle's brentq root of the FD density (0.00834948); the MS-09 set and the β = 1 equity sets (F 100: T 1 and 5 with α .2, ρ −.5, ν .5; T 2, ρ −.7, ν 1) have no negative density over ±6 sd and no warning | signs exact; K* rtol 1e-3 (n 2001) |
+| SB-G12 fit round trips | the MS-09 smile on K/f ∈ {.5, .6, .7, .8, .9, 1, 1.1, 1.25, 1.4, 1.6, 2}: `mode="atm"` from (ρ, ν) starts (0, .5), (.5, 1.5), (−.9, .05) and `mode="free"` recover (α, ρ, ν) (measured ≤ 6e-16, residual ≤ 1.1e-16); β 1 equity (F 100, T .5, α .2, ρ −.6, ν .8, K/F .7..1.3, given as the int `beta=1`); a missing, bool, None or non-numeric β raises naming beta; `density_check` runs after the fit; `sabr_model(beta=.5)` in `"atm"` mode without `sigma_atm` raises naming sigma_atm | atol 1e-10; exact |
+| SB-G13 non-identifiability of β (spec §3.9) | β .5 truth (S2) quotes at the **5 strikes K = f·{0.8, 0.9, 1.0, 1.1, 1.25}**, `QuoteSet.from_arrays(..., weights="unit")`, `mode="atm"` with σ_ATM held at the β .5 smile's value, x0 (ρ, ν) = (0, 0.5), `n_starts=0`: fits at β 0 / β 1 give ρ̂ −0.1242 / −0.4419, ν̂ .3703 / .4415, max \|ΔIV\| 2.57 / 2.82 bp (≤ 3 bp). The values depend on the design (vega weights: −0.1256 / −0.4408; 10 strikes linspace(.8, 1.25): −0.1271 / −0.4393, and 3.01 bp under vega weights; `critic/r3_sabr.py`). Wide grid: the 11 SB-G12 strikes on [.5, 2.0], same settings: max \|ΔIV\| 36.5 / 36.7 bp (≥ 30 bp; ≥ 30 bp also under vega weights, 86.0 / 86.9) | ρ̂, ν̂ atol 1e-3; bp bounds as stated |
+| SB-G14 SEs | `mode="free"` on the MS-09 smile plus iid N(0, 1e-4) IV noise from `default_rng(0)` on the 11 SB-G12 strikes, `weights="unit"`, `se="classical"`, x0 = the truth, `n_starts=0`: SE (α, ρ, ν) = (8.04e-6, 4.04e-4, 2.85e-4), corr(α, ν) −0.794. Second row, the default path (`weights="vega"`, `se="auto"` → HC1), same noise and start: (9.78e-6, 8.23e-4, 4.96e-4), corr(α, ν) −0.828 (`critic/r3_sabr.py`, `critic2/t_sabr_w.py`) | rtol 5e-2; corr atol 2e-2 |
 | SB-G15 backbone | exact backbone σ = αF^{β−1} (T 0): β̂ = 0 and 0.5; with the S3 correction (α .03, ρ −.3, ν .4, T 2, F = linspace(.03, .07, 41)): β̂ −0.069371 (true 0) and 0.501650 (true .5); label "P" | atol 1e-6 |
 | SB-G16 Hagan vs exact β = 1 (`slow`; `replication`, approximate) | f 100, T 1, α .2; oracle Romano-Touzi mixing (200k antithetic paths, 512 steps, seed 7): ρ 0, ν .3: K 70 / 90 / 100 / 110 / 140 exact 0.210160 / 0.202241 / 0.201428 / 0.202094 / 0.209256 vs Hagan 0.210431 / 0.202333 / 0.201500 / 0.202182 / 0.209507; ρ −.5, ν .5: K 70 / 100 / 125 / 140 exact 0.250819 / 0.199766 / 0.181779 / 0.180894 vs Hagan 0.253679 / 0.200104 / 0.181198 / 0.180270. Non-slow: ATM only, 50k paths, 512 steps | \|Δσ\| ≤ 5e-4 (ν√T .3), ≤ 4e-3 (ν√T .5); ATM ≤ 1e-3 |
 | input policy | R1 shapes; F ≤ 0 or K ≤ 0 raise (message names shifted SABR as deferred); ±inf raises naming the argument; NaN → NaN with code `"nan_input"`; ρ = ±1, β ∉ [0, 1], α ≤ 0, ν < 0 raise; unknown delta convention / hold raise; no RuntimeWarning under `-W error` | exact |
@@ -1554,7 +1738,7 @@ S1: F 100, T 1, r .03, α .2, β 1, ρ −.5, ν .5. S2: F .05, T 2, r 0, α .03
 ---
 
 ## 7. `dlab.attribution.recalibration` and the calibrated-surface adapter (B6; gate G6)
-Sources: SPEC_heston_pq_box_rates §2.3, §6 A6, §7 C8, §8 Phase 2; SPEC_GREEK_PNL_ATTRIBUTION §7.2 #8, §10.3 #6;
+Sources: SPEC_heston_pq_box_rates §2.3, §6 A6, §7 C8, §8 Phase 2; SPEC_GREEK_PNL_ATTRIBUTION §7.3 #8, §10.3 #6;
 SPEC_DEFINED_OUTCOME_STRUCTURES §5.2; catalog HP.C09, GP.C20, DO.C03; IMPLEMENTATION_PLAN §2.2, §4 Phase 7;
 conventions §8 (model_state_frozen: recalibration is P7), §9; Phase 4 contract §4; ERRATA HP-14, GP-11, GP-27, DO-03,
 DO-06, DO-17, DO-20, DO-26. The adapter needs G1 (and G2 for calibrated sources); the decomposition needs G3; the
@@ -1575,7 +1759,8 @@ class RecalPositions:
 def recalibration_decomposition(positions, market0, market1, params0, params1, *, greeks=("price", "delta"),
                                 order="market_first", taylor=True, allow_stale_params=False,
                                 quad_tol=1e-12) -> RecalibrationResult
-#   params*: HestonParams (Q) or HestonFit (asof checked, RC2); tau_i = year_fraction(asof, expiry_i) at each state
+#   params*: HestonParams (Q) or a joint HestonFit (asof checked; a per-slice HestonFit raises naming params0 / params1,
+#   RC2); tau_i = year_fraction(asof, expiry_i) at each state
 #   (asof1 < asof0 or an expired position raises naming the argument); G = units x the per-share Greek from
 #   heston.price_grid(..., greeks=True); value_of_subsets over the factors ("market", "calibration")
 @dataclass(frozen=True, kw_only=True, eq=False)
@@ -1588,12 +1773,14 @@ class RecalibrationResult:
     taylor: Mapping[str, np.ndarray] | None; taylor_terms: Mapping[str, Mapping[str, np.ndarray]] | None
     taylor_residual: Mapping[str, np.ndarray] | None
     measure: str; units: Mapping[str, str]; diagnostics: Mapping[str, Any]
+    def to_record(self) -> dict                   # §0.5 persistence (measure included)
 
 # structures/marks.py (B6 replaces the stub body; same name, same __all__)
 class CalibratedSurfaceAdapter:                   # a VolMarks (RC3)
     def __init__(self, source, *, tau, name="calibrated_surface")
     name: str; tau: float; forward: float; measure: str; model_id: str; strike_range: tuple[float, float] | None
-    def __call__(self, K)                         # R1 sigma(K); K <= 0 / +-inf raise naming K; NaN -> NaN; masked raise
+    def __call__(self, K)                         # R1 sigma(K); K <= 0 / +-inf raise naming K; NaN -> NaN; masked raise;
+                                                  # model source with a non-invertible price -> NaN + code (RC3)
     def shifted(self, dv) -> ShiftedMarks
 #   source: anything with iv(K, tau), forward(tau), strike_range(tau) (a VolSurface) or with model_smile(K, tau),
 #   forward(tau) (CalibrationResult, SliceFits, HestonFit, MertonFit, SABRFit); duck-typed, no module-level import
@@ -1607,13 +1794,15 @@ keeps its `"Q"` label while the marks carry the source label (the price is BS at
 | check | content | tolerance |
 |---|---|---|
 | RC-G1 goldens | calls K 90 / 100 / 110, units 1, r .03, q .01; m0 = (S 100, τ .5), m1 = (S 102, asof + 1 day, so τ = .5 − 1/365); p0 = (κ 2, θ .04, ξ .5, ρ −.7, v0 .04), p1 = (2.3, .04, .5, −.65, .045). V(m0, p0) [12.775487646912, 5.729386845231, 1.484657728583]; V(m1, p0) [14.482343114541, 7.053964903916, 2.139687819788]; V(m0, p1) [12.873836186350, 5.963684263932, 1.769210147368]; V(m1, p1) [14.564503276482, 7.263231630173, 2.442105450343]. Market-first: market [1.706855467628, 1.324578058685, 0.655030091205], calibration [0.082160161942, 0.209266726257, 0.302417630555]. Calibration-first: calibration [0.098348539438, 0.234297418702, 0.284552418785], market [1.690667090133, 1.299547366241, 0.672895302975]. Shapley: market [1.698761278881, 1.312062712463, 0.663962697090], calibration [0.090254350690, 0.221782072479, 0.293485024670]. Order gap [0.016188377496, 0.025030692444, −0.017865211770] (architect re-ran the twelve V's with the repo Lewis oracle) | rtol 1e-9 |
-| RC-G2 non-tautological (HP-14) | (1) params1 = params0 → calibration component 0 in both orders; (2) market1 = market0 → market component 0; (3) the order gap equals −∂²G/∂S∂v0·ΔS·Δv0 to first order: relative error ≤ 0.2 at (ΔS, Δv0) = (0.5, 1e-3) (measured 0.119 price, 0.077 delta) and halving ratio 2 ± 0.5 (0.119 → 0.061 → 0.031); (4) the Taylor residual is second order: ratio per halving of the parameter move ∈ [3.5, 4.5] (measured 3.880 / 3.867 / 3.879, then 3.938 / 3.931 / 3.939) at Δp = s·(Δκ .3, Δρ .05, Δv0 .005); at (m1, p0): dkappa [−0.041571532, 0.0640950759, 0.1756439403], dtheta [13.8955961219, 25.7185687936, 28.1785817961], dxi [0.4091263456, −0.9906060129, −2.1460191256], drho [−0.5659905419, −0.1126412087, 1.2994710083], dv0 [26.1837161737, 42.4594108473, 41.3899129498]; residual at s = 1 [−0.0079874322, −0.0166267903, −0.0221986667] | atol 1e-15·max\|G\|; as stated; rtol 2e-6 |
+| RC-G2 non-tautological (HP-14) | (1) params1 = params0 → calibration component 0 in both orders; (2) market1 = market0 → market component 0; (3) the order gap equals −∂²G/∂S∂v0·ΔS·Δv0 to first order: relative error ≤ 0.2 at (ΔS, Δv0) = (0.5, 1e-3) (measured 0.119 price, 0.077 delta) and halving ratio 2 ± 0.5 (0.119 → 0.061 → 0.031); (4) the Taylor residual is second order: ratio per halving of the parameter move ∈ [3.5, 4.5] (measured 3.880 / 3.867 / 3.879, then 3.938 / 3.931 / 3.939) at Δp = s·(Δκ .3, Δρ .05, Δv0 .005); at (m1, p0): dkappa [−0.041571532, 0.0640950759, 0.1756439403], dtheta [13.8955961219, 25.7185687936, 28.1785817961], dxi [0.4091263456, −0.9906060129, −2.1460191256], drho [−0.5659905419, −0.1126412087, 1.2994710083], dv0 [26.1837161737, 42.4594108473, 41.3899129498] (asserted at rtol 2e-6; committed HE5 bumps measured ≤ 2.1e-7); residual at s = 1 [−0.0079874322, −0.0166267903, −0.0221986667] asserted with **atol = 2e-6·Σ_p \|∂G/∂p·Δp\|** (≈ 5e-7; the residual is a difference of terms of size ≈ 0.25, so derivative errors of 2e-7 become 2.7e-6 of the residual: `t_rc_resid.py` measured 9.7e-7 / 2.72e-6 / 1.27e-6 relative with the library bumps, 3.9e-9 with the golden derivatives) | atol 1e-15·max\|G\|; as stated; derivatives rtol 2e-6; residual atol as stated |
 | wiring | market + calibration = total in both orders and for Shapley (labelled a wiring check, not the acceptance) | rtol 1e-12 |
-| RC-G3 end to end (after G4) | day-1 quotes priced by the oracle at (m1, p0) and refitted with `fit_heston` warm-started at p0: \|calibration component\| ≤ 1e-8·\|G\|; quotes at (m0, p0 + Δv0 = .005): market 0 and calibration = G(m0, p0 + Δv0) − G(m0, p0) to the fit tolerance | 1e-8 relative; rtol 1e-6 |
-| refusals (RC2) | P-labelled params; a `HestonFit` dated differently from its market state without `allow_stale_params`; asof1 < asof0; unknown greek or order: each raises naming the argument; every component labelled `"Q-model:heston"` | exact |
-| adapter (RC3, DO.C03) | `isinstance(adapter, VolMarks)`; node strikes return node IVs; a spot change (another `BSMarksPricer` spot) leaves σ(K) unchanged; a strike outside the range raises naming K (surface `extrapolation=None`), `"flat"` returns the edge IV; R1; K ≤ 0 / ±inf raise naming K; NaN → NaN; masked arrays raise; `shifted(dv)` adds dv; a calibrated source (`SliceFits` of a Merton fit) gives σ(K) = `model_smile(K, τ)` | rtol 1e-12; exact |
-| adapter plug solve | Ticket-A terms (`structures.fixtures.ticket_a_terms`) with `BSMarksPricer(marks=adapter)` over a surface built from a chain generated by `mock_skew` (41 strikes over 0.5–1.5 L at one expiry, `"pchip"`): the plug equals an independent brentq on the oracle's BS package value with σ(K) from the same interpolant (\|Δcap\| ≤ 1e-8 of the reference) and lies within 2 bp of the plug under the generating `mock_skew`; the DO-06 monotonicity pre-check still runs | as stated |
-| stub test replaced | the lead replaces `structures/test_marks.py::test_calibrated_surface_adapter_is_a_stub` at G6 (§13.1); `marks.__all__` unchanged | exact |
+| RC-G3 end to end (after G4) | the FT-G2 design (5 slices T .1 / .25 / .5 / 1 / 2 × 8 strikes K = F·e^{z·0.2√T}) priced by the oracle at (m1, p0) and refitted with `fit_heston(..., scope="joint", x0=p0.as_kwargs(), n_starts=0)` (one start; a single slice would leave the 5-parameter refit unidentified, HP-30): \|calibration component\| ≤ 1e-8·\|G\|; the same design at (m0, p0 + Δv0 = .005): market 0 and calibration = G(m0, p0 + Δv0) − G(m0, p0) to the fit tolerance | 1e-8 relative; rtol 1e-6 |
+| refusals (RC2) | P-labelled params; a `HestonFit` dated differently from its market state without `allow_stale_params`; a per-slice `HestonFit` (params None) raises naming params0 / params1; asof1 < asof0; unknown greek or order: each raises naming the argument; every component labelled `"Q-model:heston"`; `to_record()` carries `measure` | exact |
+| adapter (RC3, DO.C03) | `isinstance(adapter, VolMarks)`; node strikes return node IVs; a spot change (another `BSMarksPricer` spot) leaves σ(K) unchanged; a strike outside the range raises naming K (surface `extrapolation=None`), `"flat"` returns the edge IV; R1; K ≤ 0 / ±inf raise naming K; NaN → NaN; masked arrays raise; `shifted(dv)` adds dv; a calibrated source (`SliceFits` of a Merton fit) gives σ(K) = `model_smile(K, τ)`; a model source at K = 0.01·F (price = forward intrinsic to ~1e-12) returns NaN with the `implied_vol` code, never a value; labels per RC3 (`"Q-model-free"`, `"Q-model:flat_wing"` for a flat-extrapolating surface, `"Q-model:<id>"`) | rtol 1e-12; exact |
+| adapter plug solve | Ticket-A terms (`structures.fixtures.ticket_a_terms`) with `BSMarksPricer(..., marks=adapter, leg_marks={"deep": mock_skew()})` over a surface built from a chain generated by `mock_skew` (41 strikes over 0.5–1.5 L at one expiry, `"pchip"`, `extrapolation=None`), and `solve_plug(..., bracket=(1.01, 1.45))` (inside `adapter.strike_range`): the plug equals an independent brentq on the oracle's BS package value with σ(K) from the same interpolant and the same deep-leg vol (\|Δcap\| ≤ 1e-8 of the reference) and lies within 2 bp of the plug under the generating `mock_skew`; the DO-06 monotonicity pre-check still runs. By DO-26 the deep leg is forward intrinsic to ≤ 3e-8 for σ ≤ 0.8 (mock_skew gives 0.568 at 0.01·S0), so the deep mark does not move the plug | as stated |
+| adapter limitation (documented) | the same pricer with the default bracket (1.01, 3.0)·L raises ValueError naming K and the surface range (SF6) mid-solve, because `BSMarksPricer` does not forward `strike_range` to `solve_plug`'s P6 guard (owner question 33); `marks=adapter` without a deep-leg mark raises ValueError naming K for the 0.01 L leg | exact |
+| RC-G4 calibrated-surface equivalence (after G4; SPEC_DO §2.4 "calibrated-surface equivalence for European payoffs") | oracle-Lewis Heston quotes (κ 2, θ = v0 .0256, ξ .5, ρ −.7) on the mock market (spot 745.38, r .042, q .0118) at two slices, one of them Ticket A's T, 15 strikes over 0.7–1.4 L each; `fit_heston(scope="joint", x0=truth, n_starts=0)`; `CalibratedSurfaceAdapter(fit, tau=T)`; `BSMarksPricer(745.38, r, q, T, marks=adapter, leg_marks={"deep": mock_skew()})` vs `HestonPricer(745.38, r, q, T, **fit.params.as_kwargs())`: the buffer and cap leg prices agree (one path CF → IV → BS, the other the CF pricer: not tautological) and the Ticket-A plug / cap from the two pricers agree, both with `bracket=(1.01, 1.45)` | legs ≤ 1e-10·S; cap rtol 1e-8 |
+| stub test replaced | the lead replaces `structures/test_marks.py::test_calibrated_surface_adapter_is_a_stub` **when B6 starts the adapter body** (a lead edit on B6's request, before B6's first legacy `tests/structures` run; §13.1), not at G6; `marks.__all__` unchanged | exact |
 
 ---
 
@@ -1625,21 +1814,28 @@ Phase 7; conventions §1 (box / curve row), §4, §7; ERRATA HP-10, HP-15, HP-29
 ### 8.1 API
 ```python
 # rates/box_spreads.py
-BOX_SOURCES = ("quoted_spread_book", "complex_order_book", "box_index", "dealer_run")
+BOX_SOURCES = ("quoted_spread_book", "complex_order_book", "box_index", "dealer_run", "option_chain")
 FIRMNESS = ("firm", "last_sale", "indicative"); QUOTE_SIDES = ("bid", "ask", "mid", "trade")
 TIERS = ("firm", "last_sale", "box_index", "dealer_run"); ASSEMBLIES = ("native_package", "leg_combined")
 QC_FLAGS = ("invalid_price", "crossed", "nonpositive_rate", "below_r_min", "wide", "stale", "missing_leg",
             "american_early_exercise")
-TAU_SOURCES = ("settlement_instant", "snapshot_tau"); PAIR_AGGREGATIONS = ("median", "tightest")
+TAU_SOURCES = ("cash_flow_instants", "snapshot_tau"); PAIR_AGGREGATIONS = ("median", "tightest")
 RATE_CONVENTION = "continuous_act365f"
+BOX_RECORD_FIELDS = ("k1", "k2", "side", "package_price", "source", "firmness", "timestamp", "premium_settlement",
+                     "payoff_settlement", "assembly", "style", "multiplier", "flags")   # the canonical file schema
 
 @dataclass(frozen=True, kw_only=True)
 class BoxQuote:                                   # value type; one side of one package
     k1: float; k2: float; side: str; package_price: float      # per share; NaN only with flag "missing_leg"
-    source: str; firmness: str; timestamp: np.datetime64; settlement: np.datetime64   # UTC instants
+    source: str; firmness: str; timestamp: np.datetime64       # UTC instants (L1), all three required:
+    premium_settlement: np.datetime64             # when the package premium settles (BX2; listed: trade + 1 bus. day)
+    payoff_settlement: np.datetime64              # when the payoff D is fixed (AM / PM settlement instant, BX2)
     assembly: str = "native_package"; style: str = "european"; multiplier: float = 100.0
-    flags: tuple[str, ...] = (); tau_source: str = "settlement_instant"
+    flags: tuple[str, ...] = (); tau_source: str = "cash_flow_instants"
     D: float (property)                           # k2 - k1
+    tau: float (property)                         # year_fraction(premium_settlement, payoff_settlement), ACT/365F
+    # premium_settlement < timestamp or payoff_settlement <= premium_settlement raise naming the field;
+    # source "option_chain" requires assembly "leg_combined" and firmness "firm"
 
 @dataclass(frozen=True, kw_only=True)
 class BoxConfig:                                  # owner question 20 (defaults)
@@ -1649,38 +1845,59 @@ class BoxConfig:                                  # owner question 20 (defaults)
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class BoxRatePoint:
-    settlement: np.datetime64; tau: float; tau_source: str
+    payoff_settlement: np.datetime64; premium_settlement: np.datetime64; tau: float; tau_source: str
     rate_bid: float; rate_mid: float; rate_ask: float; convention: str        # borrow, mid, lend
     tier: str; sources_used: tuple[str, ...]; assembly: tuple[str, ...]; n_quotes: int; staleness_s: float
-    qc_flags: tuple[str, ...]; measure: str; diagnostics: Mapping[str, Any]    # excluded counts by flag, pairs used
+    qc_flags: tuple[str, ...]; measure: str; diagnostics: Mapping[str, Any]    # excluded counts by flag, pairs used,
+                                                  # premium_settlements of the quotes used
+    def to_record(self) -> dict                   # §0.5 persistence (measure, both instants)
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class BoxCurves:
     mid: DiscountCurve | None; bid: DiscountCurve | None; ask: DiscountCurve | None; pillars: np.ndarray
+    origin: np.datetime64                         # the common premium settlement (curve time 0; BX8)
     measures: Mapping[str, tuple[str, ...]]; diagnostics: Mapping[str, Any]
+    def to_record(self) -> dict
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class DeviationReport:
     tau: np.ndarray; curve_names: tuple[str, ...]
     rate_bid: np.ndarray; rate_mid: np.ndarray; rate_ask: np.ndarray            # (n,)
-    delta_bid: np.ndarray; delta_mid: np.ndarray; delta_ask: np.ndarray         # (n_curves, n): r_box - curve.zero
+    delta_bid: np.ndarray; delta_mid: np.ndarray; delta_ask: np.ndarray         # (n_curves, n): r_box - curve rate
     measures: Mapping[str, tuple[str, ...]]; units: Mapping[str, str]; diagnostics: Mapping[str, Any]
+    def to_record(self) -> dict
 
 def box_payoff(S_T, k1, k2)                       # R1; (S-K1)+ - (S-K2)+ - (K1-S)+ + (K2-S)+ = K2 - K1
-def box_rate(B, D, tau)                           # R1; -ln(B/D)/tau; NaN for B <= 0 or non-finite (never log of <= 0)
+def box_rate(B, D, tau)                           # R1; -ln(B/D)/tau; NaN for NaN B or B <= 0 (never log of <= 0);
+                                                  # +-inf in B, D or tau raises naming it (D-inf, no exemption)
 def box_package_from_legs(c1_bid, c1_ask, c2_bid, c2_ask, p1_bid, p1_ask, p2_bid, p2_ask)   # R1 -> (bid, ask, mid)
-def boxes_from_snapshot(snapshot, *, pairs="adjacent", settlement=None, allow_american=False) -> tuple[BoxQuote, ...]
-#   leg-combined bid / ask / mid quotes (BX3) per expiry and strike pair; pairs "adjacent" (consecutive strikes with all
-#   four legs) | a sequence of (k1, k2) | a mapping tau -> sequence; settlement: an instant (single expiry), a mapping
-#   tau -> instant, or None (asof + tau, tau_source "snapshot_tau"); timestamp = snapshot.asof; missing legs -> NaN + flag
-def box_rate_points(quotes, *, asof, config=BoxConfig()) -> tuple[BoxRatePoint, ...]   # one per settlement, sorted
+def box_quotes_from_records(records) -> tuple[BoxQuote, ...]
+#   records: an iterable of mappings with exactly the BOX_RECORD_FIELDS keys (instants as ISO-8601 UTC text, numbers as
+#   JSON numbers, NaN as null, flags as a list); unknown or missing keys raise naming the record index and field;
+#   stdlib json / numpy only (a pandas adapter, if ever, lives in data/io.py)
+def boxes_from_snapshot(snapshot, *, premium_settlement=None, payoff_settlement=None, pairs="adjacent",
+                        allow_american=False) -> tuple[BoxQuote, ...]
+#   leg-combined bid / ask / mid quotes (BX3) per expiry and strike pair, source "option_chain", firmness "firm";
+#   pairs "adjacent" (consecutive strikes with all four legs) | a sequence of (k1, k2) | a mapping tau -> sequence;
+#   both instants given (premium: one UTC instant; payoff: an instant for a single expiry or a mapping tau -> instant)
+#   -> tau_source "cash_flow_instants"; both None -> premium = asof, payoff = asof + tau, tau_source "snapshot_tau",
+#   with tau carried from the snapshot (never re-derived from microsecond instants); exactly one None raises naming the
+#   other; timestamp = snapshot.asof; missing legs -> NaN + flag
+def box_rate_points(quotes, *, asof, config=BoxConfig()) -> tuple[BoxRatePoint, ...]   # one per payoff settlement, sorted
 def box_curves(points, *, extrapolation="flat_forward") -> BoxCurves
-def theo_deviation(points, curves, *, curve_measures=None) -> DeviationReport           # curves: Mapping[str, DiscountCurve]
+def theo_deviation(points, curves, *, curve_origin=None, curve_measures=None) -> DeviationReport
+#   curves: Mapping[str, DiscountCurve]; curve_origin None -> each curve is read as starting at the point's premium
+#   settlement: delta = r_box - curve.zero(point.tau); curve_origin = a UTC instant (the curves' time 0): t_p =
+#   year_fraction(curve_origin, premium_settlement), t_T = year_fraction(curve_origin, payoff_settlement), delta =
+#   r_box - curve.forward_rate(t_p, t_T, "continuous"); t_p < 0 raises naming curve_origin
 ```
-Rules. BX1–BX9. τ = `year_fraction(asof, settlement)`; a settlement at or before asof raises naming the quote. A
+Rules. BX1–BX9. Each quote's τ = `year_fraction(premium_settlement, payoff_settlement)` (BX2); a payoff settlement at or
+before asof raises naming the quote. Within one payoff settlement, quotes with different premium settlements (e.g.
+last sales across a day boundary) each use their own τ before the tier rule combines rates; the point records the
+latest premium settlement and lists all of them in diagnostics. A
 `BoxQuote` with K1 ≥ K2, unknown side / source / firmness / assembly / style, non-finite strikes or None raises naming
-the field. Deviations use `curve.zero(τ)` (continuous ACT/365F); a curve quoted in another convention is built with
-`DiscountCurve.from_zero_rates(..., convention=...)` first. Literature magnitudes and the sign of box minus OIS / SOFR
+the field. Deviations use `curve.zero(τ)` or `curve.forward_rate` (continuous ACT/365F) per `curve_origin`; a curve
+quoted in another convention is built with `DiscountCurve.from_zero_rates(..., convention=...)` first. Literature magnitudes and the sign of box minus OIS / SOFR
 are never test targets (HP-15); the economic decomposition categories are reporting labels only (no numeric split).
 
 ### 8.2 Acceptance (tests/rates/: test_box_math.py, test_box_assembly.py, test_box_qc.py, test_box_waterfall.py, test_box_curves.py, test_box_deviation.py, test_box_snapshot.py, test_box_input_policy.py)
@@ -1690,19 +1907,20 @@ are never test targets (HP-15); the economic decomposition categories are report
 | BX-G10 payoff identity (HP-10) | `box_payoff` on S_T ∈ [0, 400] step 0.001 equals D (measured 7.1e-15); K1 ≥ K2, ±inf or None raise naming the argument | atol 1e-12·D |
 | BX-G1 two-sided rates (HP-10) | D 20, τ .5, bid 19.50, ask 19.52: borrow 0.0506356160 (= −2 ln .975), lend 0.0485853851 (= −2 ln .976), width 20.5023 bp; display ACT/360 simple (182.5 days) through `convert_rate`: 0.0505795574 / 0.0485066247; borrow ≥ lend on random valid quote sets | rtol 1e-12 |
 | BX-G2 conventions (wiring: no second formula in `rates/`) | 5% continuous: ACT/360 simple 30 d 0.04941654 (−5.835 bp), 91 d 0.04962372, 182 d 0.04993496, 1 y 0.05056875 (+5.688 bp), 2 y 0.05186511 (+18.651 bp); semiannual / "bey" 0.05063024 (+6.302 bp) | rtol 1e-12 |
-| BX-G3 τ from the settlement instant | a 30-day 5% box priced with the τ of 29 days reads +17.2414 bp, 31 days −16.1290 bp; AM (09:30 ET) vs PM (16:00 ET) settlement −4.5139 bp; `tau_source` recorded | rtol 1e-12 |
-| BX-G4 synthetic round trip (oracle BS legs) | S 100, K 90 / 110, τ .5, r 4.5%, q 1.5%, σ 20%: C1 12.703659626202, C2 2.592386213703, P1 1.448465491689, P2 10.892216823056; mid 19.555024743866728 = 20·e^{−0.0225}; \|r_box − r\| (measured 4.9e-17) over 5 tenors; independent of q (q 5% moves the mid 3.2e-14) and σ; leg half-spread .05: ask 19.755024743867 → lend 0.024648794309, bid 19.355024743867 → borrow 0.065560422205 | 1e-13; rtol 1e-10 |
+| BX-G3 τ between the cash-flow instants (BX2) | a 30-day 5% box priced with the τ of 29 days reads +17.2414 bp, 31 days −16.1290 bp; AM (09:30 ET) vs PM (16:00 ET) payoff settlement −4.5139 bp; **premium leg**: a box with premium settling T+1 (τ_true 29 d) read from the trade instant (30 d) is −16.6667 bp, the same box with both `BoxQuote` instants set reads exactly 5%; **2-day error** (the weekend case: Monday trade, Friday expiry, premium Tuesday, payoff cash Monday): a box priced at τ_true 28 d and read with 30 d is −33.3333 bp; `BoxRatePoint` records `tau_source` "cash_flow_instants" and both instants; `premium_settlement` < `timestamp` or `payoff_settlement` ≤ `premium_settlement` raise naming the field | rtol 1e-12; exact |
+| BX-G4 synthetic round trip (oracle BS legs) | S 100, K 90 / 110, τ .5, r 4.5%, q 1.5%, σ 20%: C1 12.703659626202, C2 2.592386213703, P1 1.448465491689, P2 10.892216823056; mid 19.555024743866728 = 20·e^{−0.0225}; \|r_box − r\| (measured 4.9e-17) over the 5 tenors τ ∈ {30, 91, 182, 365, 730}/365 (all ≥ 30 days); independent of q (q 5% moves the mid 3.2e-14) and σ; leg half-spread .05: ask 19.755024743867 → lend 0.024648794309, bid 19.355024743867 → borrow 0.065560422205. Below 30 days the four-leg cancellation dominates (`t_box_prec.py`: 2.3e-12 at 1–2 days, K 50 / 150), so any shorter tenor uses atol 1e-13 + 8·eps·max(leg)/(D·τ) | 1e-13 (τ ≥ 30 d); rtol 1e-10 |
 | BX-G5 nonpositive rates (HP-29) | B 20.05, D 20, τ .5 → r −0.0049937604, finite, flagged `nonpositive_rate`, included; with `positive_rate_regime=True` excluded; B 20 → 0; B 19.999 → +0.0001000025; r −0.5% ↔ B 20.050062552116 round trip | rtol 1e-12; 1e-15 |
 | QC flags (BX4) | each flag fires on a constructed case (B ≤ 0, NaN leg, crossed package, B ≥ D, r < r_min, width > threshold, age > `stale_after_s`, American with `allow_american`) and the exclusion rule of BX4 applies; a clean native-package set raises no flag; counts per flag reported | exact |
 | BX-G9 leg-combined widths | D 20, r 4.5%, four legs × half-spread 0.05: rate widths 2442.4 / 811.3 / 209.2 bp at 30 / 91 / 365 days (all flagged `wide` at the default threshold) | rtol 1e-10 |
 | waterfall (BX5, HP §9 Group 4) | tier non-mixing property (randomized quote sets: a lower tier never enters when a higher tier has a valid quote; `sources_used` names exactly one tier); last-sale weights w(h) = 0.5, w(2h) = 0.25; stale firm quotes fall through to the next tier; within-tier rules (best bid / best ask, weighted mean, latest level, median) on hand cases | exact; rtol 1e-12 |
 | point-in-time | quotes with timestamp > asof are ignored and counted; perturbing such a quote leaves every output unchanged | atol 1e-15, rtol 0 |
 | pair aggregation (BX6) | two pairs at one settlement: `"median"` and `"tightest"` per the rule | exact |
-| BX-G6 curves | D 25, zero rates [4.30, 4.40, 4.45, 4.35, 4.10]% at [30, 91, 182, 365, 730]/365 → box mids [24.911799788073, 24.727252163015, 24.451383123087, 23.935813852274, 23.031798967409]; `box_curves` round trip zero(τ_i) = r_box,i (measured 4.2e-16); log-linear zero at 120 days 0.044241666667; forward 91 → 182 days 0.045000000000; bid-curve zero ≥ ask-curve zero at every pillar; a DF ≥ 1 pillar passes with `NegativeForwardWarning` (`pytest.warns`) | atol 1e-14; rtol 1e-12 |
-| BX-G7 theo deviation (HP-10) | curve 4.30% simple ACT/360 at 91 days (`from_zero_rates(..., convention="simple_act360")`) → 0.043361986483 continuous; a box at 4.40% continuous → Δ = +6.3801 bp (decimal 6.3801e-4); the naive mixed-basis difference (+10 bp) is a negative control | rtol 1e-12 |
+| BX-G6 curves | D 25, zero rates [4.30, 4.40, 4.45, 4.35, 4.10]% at [30, 91, 182, 365, 730]/365 → box mids [24.911799788073, 24.727252163015, 24.451383123087, 23.935813852274, 23.031798967409]; `box_curves` round trip zero(τ_i) = r_box,i (measured 4.2e-16); log-linear zero at 120 days 0.044241666667; forward 91 → 182 days 0.045000000000; bid-curve zero ≥ ask-curve zero at every pillar; a pillar with B > D (20.05 on D 20) passes with `NegativeForwardWarning` (`pytest.warns`), B = D gives a zero rate and no warning; `BoxCurves.origin` is the points' common premium settlement and points with two different premium settlements raise naming points | atol 1e-14; rtol 1e-12; exact |
+| BX-G7 theo deviation (HP-10) | curve 4.30% simple ACT/360 at 91 days (`from_zero_rates(..., convention="simple_act360")`) → 0.043361986483 continuous; a box at 4.40% continuous → Δ = +6.3801 bp (decimal 6.3801e-4); the naive mixed-basis difference (+10 bp) is a negative control; forward-starting read: with `curve_origin` one business day before the premium settlement, Δ = r_box − curve.forward_rate(t_p, t_T) (oracle), and a flat curve gives the same Δ under both origins; `curve_origin` after the premium settlement raises naming curve_origin | rtol 1e-12; exact |
 | style guard (BX1) | an American snapshot raises naming style; `allow_american=True` flags every point `american_early_exercise`; the docstring cites the BX-G8 evidence (oracle CRR-4000: −361.94 bp; K 95/105, T .25 box 10.08750296 > D) | exact |
-| snapshot adapter | a `bs_chain` snapshot round-trips r through `boxes_from_snapshot` → `box_rate_points` (mid); missing and crossed rows are flagged, never dropped silently; R1 for the kernels | atol 1e-13 |
-| labels and input policy | every rate `"traded"`; curve pillars `"traded"`, interpolated `"Q-model-free"`; deviations (box, curve label); invalid config values raise naming the field | exact |
+| snapshot adapter | a `bs_chain` snapshot with expiries τ ∈ {30, 91, 365}/365 round-trips r through `boxes_from_snapshot` (both instants None: `"snapshot_tau"`, τ carried from the snapshot) → `box_rate_points` (mid); quotes carry source `"option_chain"`, assembly `"leg_combined"`, tier firm; missing and crossed rows are flagged, never dropped silently; exactly one of the two instants given raises; R1 for the kernels | atol 1e-13 + 8·eps·max(leg)/(D·τ) |
+| loaders (HP §8 Phase 3 "file-based fixtures", HP.C14 "file/SQL loaders") | `box_quotes_from_records(json.load(...))` on the synthetic fixture `tests/rates/fixtures/box_quotes_synthetic.json` (B7; every source, tier, side and flag; firm / last-sale / box-index / dealer-run quotes at three payoff settlements, one future-dated quote) reproduces the hand-built `BoxQuote` set field by field; the waterfall tests run on it; a missing or unknown key raises naming the record index and field; NaN round-trips as null | exact |
+| labels and input policy | every rate `"traded"`; curve pillars `"traded"`, interpolated `"Q-model-free"`; deviations (box, curve label); every `to_record()` carries a valid measure label and survives `json.dumps`; invalid config values raise naming the field; `box_rate(inf, 20, .5)`, `box_rate(19.5, inf, .5)` and `box_rate(19.5, 20, inf)` raise naming B / D / tau (D-inf), `box_rate(nan, 20, .5)` and `box_rate(-1, 20, .5)` give NaN; a `BoxQuote` with `package_price` +inf is flagged `invalid_price` by `box_rate_points` (never raised from the kernel) | exact |
 
 ---
 
@@ -1739,8 +1957,8 @@ Cell: S = K = 100, T 1, r .08, q .03, σ .25 (BS call 11.97141506, put 7.2384963
 |---|---|---|
 | CV-G1 MS-05 per-path sd (200k paths `slow`; 50k non-slow at rtol 5%) | call N 4: plain 17.986, Δ-CV 3.733, Δ+Γ 1.731; N 12: Δ-CV 2.238, Δ+Γ 0.735; N 52: plain 18.067, Δ-CV 1.103, Δ+Γ 0.2332; put N 52: plain 10.539, Δ-CV 1.103, Δ+Γ 0.2376; the spec-literal negative control (e^{−rT}payoff − cv) N 52: 1.839 call, 1.414 put; every estimator's mean within z_B of BS (measured \|z\| ≤ 1.25) | rtol 3%; z_B(cells, .01) |
 | unbiasedness (non-tautological) | E[cv1] = E[cv2] = 0 within z_B for an adapted Δ, Γ at a hedge vol 0.20 ≠ σ 0.25; the fixed-β estimators stay unbiased there | z_B |
-| CV-G2 regression β (`beta="regression"`, flagged) | Δ-CV β1 1.02156 / 1.00704 / 1.00156 at N 4 / 12 / 52 (put .98057 / .99346 / .99891); Δ+Γ (b1, b2) call (0.96232, 0.45163), (0.98748, 0.47929), (0.99717, 0.49525); put (1.09386, 0.45815), (1.03197, 0.48232), (1.00744, 0.49592); the fixed-β Δ+Γ sd within 10% of the regression sd at N ≥ 12 | β1 ±0.003; Δ+Γ ±0.01 |
-| CV-G3 SE ladder (MS-38; N 52, M 100k, `slow` if > 5 s with a 20k non-slow version) | measured VRF (anti / Δ-CV / Δ+Γ / combined): ATM call 1.8 / 268 / 5762 / 5666; ATM put 1.9 / 92 / 1911 / 1953; K 80 call 5.2 / 1213 / 21936 / 23872; K 120 call 1.2 / 111 / 2463 / 2606; K 80 put 1.1 / 43 / 756 / 862. Assert only: VRF_anti ≥ 1.05 on the ATM / ITM cells; VRF_Δ-CV ≥ 20; SE_Δ-CV / SE_Δ+Γ ≥ 2; VRF_combined / VRF_Δ+Γ ∈ [0.9, 1.25] (never "combined < Δ+Γ"); log-log slope of SE vs M for Δ+Γ ∈ [−0.55, −0.45] | as stated |
+| CV-G2 regression β (`beta="regression"`, flagged) | Δ-CV β1 1.02156 / 1.00704 / 1.00156 at N 4 / 12 / 52 (put .98057 / .99346 / .99891); Δ+Γ (b1, b2) call (0.96232, 0.45163), (0.98748, 0.47929), (0.99717, 0.49525); put (1.09386, 0.45815), (1.03197, 0.48232), (1.00744, 0.49592); the fixed-β Δ+Γ sd within 10% of the regression sd at N ≥ 12. The β goldens are themselves one MC estimate each (seed sd of β1 at N 4: 0.0013–0.0015, `r3_mccv_beta.py`), so the Δ-CV β1 band is **\|β̂1 − β1,gold\| ≤ z_B(6, .01)·√(SE_lib² + SE_gold²)** with SE_lib = `diagnostics["beta_se"]` and SE_gold the oracle's OLS SE on its own sample (200k paths each; `slow`; the non-slow version runs N 12 and 52 at 50k paths with the same rule) | β1 SE-scaled as stated; Δ+Γ ±0.01 |
+| CV-G3 SE ladder (MS-38; N 52, M 100k, `slow` if > 5 s with a 20k non-slow version) | measured VRF (anti / Δ-CV / Δ+Γ / combined): ATM call 1.8 / 268 / 5762 / 5666; ATM put 1.9 / 92 / 1911 / 1953; K 80 call 5.2 / 1213 / 21936 / 23872; K 120 call 1.2 / 111 / 2463 / 2606; K 80 put 1.1 / 43 / 756 / 862. Assert only: VRF_anti ≥ 1.05 on the ATM / ITM cells; VRF_Δ-CV ≥ 20; SE_Δ-CV / SE_Δ+Γ ≥ 2; VRF_combined / VRF_Δ+Γ ∈ [0.9, 1.25] **in the 100k `slow` test only** and ∈ [0.75, 1.35] in the 20k non-slow test (the ratio's sampling sd is 0.064 at 20k, min 0.885 over 12 seeds; 0.031 at 100k, min 0.932; `r3_ladder_ratio.py`), never "combined < Δ+Γ"; log-log slope of SE vs M for Δ+Γ ∈ [−0.55, −0.45]. The robust orderings (VRF_Δ-CV ≥ 20, SE_Δ-CV / SE_Δ+Γ ≥ 2) are asserted at both sizes | as stated |
 | bug #4 | calls and puts through every estimator and β mode; Δ_put = e^{−qτ}(N(d1) − 1) | z_B |
 | wiring | the plain rung equals `path_expectation` (GBM, μ = r − q, measure "Q") on the same seed and batch layout | rtol 1e-12 |
 | CV5 degeneracy (MS-31) | S 100, K 110, T 1000, σ .4, 20k paths: NaN with code `"degenerate_sample"` (σ√T 12.6 ≥ Φ⁻¹(1 − 1/20000)), never a plausible number; σ = 0, T ≤ 1e-12 and S = 0 give the closed-form limits with SE 0 | exact |
@@ -1758,7 +1976,7 @@ G9a.
 ```python
 # varswaps/convexity.py (replaces the G0 stub)
 BASIS = "continuous_qv_act365f"; TAYLOR_UNRELIABLE_SD_OVER_MEAN = 0.5
-def cir_laplace(s, *, kappa, theta, xi, v0, T)   # R1 over s >= 0: E[exp(-s int_0^T v dt)] (VC2)
+def cir_laplace(s, *, kappa, theta, xi, v0, T)   # R1 over s >= 0: E[exp(-s int_0^T v dt)] (VC2); s = 0 -> 1.0 exactly
 def integrated_variance_moments(*, kappa, theta, xi, v0, T) -> IVMoments
 #   E int v = theta T + (v0 - theta)(1 - e)/kappa;  Var int v = (2/kappa){c0[T - (1-e)/kappa] + c1[(1-e)/kappa - T e]
 #   + c2 (1-e)^2/(2 kappa)}, e = exp(-kappa T), c0 = theta xi^2/(2 kappa), c1 = xi^2 (v0 - theta)/kappa,
@@ -1785,6 +2003,8 @@ class VolSwapStrike:
 @dataclass(frozen=True, kw_only=True, eq=False)
 class BrockhausLong:
     k_vol: float; adjustment: float; sd_over_mean: float; taylor_unreliable: bool
+    model_dependent: bool                         # always True (VS §3.7, VS.C11)
+    tag: str                                      # "[H]"
     measures: Mapping[str, tuple[str, ...]]; units: Mapping[str, str]
 @dataclass(frozen=True, kw_only=True, eq=False)
 class CappedVariance:
@@ -1819,16 +2039,16 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
 | check | content | tolerance |
 |---|---|---|
 | VC-G1 exact K_vol (VS-08) | κ 2, θ = v0 .04, T 1: ξ .05 19.985155143; .1 19.940964200; .2 19.769431; .4 19.162189953; .6 18.360817; .8 17.507636595; 1.0 16.674608; 1.2 15.891340768 vol pts (architect re-ran .1 / .4 / .8 / 1.2); K_var 20 | rtol 1e-9 |
-| VC-G2 Brockhaus-Long (VS-08 clarification) | with the exact Var: 19.985127 / 19.940507 / 19.762027 / 19.048109 / 17.858245 / 16.192436 / 14.050682 / 11.432982 on the VC-G1 grid; sd(X)/E(X) 0.0771 / 0.1543 / 0.3085 / 0.6171 / 0.9256 / 1.2341 / 1.5426 / 1.8512 → `taylor_unreliable` from ξ .4; BL ≤ exact on κ ∈ {1, 2}, v0 ∈ {.04, .09}, T ∈ {.25, 1}, ξ ∈ [.05, 1.2] | rtol 1e-9 (vs oracle); sign exact |
+| VC-G2 Brockhaus-Long (VS-08 clarification) | with the exact Var: 19.985127 / 19.940507 / 19.762027 / 19.048109 / 17.858245 / 16.192436 / 14.050682 / 11.432982 on the VC-G1 grid; sd(X)/E(X) 0.0771 / 0.1543 / 0.3085 / 0.6171 / 0.9256 / 1.2341 / 1.5426 / 1.8512 → `taylor_unreliable` from ξ .4; BL ≤ exact + 1e-7 vol pts on κ ∈ {1, 2}, θ .04, v0 ∈ {.04, .09}, T ∈ {.25, 1}, ξ ∈ [.05, 1.2] (not a strict sign: at κ 1, v0 .09, T .25 BL exceeds exact by 1.7e-8 / 2.0e-8 vol pts at ξ .05 / .1, below exact's own rtol-1e-9 accuracy of ≈ 2.9e-8; VS-08 clarification, `r3_bl_sign2.py`); every `BrockhausLong` has `model_dependent` True and `tag` "[H]" | rtol 1e-9 (vs oracle); +1e-7 vol pts; exact |
 | VC-G3 moments | Var∫v (ξ .4, v0 = θ) 6.092101976231e-4 (= the HP-03 form); v0 .09: 1.0495534257879e-3; E∫v .04; the closed form equals the oracle double integral and −d ln L/ds at 0 | rtol 1e-12; rtol 1e-9 |
 | VC-G4 v0 ≠ θ and other cells | κ 2, θ .04, v0 .09, T 1: K_var 24.822695; K_vol 24.769330 / 24.032405 / 22.307794 / 20.493672 (ξ .1 / .4 / .8 / 1.2); T .25, v0 = θ: 19.963637 / 19.433221 / 18.036069 / 16.472952; κ 1: 18.567912 / 16.145631 (ξ .4 / .8) | rtol 1e-9 vs oracle |
 | VC-G5 ξ → 0 (VS-24 continuous part) | gap/ξ² → 5.9493 (5.94647 at ξ .025, 5.93794 at .05); slope 2 of the gap in ξ (`loglog_slope`); ξ = 0 gives K_vol = K_var exactly | 1%; ±0.05; rtol 1e-15 |
 | VC-G6 discrete floor (VS-24) | `discrete_monitoring_ratio` at N 21 / 63 / 252: 0.9881702533 / 0.9960397751 / 0.9990084310; Brockhaus-Long with Var = 2σ⁴/N (σ 20%): 19.761905 / 19.920635 / 19.980159 | rtol 1e-12; rtol 1e-9 |
-| Jensen and ρ (VS-19, VC1) | K_vol ≤ K_var on the VC-G2 grid (gaps ≥ 1.5e-2 vol pts; at ξ → 0 gap ≥ −1e-12); identical results for ρ ∈ {−0.9, 0, 0.9}; a Feller-violating set (ξ 1.2) is finite with a Feller diagnostic | exact |
+| Jensen and ρ (VS-19, VC1) | K_vol ≤ K_var on the VC-G2 grid with gap ≥ 1.4e-2 vol pts at every ξ ≥ .05 (the smallest exact gap is 0.014845 at ξ .05: 20 − 19.985155143) and gap ≥ 0.95·5.9493·ξ² vol pts for ξ ≤ .2 (the VC-G5 coefficient; gap/ξ² is 5.938 / 5.904 / 5.764 at ξ .05 / .1 / .2 from VC-G1, so a 0.99 factor would fail at ξ .2); at ξ → 0 gap ≥ −1e-12; identical results for ρ ∈ {−0.9, 0, 0.9}; a Feller-violating set (ξ 1.2) is finite with a Feller diagnostic | exact |
 | VC-G7 exact-CIR simulation (`slow`) | oracle noncentral-χ² transitions, 40k paths × 200 steps, Simpson ∫v, E X as a control variate, seeds 2001 / 2002: ξ .4 19.15473 ± 0.00534, 19.16661 ± 0.00523; ξ .8 17.50604 ± 0.01405, 17.51915 ± 0.01404; ξ 1.2 15.90227 ± 0.02171, 15.90104 ± 0.02136 vs the library's exact K_vol | z ≤ z_B(6, .01) |
 | VC-G8 Carr-Lee (VS-10) | ρ 0, κ 2, θ = v0 .04, T 1, S = K = 100, r = q = 0: ATM IV (`heston.price` + `implied_vol`) 19.153792 / 17.481919 / 15.847032 vol pts at ξ .4 / .8 / 1.2; \|ATM IV − K_vol\| ≤ 0.05 for ξ ≤ .8 (0.0084 / 0.0257) and ≤ 0.06 at ξ 1.2 (0.0443) | as stated |
-| VC-G9 capped variance (VS-14 cap level) | c = (2.5 × 20 vol pts)² = 0.25 decimal: cap value E[(X − c)+] = 3.3215396e-7 (ξ .4), 6.1099313e-4 (ξ .8), 3.5433995e-3 (ξ 1.2; 35.4340 var pts); E min(X, .25) at ξ 1.2 = 0.036456600477 (MC 0.03631883 ± 0.00027291); cap at the mean c = .04: E min = 0.030647436786 / 0.023757432184 / 0.019206900881; contours a ∈ {1, 2, 5}/c agree (2.4e-13); c → ∞ gives E X; `mark_variance_swap` unchanged (its `CAP_REASON` tests stay green) | rtol 1e-10 (1e-8 for values < 1e-6) |
-| input policy | κ ≤ 0, θ ≤ 0, v0 < 0, ξ < 0, T ≤ 0, ±inf, None raise naming the argument; `params` together with scalars raises; a `HestonParams` is accepted; R1 for `cir_laplace` and `discrete_monitoring_ratio`; the P5 varswaps unit-literal hygiene scan passes on `convexity.py`; `varswaps` still imports no `exposure` / `structures` | exact |
+| VC-G9 capped variance (VS-14 cap level) | c = (2.5 × 20 vol pts)² = 0.25 decimal: cap value E[(X − c)+] = 3.3215396e-7 (ξ .4), 6.1099313e-4 (ξ .8), 3.5433995e-3 (ξ 1.2; 35.4340 var pts); E min(X, .25) at ξ 1.2 = 0.036456600477 (MC 0.03631883 ± 0.00027291); cap at the mean c = .04: E min = 0.030647436786 / 0.023757432184 / 0.019206900881; contours a ∈ {1, 2, 5}/c agree (2.4e-13 absolute, readers; ≤ 5e-15, critic); c → ∞ gives E X; `mark_variance_swap` unchanged (its `CAP_REASON` tests stay green). The cap value is E X − E min(X, c), so a small cap value carries the absolute error of an O(0.04) quantity: the critic's contours move the ξ .4 value by 5e-15, i.e. 1.5e-8 relative (Appendix C F12) | rtol 1e-10 for values ≥ 1e-6; atol 1e-13 for values < 1e-6; contour agreement atol 1e-12 |
+| input policy | κ ≤ 0, θ ≤ 0, v0 < 0, ξ < 0, T ≤ 0, ±inf, None raise naming the argument; `params` together with scalars raises; a Q `HestonParams` is accepted and a `"P"` one (`to_p(lam)`) raises naming params in `vol_swap_strike`, `capped_variance_expectation` (and through them the moments); `cir_laplace(0.0, ...) == 1.0` exactly and s = 0 inside an array gives 1.0 with no RuntimeWarning; R1 for `cir_laplace` and `discrete_monitoring_ratio`; the P5 varswaps unit-literal hygiene scan passes on `convexity.py`; `varswaps` still imports no `exposure` / `structures` | exact |
 | F5 plot data | `vs_jensen_gap_data` equals the oracle table (k_vol, BL); `atm_iv` matches the oracle Lewis ATM IV; the caption names every parameter; importing `dlab.viz.varswaps` loads no matplotlib | rtol 1e-9; rtol 1e-8 |
 | F5 figure | `plot_vs_jensen_gap` saves a PNG with its caption (skips without matplotlib, reason "missing extra: matplotlib") | exact |
 | calibration plot data and figures | every `cal_*_data` equals the library / oracle values it plots (e.g. the SABR delta curves equal `sabr.price` deltas; the identifiability bars equal `identifiability` outputs); figures save; `notebooks/q_calibration.py` runs from a clean env with fixed seeds into a scratch `$DLAB_FIGURE_DIR` | rtol 1e-12; exact |
@@ -1845,7 +2065,9 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
   / P6 import pins stay green (G0 stub and the §13.1 targeted edits). viz names unique (`cal_` prefix; F5 `vs_` names).
 - **`tests/infra/test_p7_labels.py`.** Smoke run of every new result type: a valid `measure` or `measures` (never
   both), a units entry for every numeric field, `measures` keys name fields, `eq=False` on result types (the §0.5 value
-  types exempt), every `CalibrationResult` / `SliceFits` label built from `"Q-model:" + model_id`.
+  types exempt), every `CalibrationResult` / `SliceFits` label built from `"Q-model:" + model_id`; **every
+  `to_record()` (§0.5 persistence list) is JSON-serializable and carries a valid `measure` / `measures` entry** (HP §9
+  Group 4 "no row written without a measure tag").
 - **`tests/infra/test_p7_contract.py`.** The exit test, written from this contract's text:
   - R1 / D-inf / D-measure / R3 for every new public function of the §0.5 R1 scope and every seeded function
     (scalars → floats; (1,) stays (1,); ±inf raises naming the argument, with no named exemption; `seed=None` replays
@@ -1854,6 +2076,9 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
     `paths.path_expectation`, `vol.implied_vol`, `varswaps.mtm.mark_variance_swap`, `structures.roll.solve_plug`;
   - the Appendix A goldens re-asserted from `_p7_oracle` (not from the builders' tests);
   - the point-in-time checks (CH10 warm start, RC2 recalibration asof, BX4 future-dated quotes);
+  - the measure rule for parameters: every P7 function taking Heston `params` except `simulate_paths` refuses a `"P"`
+    `HestonParams` naming params (`price_grid`, `vega_report`, `long_maturity_atm_vol`, `vol_swap_strike`,
+    `capped_variance_expectation`, `recalibration_decomposition`);
   - the CH3 "every keyword explicit" rule (an AST check of the `least_squares` call in `calibration/least_squares.py`).
 - **`tests/infra/test_p7_test_hygiene.py`** (the R5-07 rule, carried): it covers `tests/{calibration,rates,heston}/`, the
   P7 files in `tests/{vol,paths,varswaps,attribution,structures,viz,catalog}/` and `tests/infra/test_p7_*.py`:
@@ -1869,7 +2094,7 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
     model_chain, HESTON_BOUNDS, HESTON_BOUNDS_EQUITY, heston_model, fit_heston, HestonFit, MERTON_BOUNDS, merton_model,
     merton_start, fit_merton, MertonFit, jump_mean_multiplier, sabr_model, fit_smile, SABRFit`.
   - `rates/__init__`: `BoxQuote, BoxConfig, BoxRatePoint, BoxCurves, DeviationReport, box_payoff, box_rate,
-    box_package_from_legs, boxes_from_snapshot, box_rate_points, box_curves, theo_deviation`.
+    box_package_from_legs, box_quotes_from_records, boxes_from_snapshot, box_rate_points, box_curves, theo_deviation`.
   - `vol/__init__`: `implied_vol, REASON_CODES` plus `build_surface, VolSurface, SurfaceSlice, ArbitrageReport,
     SurfaceArbitrageError, skew_spot_vol_beta, smile_dynamics_beta, snapshot_content_id, SABRParams, hagan_vol,
     hagan_atm_vol, alpha_from_atm` (`vol.sabr.price` stays namespaced).
@@ -1880,8 +2105,11 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
     RecalibrationResult, MarketState, RecalPositions` (targeted edit of `INIT_ORDER` in `infra/test_p3_imports.py`).
   - `dlab.models.__all__` unchanged (the new Heston and paths names live in their modules).
   - `dlab/__init__`: `from . import calibration, rates` after Phase 6's packages; `__all__` appends them in that order
-    (after the Phase 6 tail, re-read at G0). `viz/__init__` `_EXPORTS` gains the F5 and `cal_*` names (the F5 names are
-    added to `VIZ_P5_EXPORTS["varswaps"]` at G9). Targeted edit of `infra/test_repo_hygiene.py` (facade list gains
+    (after the Phase 6 tail, re-read at G0). `viz/__init__` `_EXPORTS` gains the `cal_*` names at G10; **the F5 names
+    were added at G9 in one lead edit together with `viz/varswaps.__all__` and `VIZ_P5_EXPORTS["varswaps"]`**
+    (`infra/test_p5_imports.py::test_viz_phase5_names_are_unique_and_map_to_their_defining_submodule` pins
+    `sorted(viz.varswaps.__all__) == VIZ_P5_EXPORTS["varswaps"]` and `_EXPORTS[name] == "varswaps"` for every listed
+    name, so the three must move together). Targeted edit of `infra/test_repo_hygiene.py` (facade list gains
     `calibration`, `rates`).
 - **`CHANGELOG.md` v0.8.0.** New packages and modules; behaviour changes: none to existing functions
   (`heston.price`, `heston.price_mc`, `monte_carlo.price`, `implied_vol`, `mark_variance_swap` unchanged and pinned),
@@ -1904,12 +2132,26 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
   recalibration decomposition is two-bucket; the three-bucket mode is deferred (RC1); (13) `CalibratedSurfaceAdapter`
   covers one expiry (RC3); (14) the capped variance swap is a pricing function only, `mark_variance_swap` unchanged
   (VC6); (15) the spec names `heston_fit.py` and `greeks/engine.py` map to `calibration/heston.py` and
-  `heston.vega_report` + `attribution/recalibration.py`; (16) the §0.3 signature departures; (17) box τ is measured to an
-  explicit settlement instant and display conventions go through `core.curves` only (BX2); (18) phase-of-record appends
-  for every item moved out of P7 (§14): P8 bullets (SE-ladder chart, Merton IV-smile figure, sticky-moneyness
-  smile surfaces along the spot axis, multi-expiry (K, T) ladders, mixed price / Greek labels at the PackagePricer seam,
-  three-bucket recalibration, capped-swap MTM wiring) and the Deferred list (shifted SABR, SVI / SSVI surfaces, β < 1
-  SABR Monte Carlo, Heston cross-call CF cache and frozen node sets).
+  `heston.vega_report` + `attribution/recalibration.py`; (16) the §0.3 signature departures; (17) box τ runs between
+  the caller's premium and payoff settlement instants (both on `BoxQuote`) and display conventions go through
+  `core.curves` only (BX2, HP.C14); (18) phase-of-record appends for every item moved out of P7 (§14): P8 bullets
+  (SE-ladder chart, Merton IV-smile figure, sticky-moneyness smile surfaces along the spot axis, multi-expiry (K, T)
+  ladders, mixed price / Greek labels at the PackagePricer seam, three-bucket recalibration, capped-swap MTM wiring
+  (VS.C13), swap vega into `exposure` (VS.C14), sticky-delta / sticky-moneyness wiring into `attribution`, `exposure`,
+  `structures` (plan §4 P3 deviations "sticky-delta and recalibration stay P7"; conventions §8; the TRACEABILITY
+  GREEK_PNL row), the `vol.implied_vol` R1 / D-inf conversion (the P6 §14 item moved to P7, moved again), the MS-31 fix in
+  `monte_carlo.price`, the T-bill money-market BEY, HP.C15 P-scenario VaR, the HP Phase 4 report templates, Heston (1993)
+  Table 1 and Figures 1–4, `BSMarksPricer` forwarding `strike_range` to `solve_plug`) and the Deferred list (shifted SABR,
+  SVI / SSVI surfaces, β < 1 SABR Monte Carlo, Heston cross-call CF cache and frozen node sets, robust losses
+  (`soft_l1`) with IRLS / robust SEs); (19) `FellerWarning` is emitted by fits only, never by pricing (HP §9 G1 "price
+  … and emit the warning", HP.C04 acceptance "Feller violation warns", MASTER §5 "feller_check → warning"): `heston.price`
+  is frozen (HE1) and its diagnostics already carry the Feller flags; owner question 16; (20) the optimizer is
+  `scipy.optimize.least_squares` (trf, bounds) rather than MASTER §3.7 / MS.C28 "`scipy.optimize.minimize` (L-BFGS-B or
+  SLSQP)": a residual-vector solver gives the Jacobian used for the SEs and identifiability diagnostics and the same
+  minimizer (an implementation choice, not a math correction, so no ERRATA entry); (21) SABR is registered in neither
+  `dlab.api._MODELS` nor `exposure.pricing.MODELS` (MASTER §5 "single pricing contract"): its signature is
+  forward-based (SB2) and an exposure book needs a callable `PricerSpec` with `params["sigma"]` (SB7; the P6 DL8
+  precedent); registration is a P8 / owner item (owner question 14).
 - **`docs/TRACEABILITY.md`.** Rows TR-P7-01 … (suggested split: surface build and forward; IV inversion and weights;
   interpolants; arbitrage report; time interpolation; skew-implied β; OTM price callable; harness problem / residual
   spaces; LHS and multistart; SEs; identifiability; warm start; model_chain; HestonParams and Eq. 27; price_grid and CF
@@ -1922,7 +2164,10 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
   done), TR-P5-47 (implemented), TR-P5-48 (partial: pricing function; MTM wiring and swap vega deferred). Spec-phase map:
   HESTON_PQ_BOX (P7: surface, calibration, four-way vega, recalibration, box engine; P8: Table 1, Figs 1–4);
   VARIANCE_SWAPS (P7: convexity, F5); DERIVATIVES_LAB (P7: calibration, SABR, control variates; P8: the Phase 4 charts);
-  GREEK_PNL (P7: recalibration; sticky-delta → P8 / owner). Every new ERRATA id appears in a TR-P7 row.
+  GREEK_PNL (P7: recalibration; sticky-delta → P8 / owner); **GREEKS** (the row written at the P6 close-out as "P7: smile
+  surfaces" becomes "P7: skew-implied β helpers (`skew_spot_vol_beta`, `smile_dynamics_beta`) and per-contract IVs from
+  `VolSurface.iv`; P8: smile-aware Greek surfaces along the spot axis"). The TR-P7 rows also record the consumed /
+  carried cards HP.C01, MS.C19, MS.C25 with the gaps P7 closes (header). Every new ERRATA id appears in a TR-P7 row.
 - **`docs/conventions.md` §12** (Phase 7): units (§0.5), the label table, the harness rules (spaces, weights, SE kinds,
   identifiability warning), the Heston extras and vega-report units, SABR conventions (forward-based Greeks, α-fixed
   delta, Black vega, rho_risk / nu_risk), the box conventions (the §1 row moves to "in force"), the PIT rules, the
@@ -1941,16 +2186,16 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
 ### 13.1 File ownership (disjoint; nobody edits another builder's file)
 | builder | source files (new [N] / extend [X]) | test files (new, under `src/dlab/tests/`) |
 |---|---|---|
-| **Lead** | G0: branch; package `__init__.py` files (§1.2); the `varswaps/convexity.py` **stub** and the `varswaps/__init__.py` import (B9 owns `convexity.py` from then on); ERRATA §0.4 + counts + id map; `docs/runbooks/phase7_data_gated.md` [N]. G0-heston … G0-volswap: `tests/_p7_oracle/` package [N] (§1.4) and proposal merges. G10: every package `__init__.py` (exports only), `src/dlab/__init__.py`, `vol/__init__.py`, `viz/__init__.py`, `attribution/__init__.py`, `varswaps/__init__.py` (exports); `CHANGELOG.md`, `IMPLEMENTATION_PLAN.md`, `docs/TRACEABILITY.md`, `docs/conventions.md`, `README.md`, `docs/contracts/phase7_contract.md`, `_version.py`, regenerated figures | `infra/test_p7_oracle_{surface,calib,heston,sabr,rates,volswap,mc}.py`, `infra/test_p7_imports.py`, `infra/test_p7_labels.py`, `infra/test_p7_contract.py`, `infra/test_p7_test_hygiene.py`, the four hygiene files (§1.3); targeted edits: `infra/test_p5_imports.py` (G0: `VARSWAPS_ORDER`, `SUBMODULE_NAMES`; G9: `VIZ_P5_EXPORTS["varswaps"]`; G10: `VARSWAPS_EXPORTS`), `infra/test_p3_imports.py` (G10: attribution `INIT_ORDER`), `structures/test_marks.py::test_calibrated_surface_adapter_is_a_stub` (G6: replaced by a pointer to B6's tests), `infra/test_repo_hygiene.py` (G10: facade list), the Phase 6 `dlab.__all__` tail pin if any (G10) |
+| **Lead** | G0: branch; package `__init__.py` files (§1.2); the `varswaps/convexity.py` **stub** and the `varswaps/__init__.py` import (B9 owns `convexity.py` from then on); ERRATA §0.4 + counts + id map; `docs/runbooks/phase7_data_gated.md` [N]. G0-heston … G0-volswap: `tests/_p7_oracle/` package [N] (§1.4) and proposal merges. G10: every package `__init__.py` (exports only), `src/dlab/__init__.py`, `vol/__init__.py`, `viz/__init__.py`, `attribution/__init__.py`, `varswaps/__init__.py` (exports); `CHANGELOG.md`, `IMPLEMENTATION_PLAN.md`, `docs/TRACEABILITY.md`, `docs/conventions.md`, `README.md`, `docs/contracts/phase7_contract.md`, `_version.py`, regenerated figures | `infra/test_p7_oracle_{surface,calib,heston,sabr,rates,volswap,mc}.py`, `infra/test_p7_imports.py`, `infra/test_p7_labels.py`, `infra/test_p7_contract.py`, `infra/test_p7_test_hygiene.py`, the four hygiene files (§1.3); targeted edits: `infra/test_p5_imports.py` (G0: `VARSWAPS_ORDER`, `SUBMODULE_NAMES`; G9: `VIZ_P5_EXPORTS["varswaps"]`; G10: `VARSWAPS_EXPORTS`); **G9 (one lead edit, together with that pin): the `__all__` line of `viz/varswaps.py` (append the F5 names) and the F5 entries of `viz/__init__.py` `_EXPORTS`**; `infra/test_p3_imports.py` (G10: attribution `INIT_ORDER`), `structures/test_marks.py::test_calibrated_surface_adapter_is_a_stub` (**B6-start**: replaced by a pointer to B6's tests when B6 announces the start of the adapter body, before B6's first legacy `tests/structures` run), `infra/test_repo_hygiene.py` (G10: facade list), the Phase 6 `dlab.__all__` tail pin if any (G10) |
 | **B1** surface | `vol/surface.py` [N] | `vol/test_surface_build.py`, `test_surface_forward.py`, `test_surface_iv.py`, `test_surface_interp.py`, `test_surface_arbitrage.py`, `test_surface_time.py`, `test_surface_beta.py`, `test_surface_otm_price.py`, `test_surface_labels.py`, `test_surface_input_policy.py`, `test_surface_perf.py` |
 | **B2** harness | `calibration/least_squares.py`, `calibration/synthetic.py` [N] | `calibration/test_quote_set.py`, `test_problem_validation.py`, `test_harness_toy.py`, `test_residual_spaces.py`, `test_lhs.py`, `test_standard_errors.py`, `test_identifiability.py`, `test_scope.py`, `test_failure_policy.py`, `test_calibration_result.py`, `test_warm_start.py`, `test_harness_merton.py`, `test_se_coverage.py`, `test_model_chain.py`, `test_harness_calls.py` |
 | **B3** Heston engine | `models/heston.py` [X: appended functions and classes only; `price`, `price_mc` and every existing private kernel unchanged] | `heston/test_heston_params.py`, `test_price_grid.py`, `test_price_grid_identities.py`, `test_cf_cache.py`, `test_grid_greeks.py`, `test_four_way_vega.py`, `test_forde_jacquier.py`, `test_heston_carryovers.py`, `test_heston_paths.py`, `test_heston_mc_vr.py`, `test_heston_cf_mc.py`, `test_heston_input_policy.py`, `test_heston_perf.py` |
 | **B4** fits | `calibration/heston.py`, `calibration/merton.py` [N]; targeted edit of `catalog/test_bug_catalog.py::test_bug_15_calibration_in_iv_space` only | `calibration/test_heston_fit_joint.py`, `test_heston_fit_slice.py`, `test_heston_fit_noise.py`, `test_heston_fit_feller.py`, `test_merton_fit.py`, `test_merton_identification.py`, `test_bug15.py`, `test_fit_perf.py` |
 | **B5** SABR | `vol/sabr.py`, `calibration/sabr.py` [N] | `vol/test_sabr_formula.py`, `test_sabr_atm.py`, `test_sabr_alpha.py`, `test_sabr_price.py`, `test_sabr_deltas.py`, `test_sabr_vegas.py`, `test_sabr_risks.py`, `test_sabr_density.py`, `test_sabr_backbone.py`, `test_sabr_input_policy.py`, `test_sabr_vs_exact_mc.py`; `calibration/test_sabr_fit.py` |
 | **B6** recalibration + adapter | `attribution/recalibration.py` [N]; `structures/marks.py` [X: the `CalibratedSurfaceAdapter` body and the two module-docstring lines describing it] | `attribution/test_recalibration.py`, `test_recalibration_nontautological.py`, `test_recalibration_end_to_end.py`; `structures/test_calibrated_surface_adapter.py` |
-| **B7** box rates | `rates/box_spreads.py` [N] | `rates/test_box_math.py`, `test_box_assembly.py`, `test_box_qc.py`, `test_box_waterfall.py`, `test_box_curves.py`, `test_box_deviation.py`, `test_box_snapshot.py`, `test_box_input_policy.py` |
+| **B7** box rates | `rates/box_spreads.py` [N] | `rates/test_box_math.py`, `test_box_assembly.py`, `test_box_qc.py`, `test_box_waterfall.py`, `test_box_curves.py`, `test_box_deviation.py`, `test_box_snapshot.py`, `test_box_input_policy.py`, `test_box_loaders.py`; the fixture `rates/fixtures/box_quotes_synthetic.json` [N] (data, no `__init__.py` needed; read through `Path(__file__)`) |
 | **B8** control variates | `models/paths.py` [X: appended functions only; existing functions, streams and `PATH_MODELS` unchanged] | `paths/test_hedge_cv.py`, `test_gamma_cv.py`, `test_se_ladder.py`, `test_hedge_cv_bug04.py`, `test_hedge_cv_input_policy.py` |
-| **B9** convexity + figures | `varswaps/convexity.py` (replaces the G0 stub); wave 3: `viz/varswaps.py` [X: F5 only], `viz/calibration.py` [N], `notebooks/variance_swaps.py` [X: F5 section], `notebooks/q_calibration.py` [N] | `varswaps/test_convexity_laplace.py`, `test_convexity_moments.py`, `test_vol_swap_strike.py`, `test_brockhaus_long.py`, `test_discrete_floor.py`, `test_capped_variance.py`, `test_convexity_mc.py`, `test_convexity_input_policy.py`; `viz/test_varswaps_f5_plot_data.py`, `test_varswaps_f5_figure.py`, `test_calibration_plot_data.py`, `test_calibration_figures.py`, `test_q_calibration_notebook.py` |
+| **B9** convexity + figures | `varswaps/convexity.py` (replaces the G0 stub); wave 3: `viz/varswaps.py` [X: F5 functions only; **not its `__all__` line**, which the lead appends at G9 with the pin], `viz/calibration.py` [N], `notebooks/variance_swaps.py` [X: F5 section], `notebooks/q_calibration.py` [N] | `varswaps/test_convexity_laplace.py`, `test_convexity_moments.py`, `test_vol_swap_strike.py`, `test_brockhaus_long.py`, `test_discrete_floor.py`, `test_capped_variance.py`, `test_convexity_mc.py`, `test_convexity_input_policy.py`; `viz/test_varswaps_f5_plot_data.py`, `test_varswaps_f5_figure.py`, `test_calibration_plot_data.py`, `test_calibration_figures.py`, `test_q_calibration_notebook.py` |
 
 **Nobody edits:** `core/*`, `data/*`, `exposure/*`, `measures.py`, `diagnostics/*`, `vol/implied.py`, `greeks/*` (including
 Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `structures/*` beyond B6's adapter body,
@@ -1986,9 +2231,11 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
    - **B4** after G1a, G2a, G3a (drafting), integrating after G2 and G3 → **G4**.
    - **B5** Greeks, risks, density, backbone after G5a; `fit_smile` after G2a, finished after G2 → **G5**.
    - **B6** adapter after G1 (surface sources) and G2 (calibrated sources); decomposition after G3; the RC-G3 end-to-end
-     check after G4 → **G6**. The lead replaces the adapter stub test at G6.
-4. **Wave 3.** **B9** figures and notebooks after G4, G5, G7 and G9a → **G9** (the lead's `VIZ_P5_EXPORTS` edit lands
-   with it).
+     and RC-G4 equivalence checks after G4 → **G6**. The lead replaces the adapter stub test when B6 starts the adapter
+     body (B6 asks; the lead edits before B6's first legacy `tests/structures` run, so that run is never red).
+4. **Wave 3.** **B9** figures and notebooks after G4, G5, G7, **G8** (the notebook prints the MC SE-ladder table) and G9a
+   → **G9**. At G9 the lead makes one edit: the F5 names into `viz/varswaps.__all__`, `VIZ_P5_EXPORTS["varswaps"]` and
+   `viz/__init__` `_EXPORTS` together (until then B9 keeps the F5 names out of `__all__`, so `tests/infra` stays green).
 5. **Lead integration (G10):** §11, §12.
 
 ### 13.3 Commands
@@ -1998,7 +2245,7 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
   `cd <repo> && PYTHONPATH=src <scratch>/venv126/Scripts/python -m pytest -q -p no:cacheprovider <paths>`.
   - Windows form: `PYTHONPATH=src <scratch>\venv126\Scripts\python -m pytest -q -p no:cacheprovider <paths>`.
   - Figure and notebook tests skip there (reason "missing extra: matplotlib"); plot-data tests run. scipy 1.11.4 has
-    `least_squares(method="trf", x_scale=..., loss="soft_l1")`, `PchipInterpolator`, `CubicSpline`, `quad`, `ndtri`,
+    `least_squares(method="trf", x_scale=...)`, `PchipInterpolator`, `CubicSpline`, `quad`, `ndtri`,
     `gammaln`, `stats.ncx2`; numpy 1.26.4 has `Generator.spawn`.
 - **Builders run only their own test folders / files plus `tests/infra`, on both venvs**, and the legacy suites of the
   modules they touch: B3 `tests/pricing/test_heston_quadrature.py`, `tests/test_models_and_statarb.py`,
@@ -2056,8 +2303,12 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
   - The CIR transform's B carries the factor s (without it E√X came out 14.75 instead of 19.94 in a reader probe); the
     E√X integrand is singular as s^{−1/2} at 0: integrate in u = √(sT) (VC2).
   - Forde-Jacquier: never √θ for ξ > 0 (MS-02).
-  - Box τ to the settlement instant; one day on a 30-day box is 17 bp; no bp scaling in `rates/`; display conventions
-    only through `core.curves`.
+  - Box τ between the quote's premium and payoff settlement instants, never from `asof` or the trade timestamp; one day
+    on a 30-day box is 17 bp; no bp scaling in `rates/`; display conventions only through `core.curves`.
+  - `CalibrationResult.model` is not serialized: `from_record` needs `model=` for `model_smile`.
+  - SABR `"atm"` mode needs σ_ATM per slice in the spec (`sabr_model(sigma_atm=...)`); `fit_smile` supplies it.
+  - The deep leg (0.01 L) is outside any surface's strike range and its model IV is not invertible: give it its own
+    mark and keep `solve_plug` brackets inside `adapter.strike_range` (RC3).
   - `models/paths.py`: no `heston` / `merton` / `monte_carlo` import at any level (V1); `greeks.bsm` inside functions.
   - `structures/marks.py`: no new module-level import; no `u_max` / `n_nodes` identifiers; no RNG.
   - `attribution/recalibration.py`: no `dlab.structures` import (P4 no-cycle pin).
@@ -2073,7 +2324,7 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
   raises ValueError naming the argument; solvers return NaN plus a code, never an unverified root.
 - **Runtime.** Non-slow tests ≤ 5 s each; mark longer ones `slow` and keep a non-slow reduced version of every check
   (one start, two slices, warm start near the truth, fewer paths). Measured costs to plan with: `heston.price` 1.3–2.0 ms
-  per 20-strike expiry (14.5 ms per 8 × 20 surface evaluation); a joint 5-slice Heston fit 1.3–1.6 s per start; Merton
+  per 20-strike expiry (14.5 ms per 8 × 20 surface evaluation); a joint 5-slice Heston fit 1.3–1.6 s per start (2.1–3.0 s under load); Merton
   0.35–0.42 ms per slice; IV inversion ≈ 2 ms per 160 cells; SABR Hagan-vs-MC ≈ 3 s per case at 200k × 512; the
   exact-CIR MC check several seconds; the MS-05 table at 200k paths several seconds per N.
 - **Housekeeping.** Do not commit, push or install packages. Write helper scripts into the scratchpad and keep the repo
@@ -2092,8 +2343,9 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
   BjS-2002, Duan / Heston-Nandi. Appended at close-out with a phase of record: shifted SABR (MS.C27), parametric
   arbitrage-free surfaces (SVI / SSVI / eSSVI), Dupire local vol, arbitrage-free SABR (Hagan et al. 2014 PDE), Obloj's
   refinement, normal-vol SABR, the β < 1 SABR SDE Monte Carlo benchmark, rough Heston, the COS / `cf()` API,
-  Broadie-Kaya exact Heston paths, discrete-dividend Heston carry, de-Americanization of American chains, IRLS / robust
-  SEs under `soft_l1`, Tikhonov regularization toward a prior parameter set, analytic CF parameter gradients, Heston
+  Broadie-Kaya exact Heston paths, discrete-dividend Heston carry, de-Americanization of American chains, robust losses
+  (`soft_l1` with `f_scale` in residual units) together with IRLS / robust SEs, the discrete-monitoring Var(σ²_R) term
+  inside `vol_swap_strike` (VS-08 / VS-24), Tikhonov regularization toward a prior parameter set, analytic CF parameter gradients, Heston
   frozen node sets and a cross-call CF cache.
 - **Phase 8:** Heston (1993) Table 1 and Figures 1–4 with the CF → density inversion and CF cumulants (HP.C03, HP.C17);
   Bachelier and normal IV; Markowitz; statarb factors and cointegration; the Track A lab and Track D graph; the MASTER
@@ -2104,8 +2356,13 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
   (P7 supplies per-contract IVs through `VolSurface.iv`); multi-expiry (K, T) quote ladders; mixed price / Greek labels
   at the PackagePricer seam (QL5); the three-bucket recalibration (surface-moved vs calibration noise); the capped-swap
   mid-life MTM wiring (VS.C13) and swap vega into `exposure` (VS.C14); the `vol.implied_vol` R1 / D-inf conversion; the
-  MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY convention.
-- **Application layer:** SQL persistence (`calib_params`, `box_rates`), nightly batches, Flask endpoints.
+  MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY convention; `BSMarksPricer` forwarding a marks
+  `strike_range` to `solve_plug`'s bracket guard (owner question 33); SABR registration in `dlab.api._MODELS` /
+  `exposure.pricing.MODELS` (deviation (21)); `FellerWarning` (or a diagnostics warning) from `heston.price` (owner
+  question 16).
+- **Application layer:** SQL persistence (`calib_params`, `box_rates`; P7 ships `to_record()` with measure labels and
+  the schema draft in runbook §8), nightly batches, Flask endpoints, live box-feed adapters (the file / record loader
+  `box_quotes_from_records` is P7).
 
 ---
 
@@ -2125,7 +2382,8 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
 8. **Weights and SEs (SF5, CH5; MS-33).** Default vega weights with sandwich (HC1) SEs; classical for unit / spread
    weights; both always reported. Confirm.
 9. **Residual space (CH2).** Default exact IV inversion; `"vega_scaled_price"` [X] (same estimates within a few
-   percent, no inversion); `"price"` only as the bug-#15 negative control. Confirm.
+   percent, no inversion); `"price"` (the efficient estimator under iid price noise; the bug-#15 negative control is
+   the single-expiry ITM design fitted in it, MS-34). Confirm.
 10. **`vol.implied_vol` R1 / D-inf (P6 deferral).** Default: not converted in P7 (pins kept); P7 code reshapes. Convert
     in P8 (a behaviour change touching `attribution.states`, `measures._edge_iv`, `structures.bridge` / `pricing`,
     `viz.structures`, P6 smiles and ladders)?
@@ -2136,12 +2394,15 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
     Confirm. Bartlett delta tagged [X] (paper not reviewed).
 13. **Shifted SABR (SB12).** Default deferred (appended to the plan's Deferred list); F ≤ 0 or K ≤ 0 raises.
 14. **SABR signature (SB2).** Forward-based `(F, K, T, r, alpha, beta, rho, nu, right, greeks)` as a recorded
-    departure; optional `SABRParams` value type. Confirm.
+    departure; optional `SABRParams` value type; not registered in `dlab.api._MODELS` / `exposure.pricing.MODELS`
+    (deviation (21)). Confirm, or register a spot-form wrapper in P8.
 15. **Heston four-way vega (HE5, HE6).** Default: extras on the grid plus `HestonVegaReport` with units in the result;
     `GreekVector.vega` stays ∂V/∂√v0; `bs_vega_at_model_iv` opt-in; no display keys for `parallel_var` /
     `parallel_vol` in P7. Choose their display units (per variance point vs per vol point) for `greeks.units`.
-16. **Feller warning (HE3, FT6).** Default: `FellerWarning` once per fitted result; none at construction or pricing;
-    `heston.price` diagnostics unchanged. Should `heston.price` also append a diagnostics warning (a behaviour change)?
+16. **Feller warning (HE3, FT6; deviation (19)).** Default: `FellerWarning` once per fitted result (per-slice fits:
+    one warning listing the violating τ); none at construction or pricing; `heston.price` diagnostics unchanged (they
+    already carry `feller_satisfied`). HP §9 G1, HP.C04 and MASTER §5 ask pricing to warn. Should `heston.price` /
+    `price_grid` also warn or append a diagnostics warning in P8 (a behaviour change)?
 17. **`heston.price` frozen (HE1).** Default: no `params=` keyword (signature introspection would leak it into
     PricerSpec / `numerical_greeks`); new functions instead. Alternative: append `params=` with explicit exclusions in
     `exposure.pricing._allowed_params` and `greeks.numerical._check_kwargs` (edits to P2 / P3 modules).
@@ -2152,7 +2413,8 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
 20. **Box defaults (BX1–BX6).** European only (American raises unless `allow_american`, flagged); half-life 30 min;
     stale cutoff 1 day; wide threshold 50 bp; r_min −5%; `positive_rate_regime=False` (flag B ≥ D); pair aggregation
     median; labels `"traded"`. Confirm each.
-21. **Box τ and conventions (BX2).** Explicit settlement instant on `BoxQuote`; continuous ACT/365F internally; ACT/360,
+21. **Box τ and conventions (BX2).** Explicit premium and payoff settlement instants on `BoxQuote` (question 32);
+    continuous ACT/365F internally; ACT/360,
     BEY only as display through `core.curves`; the T-bill BEY under six months not implemented. Confirm; add the T-bill
     BEY in P8?
 22. **Control variates (CV1, CV3, CV5).** Home `models/paths.py`; fixed β (1, ½) default, regression opt-in; the MS-31
@@ -2163,7 +2425,8 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
     `vol_move="sticky_delta"` into P3 / P4 engines stays deferred (targeted pin edits would be needed). Confirm.
 25. **P6 deferrals.** Smile surfaces: per-contract IVs from `VolSurface` (no edit of P6 `greeks/surfaces.py`);
     sticky-moneyness re-marking along the spot axis, multi-expiry ladders and mixed seam labels → P8. Confirm.
-26. **Snapshot id (CH9).** Caller string or a SHA-256 content id of the snapshot. Confirm.
+26. **Snapshot id (CH9).** Caller string or a SHA-256 content id over canonical bytes of every field the surface and
+    fits read (r, q, F, mid, style, multiplier included; NaN and −0.0 canonicalized). Confirm.
 27. **`_util/optim.py` (P6 question 17).** Not created in P7 either; the harness owns LHS, SEs and Jacobian
     diagnostics. Confirm.
 28. **Representative outputs (§10).** `notebooks/q_calibration.py` figures in P7; the SE-ladder chart, the Merton
@@ -2172,6 +2435,22 @@ Phase 6's `surfaces.py` / `shadow.py`), `models/*` beyond the B3 / B8 appends, `
 30. **`HestonParams` (HE2).** Repo names (`xi`, not the spec's `sigma`; `theta` for long-run variance); NaN refused;
     `measure` "Q-model:heston" or "P" with an explicit λ. Confirm.
 31. **Low-vega nodes (SF4).** Kept on the surface, flagged, excluded from fits by default. Confirm.
+32. **Box τ convention (BX2; HP-10 vs HP.C14).** Default: τ between two caller-supplied instants on every `BoxQuote`:
+    `premium_settlement` (listed options: trade + 1 business day) and `payoff_settlement` = the AM / PM settlement
+    instant (ERRATA HP-10's literal "from the settlement date to the SPX AM/PM settlement time"); both required, no
+    built-in calendar. Alternatives: payoff at the cash-settlement date (expiry + 1 business day, HP.C14's "cash-flow
+    settlement dates"), or the trade-instant convention (biased −16.7 bp per business day of premium lag on a 30-day 5%
+    box). Confirm.
+33. **Adapter strike range (RC3).** Default: `BSMarksPricer` is unchanged (Phase 4 code), so a plug solve over a
+    range-limited adapter needs an explicit bracket inside `adapter.strike_range` and a deep-leg mark; the default
+    bracket raises ValueError naming K mid-solve (documented). Forward `marks.strike_range` through `BSMarksPricer` to
+    `solve_plug`'s P6 guard in P8?
+34. **Dealer-run box label (BX7).** Default: indicative dealer-run points keep `"traded"` (quoted prices, no model) with
+    `tier = "dealer_run"`; `"Q-model-free"` is reserved for interpolated / derived quantities (QL5). Alternative: a
+    distinct label for indicative quotes (a `core.result` change).
+35. **Robust loss (CH3).** Default: P7 fits are linear least squares only (`LOSSES = ("linear",)`); `soft_l1` needs
+    `f_scale` in residual units and robust SEs, deferred together. Confirm, or add `soft_l1` with `f_scale` defaulting
+    to the residual of a 1-vol-point error at median weight.
 
 ---
 
@@ -2187,7 +2466,7 @@ the architect.
 | SF-G2 | smile chain round trip 3.9e-15; parity F 2.2e-16 | Derived (HP.C06 has no number) | §2.2 |
 | SF-G3 | parity WLS vs OLS rmse 0.0330 vs 0.0524 | MC (HP-31) | §0.4, §2.2 |
 | SF-G4 | w(0.5) 0.02375, σ 0.2179449472 | R-exact (arch-checked) | §2.2 |
-| SF-G5 | SVI Durrleman min g −0.032864 at 0.8793, interval [0.6425, 1.2569], densities −4.828657e-5 / −4.828652e-5 | Derived (arch-checked g and interval) | §2.2 |
+| SF-G5 | SVI Durrleman min g −0.032864 at 0.8793, interval [0.6425, 1.2569], strike-space densities −4.828657e-5 / −4.828654e-5 (Rev 2: formula carries 1/K) | Derived (arch-checked g, interval, densities) | §2.2 |
 | SF-G6 | Heston slice interpolant errors 0.745 / 0.522 / 0.146 vol pts; linear negative density at three nodes | Derived (DO-20) | §2.2 |
 | SF-G7 | calendar w .0225 > .0196 | R-exact | §2.2 |
 | SF-G8 | ρ = 0 symmetry; IVs .094967665221 / .108150222482 / .133368832302 | R-exact (HP-03) | §2.2, §4.2 |
@@ -2195,18 +2474,18 @@ the architect.
 | CH-G1 | Merton noise-free round trip ≤ 1.4e-9 | Derived | §3.2 |
 | CH-G2 | SE coverage: vega classical 1.52–1.96, sandwich .99–1.16; unit .92 / .86 / .71 / .64 | MC (MS-33) | §0.4, §3.2 |
 | CH-G3 | LHS strata and draws | Derived | §3.2 |
-| CH-G4 | Heston cond_n per slice 1.98e3 / 4.64e2 / 1.36e3, joint 4.51 / 5.47, 3-parameter 1.86 / 2.74 / 2.16 | Derived (HP-30) | §0.4, §3.2 |
+| CH-G4 | Heston cond_n per slice 1.98e3 / 4.64e2 / 1.36e3, joint 4.51 / 5.47, 3-parameter 2.74 / 1.86 / 2.16 (τ .1 / .5 / 2; critic-checked) | Derived (HP-30) | §0.4, §3.2 |
 | CH-G5 | scipy 1.11.4 vs 1.18.1: equal parameters, different nfev / status / x_scale default / callback / qmc rng | Measured | §0.6, §3.2 |
 | G-IV1 | `implied_vol` one-element collapse; inf price / r / q → nan_input; S = inf raises | Measured | §0.6 |
 | HE-G1, HE-G2 | grid vs loop; homogeneity 1.26e-13; time scaling (V 22.2082270216 / 6.8328269046 / 0.4393639827; arch-checked c = 4) | R-exact / Derived | §4.2 |
-| HE-G3 | CF-table pass counts | Derived | §4.2 |
+| HE-G3 | CF-table pass counts (1 + n_refinements per T group; +2 per bumped T, κ, θ, ξ, ρ) | Derived (Rev 2 definition) | §4.2 |
 | HE-G4 | ξ = 0 closed forms (arch-checked price, v̄, dv0, dtheta, parallel_var) | R-exact | §4.2 |
 | HE-G5 | four-way vega FD set and the Euler identity | Derived | §4.2 |
 | HE-G6 | Heston-implied vols and BS vegas at the HE-G5 point | Derived | §4.2 |
 | HE-G7 | σ∞ 0.1932398480 (arch-checked), long-T IVs, slopes, extrapolation; Feller-violating and small-ξ sets | Corrected (MS-02) / Derived | §0.4, §4.2 |
 | HE-G8 | original-form trap counts 193 / 258 / 137 | Derived (HP-01, HP-22) | §4.2 |
 | HE-G9 | E∫v, Var∫v 6.0921020e-4 | R-exact (HP-03 form) / MC | §4.2, §10.2 |
-| HE-G10 | VR 3.8 / 3.7 / 23.5 and 2.4 / 10.9 / 47.9 | MC | §4.2 |
+| HE-G10 | calls VR 3.8 / 3.7 / 23.5 and 2.4 / 10.9 / 47.9; puts 3.8 / 1.8 / 23.5 and 4.7 / 1.5 / 92 (critic seeds) | MC | §4.2 |
 | HE-G11 | Euler bias ladder and ratios | MC (HP-32) | §0.4, §4.2 |
 | HE-G12 | Eq. 27: κ* 2, θ* .045 | R-exact | §4.2 |
 | FT-G1, FT-G2 | Heston noise-free joint recoveries 2.8e-13 / 1.4e-13 | Derived | §5.2 |
@@ -2214,33 +2493,34 @@ the architect.
 | FT-G4 | bug #15 seeded rms .0162 vs .0056 (ratio 2.9); IV on ITM .0154 | MC (MS-34) | §0.4, §5.2 |
 | FT-G5 | bug #15 sandwich SEs .0062 / .0028, .0637 / .0180 | Derived (MS-34) | §0.4, §5.2 |
 | FT-G6 | Merton Set A ATM IVs; recoveries; σ0 0.14460928633412456 | Derived | §5.2 |
-| FT-G7 | Merton identification SEs; cond_n 35.2 / 21.7 / 53.1 / 128.5 (architect) | Derived | §5.2 |
+| FT-G7 | Merton identification SEs; cond_n joint 38.04, slices 23.28 / 71.10 / 328.93 (Rev 2; critic and architect agree) | Derived | §5.2 |
 | MS-37 table | Merton wing concavity at T .1 | Corrected (MS-37) | §0.4, §5.2 |
 | SB-G1 … SB-G3 | ν = 0 identity; Decimal agreement; MS-09 ATM and near-ATM values (arch-checked ATM) | R-exact (MS-09) | §6.2 |
-| SB-G4, SB-G5 | breakdown −0.015625; cubic roots (arch-checked) and branch-rule cases | Corrected (MS-35) | §0.4, §6.2 |
+| SB-G4, SB-G5 | breakdown: correction factor −0.078125, σ_ATM −0.015625 (Rev 3 label fix); cubic roots (arch-checked) and branch-rule cases | Corrected (MS-35) | §0.4, §6.2 |
 | SB-G6 | S1 σ_B 0.200104166667, call 7.73416206577 (arch-checked); S2 call | R-exact | §6.2 |
-| SB-G7 … SB-G10 | deltas (arch-checked α-fixed), gamma / theta / rho, vegas, rho_risk / nu_risk | Derived (MS-36 for the vega gap) | §6.2 |
+| SB-G7 … SB-G10 | deltas (arch-checked α-fixed), gamma (Rev 2: 0.0202515967444, 60-digit Decimal) / theta / rho, vegas, rho_risk / nu_risk (critic-checked) | Derived (MS-36 for the vega gap) | §6.2 |
 | SB-G11 | negative-density crossing K* 0.0083494725 | Derived | §6.2 |
-| SB-G12 … SB-G15 | fit round trips; β non-identifiability; SEs; backbone | Derived / MC (SEs) | §6.2 |
+| SB-G12 … SB-G15 | fit round trips; β non-identifiability (Rev 3: 5 strikes, unit weights, atm mode, start (0, .5)); SEs (Rev 3: unit + classical row and the default vega + HC1 row; critic-checked); backbone | Derived / MC (SEs) | §6.2 |
 | SB-G16 | Hagan vs exact β = 1 | MC (approximate replication) | §6.2 |
 | RC-G1 | twelve V(m, p) values and the decompositions (arch-checked V) | Derived | §7.2 |
-| RC-G2 | order-gap and Taylor-residual ladders; derivatives at (m1, p0) | Derived (HP-14) | §7.2 |
-| BX-G1 … BX-G3 | HP-10 rates, convention gaps, τ errors (arch-checked BX-G1) | R-exact (HP-10) / Derived (AM / PM) | §8.2 |
+| RC-G2 | order-gap and Taylor-residual ladders; derivatives at (m1, p0); residual asserted with atol 2e-6·Σ\|∂G/∂p·Δp\| (Rev 3, arch-checked `t_rc_resid.py`) | Derived (HP-14) | §7.2 |
+| RC-G4 | calibrated-surface equivalence: BS-at-model-IV vs the Heston CF pricer, legs and Ticket-A plug | Derived (SPEC_DO §2.4) | §7.2 |
+| BX-G1 … BX-G3 | HP-10 rates, convention gaps, τ errors (arch-checked BX-G1); Rev 3 premium-leg cases −16.6667 bp (T+1) and −33.3333 bp (2-day / weekend case), exact arithmetic r·(τ_true/τ_read − 1) | R-exact (HP-10) / Derived (AM / PM, cash-flow instants) | §0.4, §8.2 |
 | BX-G4, BX-G5 | synthetic round trip; HP-29 cases | R-exact | §8.2 |
 | BX-G6, BX-G7 | box curve pillars, 120-day zero, forward; theo basis +6.3801 bp (arch-checked) | R-exact | §8.2 |
 | BX-G8 | American-leg biases (CRR-4000) | Derived (HP-10 clarification) | §0.4, §8.2 |
 | BX-G9, BX-G10 | leg-combined widths; payoff identity 7.1e-15 | Derived | §8.2 |
 | CV-G1 | MS-05 per-path sds (re-measured to 0.6%) | MC (MS-05) | §0.4, §9.2 |
-| CV-G2 | regression βs | MC (MS-05 clarification) | §9.2 |
-| CV-G3 | SE ladder VRFs | MC (MS-38) | §0.4, §9.2 |
+| CV-G2 | regression βs (Rev 3: β1 banded by √(SE_lib² + SE_gold²)) | MC (MS-05 clarification) | §9.2 |
+| CV-G3 | SE ladder VRFs (Rev 3: combined / Δ+Γ band [0.75, 1.35] at 20k) | MC (MS-38) | §0.4, §9.2 |
 | VC-G1 | exact K_vol (arch-checked ξ .1 / .4 / .8 / 1.2) | R-exact (VS-08) | §10.2 |
-| VC-G2 | Brockhaus-Long with exact Var; sd/mean | Corrected (VS-08 clarification) | §0.4, §10.2 |
+| VC-G2 | Brockhaus-Long with exact Var; sd/mean; BL ≤ exact + 1e-7 vol pts (Rev 3, arch-checked `r3_bl_sign2.py`) | Corrected (VS-08 clarification) | §0.4, §10.2 |
 | VC-G3, VC-G4 | Var∫v; v0 ≠ θ and other cells | R-exact (HP-03 form) / Derived | §10.2 |
 | VC-G5, VC-G6 | ξ → 0 slope; discrete floor ratios (arch-checked) | Derived / Corrected (VS-24) | §0.4, §10.2 |
 | VC-G7 | exact-CIR simulation | MC | §10.2 |
 | VC-G8 | Carr-Lee ATM IVs (VS-10: 0.1748 at ξ .8) | R-exact (VS-10) / Derived | §10.2 |
 | VC-G9 | Bromwich capped values | Derived | §10.2 |
-| perf | heston.price 1.3–2.0 ms / expiry; 241-spot loop 360 ms, homogeneity trick 7.1 ms; greeks 9.5–10.1 ms; joint fit 1.3–1.6 s per start; Merton 0.35–0.42 ms; IV 2.07 ms / 160 cells | Measured | §4.2, §5.2, §13.4 |
+| perf | heston.price 1.3–2.0 ms / expiry; 241-spot loop 360 ms, homogeneity trick 7.1 ms; the committed 241-strike call 12–28 ms (145–232 ms with greeks; `t_241.py`); 6150-element greeks 3–7 s per T group (`t_grid_cost.py`); greeks 9.5–10.1 ms; joint fit 1.3–1.6 s per start (2.1–3.0 s under load); Merton 0.35–0.42 ms; IV 2.07 ms / 160 cells | Measured | §4.2, §5.2, §13.4 |
 
 ## Appendix B. Reader provenance
 Scripts (read-only; run with `.venv` numpy 2.5.5 / scipy 1.18.1; the scipy API checks also on venv126; none imports
@@ -2266,5 +2546,110 @@ Scripts (read-only; run with `.venv` numpy 2.5.5 / scipy 1.18.1; the scipy API c
 - `p7_inventory\`: `tree\` (a `git archive` of 2cc035c `src`), `bench_heston.py` (timings, FJ), `volswap_cir.py` (VS-08
   goldens, no dlab), `ident_probe.py` (Jacobian conditioning).
 - Architect (Revision 1): inline numpy / scipy runs only (no files): the cross-section listed in the Revision 1 note,
-  including the Merton column-normalized condition numbers (FT-G7) and the SABR complex-step pitfall (SB3, MS-09
-  clarification).
+  including the Merton column-normalized condition numbers (FT-G7; corrected in Revision 2) and the SABR complex-step
+  pitfall (SB3, MS-09 clarification).
+- `p7_design\critic\` (critic probes, re-run by the architect for Revision 2 on `.venv`; outputs in
+  `p7_rev2_critic_runs.txt`, `p7_rev2_critic_runs2.txt`): `c_heston.py` (own Gatheral-CF Heston reference),
+  `c_vega.py`, `c_dxi0.py`, `c_recal_fj.py`, `c_heston_ident.py`, `c_heston_vr.py`, `he_g10_puts.py`,
+  `he_g1_nodeset.py`, `he_g3_passes.py`, `he_g5_tol.py`, `rc_g1_prec.py`, `heston_fit_starts.py`,
+  `heston_lhs_starts.py`, `lhs_equiv.py`, `c_merton.py`, `c_merton_cond.py`, `c_merton_cond2.py`, `c_sabr.py`,
+  `c_sabr_gamma.py` (60-digit Decimal), `c_svi.py`, `c_interp.py`, `c_box.py`, `c_volswap.py`, `c_volswap2.py`,
+  `c_mccv.py`. The `he_*`, `rc_*` and `heston_fit_starts.py` probes import `dlab` read-only (committed engine).
+- `p7_rev2\merton_cond.py` (architect, Revision 2; numpy / scipy only): the Set A Merton IV Jacobian, its SEs and
+  column-normalized condition numbers (FT-G7). Inline Revision 2 checks (no files): the SVI density in k- and K-space
+  (F5), numpy complex `log1p` accuracy and the stable-form float SABR gamma (F6), the committed Heston dxi at ξ = 0
+  (−1.5266634, HE-G4).
+- Revision 3 critic probes: `p7_design\critic\r3_*.py` (completeness critic, numpy / scipy only: `r3_bl_sign.py`,
+  `r3_bl_sign2.py`, `r3_carrlee.py`, `r3_fj.py`, `r3_ladder_ratio.py`, `r3_mccv_beta.py`, `r3_merton_bug15.py`,
+  `r3_sabr.py`, `r3_vc_warn.py`, `r3_volswap.py`) and `p7_design\critic2\` (feasibility critic: `t_241.py`,
+  `t_box_prec.py`, `t_fj.py`, `t_grid_cost.py`, `t_rc_resid.py`, `t_sabr_cond.py`, `t_sabr_w.py`, `t_tscale.py`;
+  `t_241.py`, `t_grid_cost.py` and `t_rc_resid.py` import the committed `dlab` read-only from the `p7_inventory\tree`
+  archive). Re-run by the architect for Revision 3: `sabr_merton\probe11_flat.py`, `critic\r3_bl_sign2.py`,
+  `critic2\t_rc_resid.py`; read-only repo checks with `git show 2cc035c:` (structures `_schema`, `fixtures`, `pricing`,
+  `marks`; `core/curves.py`; `core/daycount.py`), `infra/test_p5_imports.py` lines 89 and 350–361, the scipy 1.18.1
+  `least_squares` signature, SPEC_GREEK_PNL §7.2 / §7.3, ERRATA HP-10, VS-09, VS-11, VS-19, MS-10, DO-26 and catalog
+  HP.C14.
+
+## Appendix C. Critique log
+
+**Revision 3 (2026-11-25).** Two critiques: (A) completeness (10 majors, 18 minors); (B) feasibility and architecture
+(1 blocker, 10 majors, 12 minor entries, several bundling two or three points; B2, B3 and B5 duplicate A4, A2 and
+A5 + A6). Every blocker and major is applied; three are applied in a modified form (A1, A9, B10). Minors are applied
+except one rejection (B-m8b) and one partial application (A-m9). "Arch-run" = re-run by the architect in Revision 3.
+
+| id | sev | finding (evidence) | disposition |
+|---|---|---|---|
+| B1 | blocker | `model_smile` cannot work: no `CalibrationResult` / `SliceFits` field holds the `ModelSpec`, and a JSON record cannot carry callables; B2, B4, B5, B6 depend on it; SABR atm mode needs σ_ATM in the closure (§3.1 field lists) | Applied: non-serialized `model` field on `CalibrationResult` / `SliceFits` (and children), `from_record(rec, *, model=None)`, `model_smile` raises naming model without it; CH9 test rewritten (§0.3 CH9, §3.1, §3.2) |
+| A4 = B2 | major | CH5 / FT2 flat-smile rows assert λ̂ = 0 at a bound and zero μ_J / δ columns; the fit stops inside a flat valley (arch-run `probe11_flat.py`: λ̂ 0.0638 / 0.0307, μ_J 6.95e-6 / 3.18e-5, δ 0.0112 / 0.0137, active_mask [0 0 0 0], singular values down to 1.4e-7 / 3.5e-7) | Applied: only invariant outcomes asserted (σ̂, jump variance, `IdentifiabilityWarning`, `identified` False); deterministic zero-column row with `fixed={"lam": 0.0}`; at-bound toy row; CH5 snaps at-bound parameters before the SE Jacobian; CH6 sets `identified` False when `unidentified` is non-empty; FT2 text (§0.3, §3.2, §5.2) |
+| A2 = B3 | major | adapter plug-solve row cannot pass: surface 0.5–1.5 L with no extrapolation, deep leg at 0.01 L, default bracket to 3.0 L, `BSMarksPricer` has no `strike_range` (verified: `_schema.DEFAULT_BRACKET = (1.01, 3.0)`, Ticket-A deep `strike_ratio` 0.01, `pricing.py` line 421 `leg_marks.get(role, marks)`, no `strike_range`); model-source IV at 1% strike not invertible | Applied: `leg_marks={"deep": mock_skew()}` and `bracket=(1.01, 1.45)`; a documented-limitation row (default bracket raises naming K); RC3 NaN + code for non-invertible model IVs; owner question 33 (§0.3 RC3, §7.2) |
+| A3 | major | no test of SPEC_DO §2.4 "calibrated-surface equivalence for European payoffs" | Applied: RC-G4 (Heston quotes on the mock market incl. Ticket A's T, joint fit, adapter vs `HestonPricer`, legs ≤ 1e-10·S, cap rtol 1e-8) (§7.2, Appendix A) |
+| A1 | major | box τ measured from asof ignores the premium settlement (HP.C14 "τ must use cash-flow settlement dates"; HP-10 "trade vs settlement"); 1 business day ≈ 17 bp on a 30-day box | Applied, modified: `BoxQuote` carries required `premium_settlement` and `payoff_settlement` (no default T+1: dlab has no business-day offset or exchange calendar, `core.daycount` offers only `busdays_between`); τ between them; `box_curves` origin; `theo_deviation(curve_origin=)` with forward rates; BX-G3 rows −16.6667 / −33.3333 bp; HP-10 clarification; owner question 32 (§0.3 BX2, BX8, §0.4, §8) |
+| A5 = B5a | major | SB-G13 depends on an unstated strike set and weights; fails under the fit_smile defaults (`r3_sabr.py`: vega weights −0.1256 / −0.4408; 10 strikes −0.1271 / −0.4393; 3.01 bp) | Applied: 5 strikes f·{.8, .9, 1, 1.1, 1.25}, unit weights, atm mode, start (0, .5), `n_starts=0`; wide grid = SB-G12's 11 strikes (§6.2) |
+| A6 = B5b | major | SB-G14 SEs come from unit weights + classical SE; the default path differs up to 2× (`r3_sabr.py`, `t_sabr_w.py`) | Applied: the row states unit + classical, x0 = truth, `n_starts=0`; a second row prints the default path (vega + HC1: 9.78e-6, 8.23e-4, 4.96e-4; corr −0.828) (§6.2) |
+| A7 | major | Jensen row "gaps ≥ 1.5e-2" fails at ξ .05 (gap 0.014845) | Applied: ≥ 1.4e-2 on the grid plus ≥ 0.95·5.9493·ξ² for ξ ≤ .2 (the critic's 0.99 factor would fail at ξ .2: gap/ξ² = 5.764 there, from VC-G1) (§10.2) |
+| A8 | major | "BL ≤ exact, sign exact" fails: exact − BL = −1.69e-8 / −1.97e-8 vol pts at ξ .05 / .1 (κ 1, v0 .09, T .25); leading term ξ⁴[μ3/(16m^{5/2}) − 15V²/(128m^{7/2})] (arch-run `r3_bl_sign2.py`: μ3 term +0.0245267, V² term −0.0245615) | Applied: BL ≤ exact + 1e-7 vol pts; VC4 note; VS-08 clarification extended (§0.3 VC4, §0.4, §10.2) |
+| A9 | major | CV-G2 β1 ±0.003 is ≈ 1.5–2σ once the golden's own MC error counts (`r3_mccv_beta.py`: sd 0.0013–0.0015 at N 4) | Applied, modified: `diagnostics["beta_se"]`; β1 band z_B(6, .01)·√(SE_lib² + SE_gold²) (6 β1 cells), the oracle reporting its OLS SE; Δ+Γ ±0.01 kept (§0.3 CV3, §1.4, §9.2) |
+| A10 | major | CV-G3 non-slow [0.9, 1.25] at 20k fails often (`r3_ladder_ratio.py`: sd 0.064, min 0.885) | Applied: [0.75, 1.35] at 20k, [0.9, 1.25] only at 100k slow; robust orderings at both (§9.2) |
+| B4 | major | RC-G2 (4) residual at rtol 2e-6 fails with the committed bumps (arch-run `t_rc_resid.py`: 9.7e-7 / 2.72e-6 / 1.27e-6 relative; 3.9e-9 with golden derivatives) | Applied: atol 2e-6·Σ\|∂G/∂p·Δp\| (≈ 5e-7); derivatives keep rtol 2e-6 (§7.2) |
+| B6 | major | HE-G3 greeks on 6150 elements cost 3–7 s per T group (`t_grid_cost.py`) | Applied: prices on the big grid at two T; greeks pass counts on a 5 × 4 × 3 grid plus a 2 × 2 × 1 invariance check (§4.2) |
+| B7 | major | 241-spot guards (50 ms / 0.3 s) not generous: committed equivalent 12–28 ms / 145–232 ms (`t_241.py`) | Applied: 0.2 s / 1.0 s plus a price-only ratio guard against the scalar loop (§4.2) |
+| B8 | major | `test_viz_phase5_names_are_unique_and_map_to_their_defining_submodule` pins `viz.varswaps.__all__`, `VIZ_P5_EXPORTS` and `_EXPORTS` together; the F5 edits were split across B9 / G9 / G10; the adapter stub test was replaced only at G6 (verified `test_p5_imports.py` lines 350–357) | Applied: one G9 lead edit of all three; B9 does not touch the `__all__` line; the stub test is replaced when B6 starts the adapter body (§12, §13.1, §13.2) |
+| B9 | major | `box_rate` "NaN for non-finite" contradicts D-inf "±inf raises, no named exemption" | Applied: ±inf raises naming B / D / tau; `box_rate_points` maps a non-finite package price to `invalid_price` before the kernels; tests (§0.3 BX4, §8) |
+| B10 | major | VC / HE7 / HE6 accept P-labelled `HestonParams` and label results Q | Applied, modified: refused (ValueError naming params) in `vega_report`, `long_maturity_atm_vol`, `vol_swap_strike`, `capped_variance_expectation`; duck-typed objects without `measure` count as Q; `simulate_paths` keeps its explicit P handling; exit-test bullet (§0.3, §4.2, §10.2, §11) |
+| B11 | major | `sabr_model(sigma_atm=None)` cannot interpolate σ_ATM: `iv_slice` never sees market IVs | Applied: `sigma_atm` required in atm mode (mapping or float); `fit_smile` computes it; free-mode α bounds from it (§0.3 SB9, §6.1, §6.2) |
+| A-m1 | minor | HC0 meat "diag(e²)" undefined; must be the weighted residual r | Applied (CH5, oracle, CH5 SE row under vega weights) |
+| A-m2 | minor | SB-G4 labels σ_ATM as the factor | Applied (−0.078125 factor, −0.015625 σ_ATM) |
+| A-m3 | minor | SB-G11 interval end undefined (2.4% node gap) | Applied: linear zero crossing; asserted vs brentq on n 2001 |
+| A-m4 | minor | HE-G8 stress sets omit θ, v0 | Applied (θ = v0 .04, S = K = 100, r = q = 0) |
+| A-m5 = B-m2 | minor | RC-G3 design, warm-start type, per-slice `HestonFit` in RC2 | Applied: FT-G2 design, `x0=p0.as_kwargs()`, `n_starts=0`; warm_start accepts fit objects (CH10); RC2 refuses per-slice fits |
+| A-m6 | minor | deviations / appends incomplete (Feller pricing, least_squares vs minimize, SABR registries, P8 appends, GREEKS row) | Applied: deviations (19)–(21), the full (18) append list, the GREEKS spec-phase row |
+| A-m7 | minor | wrong cites (GREEK_PNL §7.2 #8; VS-09 / VS-11; MS-10, VS-09 missing) | Applied (verified: §7.3 #8 is the recalibration item; VS-11 is the 1/K² item; jumps VS-09, discrete monitoring VS-19 / VS-24) |
+| A-m8 | minor | HP.C01, MS.C19, MS.C25 unlisted | Applied as "consumed / carried" in the header and TR-P7 rows (MS.C19's pricing gap stays open: deviation (19)) |
+| A-m9 | minor | `BrockhausLong` lacks `model_dependent` / tag; VS-08 discrete term | Applied in part: fields added; the discrete term is a stated limitation (VS-24) and `brockhaus_long` already takes any Var (VC-G6); deferred inside `vol_swap_strike` (§14) |
+| A-m10 | minor | quad tolerances for E√X unstated; `cir_laplace(0)` 0/0 | Applied: epsabs 1e-14, epsrel 1e-12, limit 200; log1p(x)/x := 1 at 0; `cir_laplace(0) == 1` test |
+| A-m11 | minor | step-bias ladders not Brownian-coupled | Applied: coupled pair on spawned children 2–3 (main price unchanged); HE-G11(b) asserts coupled ratios only where \|d_2n\| ≥ 5·SE; a wiring row |
+| A-m12 | minor | persistence schema / measure tags on records | Applied: `to_record()` on box and recalibration results, labels test, runbook §8 schema draft |
+| A-m13 | minor | SF8(a) battery on snapshot r, q instead of slice F, DF | Applied: discount = slice DF, q = q_τ; a test with inconsistent snapshot r, q |
+| A-m14 = B-m15 | minor | snapshot id misses r, q, F, mid, style, multiplier; NaN / −0.0 / asof-unit canonicalization | Applied (CH9 canonical bytes; test row in §2.2) |
+| A-m15 | minor | no `DiscountCurve` discount option (HP.C06) | Applied: `discount=<DiscountCurve>`, `discount_source` "curve", `discount_measure` |
+| A-m16 | minor | "price" space called a negative control | Applied (CH2, owner question 9) |
+| A-m17 = B-m18d | minor | Merton start imports `structures` inside a function | Applied: local formula, wiring test, §1.3 "at any level" |
+| A-m18 | minor | no file loader / fixtures for box quotes | Applied: `box_quotes_from_records`, `BOX_RECORD_FIELDS`, JSON fixture under `tests/rates/fixtures/`, `test_box_loaders.py` |
+| B-m1 | minor | slow-runtime plan for multistart fits | Applied: CH4 skips the model seed start when x0 / warm_start is given; `n_starts=0` in the MC studies and reduced rows; FT6 and per-slice rows `slow` with non-slow versions |
+| B-m3 | minor | wave 3 needs G8 | Applied (§13.2) |
+| B-m4 | minor | G0 re-read must include `structures/marks.py`, `_schema.py` | Applied (§0.6) |
+| B-m5 | minor | BX-G4 / snapshot atol 1e-13 fails at short tenors (`t_box_prec.py`: 2.3e-12 at 1–2 d) | Applied: tenors stated (≥ 30 d); short-tenor tolerance formula; `snapshot_tau` carries the snapshot τ |
+| B-m6 | minor | B = D gives no `NegativeForwardWarning` (verified `curves.py`: `np.diff(y) > 0`) | Applied (B > D warns; B = D zero rate, no warning) |
+| B-m7 | minor | no `BOX_SOURCES` value for snapshot boxes | Applied: `"option_chain"` (leg_combined, firm) |
+| B-m8a | minor | adapter label under flat extrapolation | Applied: `"Q-model:flat_wing"` for a flat-extrapolating surface source |
+| B-m8b | minor | dealer-run points labelled "traded" | **Rejected (relabel)**: a dealer run is a quoted price, not a model output; `"Q-model-free"` marks interpolated / derived values in this repo (QL5), so it would mislabel; firmness is carried by `tier`; recorded as owner question 34 |
+| B-m9 | minor | soft_l1 with f_scale 1.0 is linear in IV residual units | Applied: `LOSSES = ("linear",)`; robust loss deferred with robust SEs; owner question 35 |
+| B-m10 | minor | `identifiability(scope=)` return undefined for per_slice; per-slice noise level; HE-G1 sizing | Applied: `scope` removed (use `quotes.select`); noisy per-slice design stated; HE-G1 5 × 9 × 5 × 3 (75 loop calls) |
+| B-m11 | minor | β type, per-slice Feller warning count, x_scale default text, FT3 layering | Applied: real β incl. int; one warning per fit listing τ; text "None on 1.18.1" (verified); FT3 local |
+| B-m12 | minor | warm_start type inconsistent | Applied (= A-m5) |
+| B-m13 | minor | adapter stub test timing | Applied (= B8) |
+
+**Revision 2 (2026-11-25).** Critique items delivered to the architect: **none** (`Critiques: []`). Nothing was
+rejected. The critic's 25 probe scripts were on disk. The architect re-ran 24 of them, read the saved output of
+`heston_fit_starts.py`, and checked every number they print against this contract. F1–F6 and F12 would have failed, been flaky, or mis-specified an asserted test; F7–F11 are documentation.
+
+| id | severity | finding (evidence) | disposition |
+|---|---|---|---|
+| F1 | major | HE-G10 applied the call floors to puts. `he_g10_puts.py` / `c_heston_vr.py` (two seeds, contract design): put `"conditional"` VR 1.85 / 1.79 (Feller boundary, floor 2) and 1.58 / 1.51 (Feller violated, floor 5). Both are BELOW. Calls reproduce (3.74 / 3.72 / 23.8; 2.42 / 11.1 / 48.2) | Applied: per-right floors in HE-G10; HE9 states the conditional put is the BS put at (S_eff, σ_eff) |
+| F2 | major | FT-G7 cond_n (asserted at rtol 1e-2) did not reproduce. Critic `c_merton_cond.py` / `c_merton_cond2.py` and architect `p7_rev2/merton_cond.py` (independent Merton series, brentq IV, central-difference Jacobian) both give joint 38.04, slices 23.28 / 71.10 / 328.93, and reproduce the row's SEs to 4 digits (same design). Column normalization is invariant to parameter scaling, and none of the critic's alternative scalings gives 35.2 / 21.7 / 53.1 / 128.5 | Applied: FT-G7, CH6 evidence, Revision 1 note, Appendix A. The weak-identification conclusion is unchanged (only τ 1 exceeds `COND_WARN`) |
+| F3 | major | HE-G3 asserted "one pass per (T, parameter set)" exactly, but HE4 refines adaptively and each doubling is a new node set. `he_g3_passes.py`: the committed engine makes 2 `_integrals` passes (n_refinements 1) at every tested T. Also, "T and parameter bumps add one each" undercounts central differences (two states) | Applied: HE-G3 counts 1 + n_refinements per T group plus 2 per bumped T, κ, θ, ξ, ρ (10), and none for S, r, q, v0. New diagnostic `n_refinements` on `price_grid` (§4.1, HE4) |
+| F4 | major | HE-G2 asserted ρ_r + ε = −τV at rtol 2e-6 on τV. `he_g5_tol.py` (committed HE5 bump steps): residual 1.9e-6 absolute at K 120 = 5.8e-6 of τV, so it would FAIL. The independent oracle FD gives 1.2e-6 of τV | Applied: \|ρ_r + ε + τV\| ≤ 2e-6·(\|ρ_r\| + \|ε\|) (measured ≤ 1.3e-7). The HE-G5 goldens themselves pass (max rel 8.9e-7 vs rtol 2e-6) |
+| F5 | major | SF-G5 printed the strike-space value (−4.828657e-5) under the log-moneyness formula g/√(2πw)·e^{−d₋²/2}, which gives −1.163326e-4 (`c_svi.py`; architect inline: ratio K = e^{0.8793} = 2.409). A builder following the text fails rtol 1e-5 | Applied: the formula carries 1/K; both values printed |
+| F6 | major | SB-G8 gamma 0.0202515772 is 9.6e-7 low. `c_sabr_gamma.py` (60-digit Decimal, h 1e-5 and 1e-7·F): 0.0202515967444. Architect: the float stable-form second difference converges to it (0.0202515964531 at h 1e-4·F); the reader's probe9 took a complex-step Δ through numpy's complex `log1p`, which is evaluated as log(1 + z) (real-part relative error 1.1e-13 at 1e-4). At rtol 1e-6 the row would pass or fail depending on the step | Applied: SB-G8 golden, the SB3 warning, the §1.4 porting note (do not port probe9 (d)'s gamma), Appendix A |
+| F7 | minor | §1.4 heston oracle: "the FD four-way vega set at the HE-G3 point". The point is HE-G5's | Applied |
+| F8 | minor | CH-G4 listed the κ, θ-fixed condition numbers out of τ order (critic `c_heston_ident.py`: τ .1 2.74, τ .5 1.86, τ 2 2.16). Only "< 1e1" is asserted | Applied: labelled order in §3.2 and Appendix A |
+| F9 | minor | SF-G6 printed min d²C/dK² −0.150 and +7.06e-5 / +7.45e-5. `c_interp.py` on a 401-point k grid gives −0.0057 and +7.46e-5 / +7.86e-5: the linear kinks are Dirac-like and the magnitudes depend on the grid. Only signs and IV errors are asserted, and those reproduce (0.745 / 0.522 / 0.146; same three nodes) | Applied: grid-dependence note |
+| F10 | minor | `heston_fit_starts.py`: LHS starts 1, 2 and 4 of the FT-G1 design all recover the truth (max rel ≤ 2.9e-12), at 2.1–3.0 s per start under concurrent load against 1.3–1.6 s idle. The 30 s guard still holds (≤ 15 s) | Applied: timing ranges in §5.2, §13.4, Appendix A |
+| F11 | minor | VC2 printed the naive CIR form's error at ξ 0.05 as ~5e-10 vol pts. `c_volswap.py` (naive form, `quad` with roundoff warnings) is 1.2e-6 off at ξ 0.05 and 6e-7 off at ξ 0.1. Its cancellation-free twin `c_volswap2.py` matches VC-G1 (19.9409642001 at ξ 0.1). The rule (cancellation-free form only) is unchanged; only the motivation's magnitude was understated | Applied: VC2 text |
+| F12 | major | VC-G9 asserted rtol 1e-8 on values < 1e-6, contour agreement included. `c_volswap.py`: the ξ .4 cap value 3.3215395206e-7 (contour 2/c) moves to 3.3215395672e-7 / 3.3215395708e-7 at 1/c and 5/c. That is 1.4e-8 / 1.5e-8 relative but only 5e-15 absolute, because the cap value is a difference of O(0.04) quantities. The test would be flaky or fail | Applied: atol 1e-13 for values < 1e-6 and atol 1e-12 for contour agreement; rtol 1e-10 otherwise |
+
+**Confirmed without change** (critic probes re-run, values within the stated tolerances):
+- **Heston:** HE-G1 node-set invariance (7.8e-16 vs 2e-12); HE-G4 (all closed forms; the dxi one-sided limit −1.52666, committed −1.5266634); HE-G5 goldens and the Euler identity (residual 6.6e-7, atol 1e-5); HE-G6; HE-G2 time scaling; HE-G7 σ∞ (closed form = −8 min Λ to 1e-14; IVs at T 1 / 5 / 10 / 30); RC-G1 (V's 1e-13; differences ≤ 7.9e-11 vs rtol 1e-9); CH-G4.
+- **Calibration and fits:** CH4 LHS (the readers' `permuted` form is bit-identical to the CH4 algorithm); FT-G6 (Set A ATM IVs, σ0); MS-37 table; FT-G7 SEs.
+- **SABR:** SB-G5 cubic, SB-G6, SB-G7, SB-G9, SB-G10.
+- **Surface, rates, Monte Carlo, vol swaps:** SF-G5 g and interval; SF-G8 symmetry; BX-G1 … BX-G9 (including −361.94 bp and 10.0875 > D); CV-G1 (100k paths within rtol 3%); VC-G1 … VC-G6 and VC-G9 (contours a ∈ {1, 2, 5}/c agree; the cancellation-free CIR form matches VC-G1; see F11 for the naive form).

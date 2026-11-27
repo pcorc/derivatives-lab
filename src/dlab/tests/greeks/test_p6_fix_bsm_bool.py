@@ -40,3 +40,24 @@ def test_bsm_price_still_accepts_ints_and_bool_greeks_flags():
 @pytest.mark.parametrize("ok", [1.5, 2, np.float32(0.5), np.array([1.0, 2.0]), [1, 2.5], np.array([3], dtype=np.int64)])
 def test_as_real_array_passes_numbers_through(ok):
     assert_close(as_real_array(ok, "x"), np.asarray(ok, dtype=float), rtol=1e-15)
+
+
+@pytest.mark.parametrize("name", _ARGS)
+@pytest.mark.parametrize("bad", [True, np.array([True, False])], ids=("bool", "bool-array"))
+def test_bsm_greeks_refuses_bool_numeric_inputs(name, bad):
+    kw = {**_BASE, name: bad}
+    with pytest.raises(ValueError, match=rf"^{name} must be"):
+        bsm.greeks(kw["S"], kw["K"], kw["T"], kw["r"], kw["sigma"], kw["q"], "call")
+
+
+_B76_ARGS = ("F", "K", "T", "r", "sigma")
+_B76_BASE = {"F": 100.0, "K": 100.0, "T": 0.5, "r": 0.03, "sigma": 0.2}
+
+
+@pytest.mark.parametrize("name", _B76_ARGS)
+@pytest.mark.parametrize("bad", [True, np.bool_(False), np.array([True, False])],
+                         ids=("bool", "np.bool_", "bool-array"))
+def test_black76_refuses_bool_numeric_inputs_including_f_and_r(name, bad):
+    kw = {**_B76_BASE, name: bad}
+    with pytest.raises(ValueError, match=rf"^{name} must be"):
+        bsm.black76(kw["F"], kw["K"], kw["T"], kw["r"], kw["sigma"], "call")

@@ -1,8 +1,9 @@
 # Runbook: Phase 6 data-gated checks
 
-**Status:** data-gated. Phase 6 ships the code paths below and tests them on synthetic data. The runs on real data
-wait for a human to supply the data (Phase 6 interface contract §1.5 and §14, to be archived as
-`docs/contracts/phase6_contract.md`; "§15 #n" below is that contract's owner question n). This runbook says:
+**Status:** data-gated; final at the Phase 6 close-out (2026-11-26, v0.7.0). Phase 6 ships the code paths below and
+tests them on synthetic data. The runs on real data wait for a human to supply the data (Phase 6 interface contract
+§1.5 and §14, archived as `docs/contracts/phase6_contract.md`; "§15 #n" below is that contract's owner question n;
+TRACEABILITY row TR-P6-39). This runbook says:
 - what to collect, where to put it, how to run each check and how to read the result;
 - what not to do;
 - how the `[stats]` oracle environment was set up at gate G0 (section 4);
@@ -18,11 +19,11 @@ wait for a human to supply the data (Phase 6 interface contract §1.5 and §14, 
 
 | section | data needed | skipped test that becomes live | owner of the test |
 |---|---|---|---|
-| 1. RFSV on real realized variance | one daily RV series (first request: SPY 5-minute RV) | the real-data panels of `notebooks/rough_volatility.py` through `src/dlab/tests/viz/test_rough_volatility_notebook.py` (skip reason "data-gated: DLAB_RV_CSV not set"). Not allocated in the contract: proposed `src/dlab/tests/roughvol/test_horse_race.py::test_real_rv_hurst_band_and_p_ratios` (skipped harness); the lead allocates it at G7 or G10 | B7 / lead |
-| 2. GARCH BIC heatmap on S&P 500 returns (MASTER §4 item 8) | a daily S&P 500 close series | not allocated: proposed `src/dlab/tests/econometrics/test_garch_spec.py::test_bic_heatmap_on_sp500_closes` (skipped harness); allocated at G1b or G10 | B1 / lead |
-| 3. VRP history on real chains | dated option-chain snapshots plus the matching return series | not allocated: proposed `src/dlab/tests/volforecast/test_vrp.py::test_vrp_rows_on_real_chains` (skipped harness); allocated at G5 or G10 | B5 / lead |
+| 1. RFSV on real realized variance | one daily RV series (first request: SPY 5-minute RV) | no skipped test: the real-data panels of `notebooks/rough_volatility.py` run when `$DLAB_RV_CSV` is set (the notebook prints "data-gated: DLAB_RV_CSV not set" otherwise). The slow test `src/dlab/tests/viz/test_rough_volatility_notebook.py::test_full_run_with_a_data_file` exercises the branch on a synthetic CSV. The proposed harness `roughvol/test_horse_race.py::test_real_rv_hurst_band_and_p_ratios` was not allocated at close-out | lead |
+| 2. GARCH BIC heatmap on S&P 500 returns (MASTER §4 item 8) | a daily S&P 500 close series | none: the proposed harness `econometrics/test_garch_spec.py::test_bic_heatmap_on_sp500_closes` was not allocated at close-out; run section 2 by hand | lead |
+| 3. VRP history on real chains | dated option-chain snapshots plus the matching return series | none: the proposed harness `volforecast/test_vrp.py::test_vrp_rows_on_real_chains` was not allocated at close-out; run section 3 by hand | lead |
 
-Every such skip reason starts with "data-gated" and names this runbook (contract §11, `infra/test_p6_test_hygiene.py`).
+Any future skipped harness for these checks must use a skip reason that starts with "data-gated" and names this runbook (contract §11, `infra/test_p6_test_hygiene.py`).
 
 General rules for all three:
 
@@ -58,14 +59,18 @@ RV-11, RV-16, RV-23, RV-27.
 The Oxford-Man Realized Library, the paper's source, is discontinued, so the series must come from intraday bars
 the user is licensed to use.
 
-**Ingest.** A CSV with the columns `date` (session date, ISO) and `rv` (decimal² per session). Load it through
-`dlab.data.io.rv_series_from_pandas(series, estimator="rv_5min", ...)` (pandas; `[data]` extra), then
-`roughvol.prepare_rv`:
+**Ingest.** A CSV with a header row `date,<estimator>` (e.g. `date,rv_5min`): the session date (ISO) and the RV in
+decimal² per session, one row per session. The notebook reads it with the standard-library `csv` module into a
+`dlab.data.RVSeries` (the second header cell is the estimator name; review round R4-04: pandas stays in
+`dlab/data/io.py`); in your own code `dlab.data.io.rv_series_from_pandas(series, estimator="rv_5min", ...)`
+(`[data]` extra) gives the same series. Then `roughvol.prepare_rv`:
 - `zero_policy="drop"` (the spec default) records the dropped dates;
 - NaN raises by default (contract RF11); `nan_policy="drop"` is an explicit opt-in.
 
 **Run.** `DLAB_RV_CSV=<path> .venv\Scripts\python notebooks\rough_volatility.py` with `DLAB_FIGURE_DIR` set to a
-scratch folder (section 6).
+scratch folder (section 6). The notebook's data branch draws the scaling fit (Ĥ, per-q R²) and the V(t) panel on the
+data; the P ratios come from `roughvol.backtest(prep.rv, ...)` called on the prepared series (default trailing Ĥ,
+point-in-time; `target="var"` uses the variance-level benchmarks of Table 5.2).
 
 **Read the result.**
 - **Ĥ.** Expect the band (0.06, 0.20) on daily equity-index RV. The paper reports about 0.13–0.14 for SPX, and the
@@ -182,7 +187,8 @@ GARCH convention; **MS-31 is Phase 5's Monte Carlo entry**. After the append, th
 
 That section also carries the clarifications to GV-15, HP-21, GV-07, GV-10, GV-08, DO-20, RV-01, RV-09, RV-11,
 RV-13, RV-22, catalog RV.C02 / RV.C04 and the MS stale claims (no new ids). The register summary table and the
-IMPLEMENTATION_PLAN counts are updated at the Phase 6 close-out.
+IMPLEMENTATION_PLAN counts are brought to these totals at the Phase 6 close-out. The review round found no spec
+errors and added no entries.
 
 **MacKinnon (1991) check (contract §0.4).** statarb's `_EG_CRIT` (−3.90, −3.34, −3.05) equals MacKinnon (1991)
 Table 1, N = 2, constant: β∞ = −3.9001 / −3.3377 / −3.0462, all three rounded to 2 dp. The 1991 values were
@@ -194,13 +200,15 @@ and docstring text only; values and the `note` string unchanged).
 ## 6. Ingesting one RV series (spec Phase 1 "ingest one RV series")
 
 `notebooks/rough_volatility.py` (B7, wave 3) reads an optional `$DLAB_RV_CSV`:
-- the columns are `date` and `rv`, as in section 1;
-- the file is read through `dlab.data.io.rv_series_from_pandas` and `roughvol.prepare_rv`;
-- without the variable, the real-data panels are skipped with the reason "data-gated: DLAB_RV_CSV not set". The
-  synthetic panels (RV.C11) always run.
+- a header row `date,<estimator>` and one row per session, as in section 1;
+- the file is read with the standard-library `csv` module into a `dlab.data.RVSeries`, then `roughvol.prepare_rv`
+  (the notebook never imports pandas; `viz/test_rough_volatility_notebook.py::test_notebook_never_imports_pandas`);
+- without the variable, the real-data panels are skipped and the notebook prints "data-gated: DLAB_RV_CSV not
+  set". The synthetic panels (RV.C11) always run.
 
-The notebook test (`src/dlab/tests/viz/test_rough_volatility_notebook.py`) runs it without the variable. A local run
-with the variable set is the data-gated check of section 1.
+The notebook test (`src/dlab/tests/viz/test_rough_volatility_notebook.py`) runs the quick configuration without the
+variable; its slow `test_full_run_with_a_data_file` writes a synthetic CSV and sets the variable, so the branch is
+exercised end to end. A local run with a real file is the data-gated check of section 1.
 
 ## 7. Independent test references beyond `_p6_oracle` (contract §1.4, as overridden at G0)
 
@@ -211,12 +219,13 @@ helper module `_oracle_<builder>.py` in the builder's own test folder:
 - it never imports the dlab code under test;
 - `_p6_oracle/` itself is never edited by builders.
 
-The lead lists those helper modules here at G10 so that `infra/test_p6_test_hygiene.py` and the close-out can find
-them.
+The helper modules at close-out (TRACEABILITY TR-P6-35):
 
 | builder | helper module | references |
 |---|---|---|
-| (filled at G10) | | |
+| B3 (distributions) | `src/dlab/tests/distributions/_oracle_b3.py` | the regularized incomplete beta by its hypergeometric series (`ibeta_series`, independent of `scipy.special.betainc`), the raw-t lower tail (`t_lower_tail`), and `LawDensity`, an adapter that lets the `_p6_oracle.distributions` quadrature integrate a library density; an AST scan in `test_laws_protocol.py` asserts it never imports dlab |
+| B4 (GARCH family) | `src/dlab/tests/volforecast/_oracle_b4.py` | cached, read-only return samples simulated by the `_p6_oracle.garch` loop simulator (GARCH, GJR, GARCH-t, the scale and VF3 samples) and helpers built from that oracle or in-test numpy |
+| B5 (evaluation) | `src/dlab/tests/volforecast/_oracle_b5.py` | test-double forecasters and providers (e.g. `TrailingForecaster` with a stale parameter between refits) whose `ForecastResult`s are computed with numpy and `_p6_oracle.evaluation`; it never imports the evaluator, bridge, providers or VRP under test |
 
 ## Baseline
 
@@ -235,3 +244,13 @@ Phase 5 close-out baseline was 10293 passed, 25 skipped.
 
 The numpy-1.26 floor venv was not re-run in full at G0. Its suites touched by G0 (`tests/infra`, `tests/structures`,
 the new Phase 6 test folders) are green: 3571 passed, 8 skipped, identical on both venvs.
+
+**Close-out (2026-11-26, after the review and fix round; serial runs, same flags, slow tests included).**
+- `.venv` (numpy 2.x): 15465 passed, 1 failed, 7 skipped. The failure is the Phase 2 timing guard
+  `pricing/test_p2_fix_engines.py::test_e2_low_vol_forward_greeks_runtime_and_values` (3.2–12.5 s against 8 s across
+  runs on the hybrid-core owner laptop; a machine-load flake, also seen alone). The 7 skips are the data-gated,
+  Phase 7 and pandas-missing tests.
+- numpy-1.26 floor: 15116 passed, 0 failed, 43 skipped (no pandas, statsmodels, `arch` or matplotlib there).
+- `.venv -m stats_oracle`: 136 passed. `tools/trace_check.py`: OK.
+- The five G10 vacuity skips of the Phase 6 hygiene files are deleted; each scan now asserts that its modules
+  exist.

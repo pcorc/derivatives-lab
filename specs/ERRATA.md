@@ -12,22 +12,22 @@
 
 | Spec | Incorrect | Caveat | Confirmed concern | Unverifiable | Additional errors | Verified correct |
 |---|---|---|---|---|---|---|
-| DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 14 | 2 |
+| DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 15 | 2 |
 | GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 15 | 4 |
-| GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 8 | 2 |
+| GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 16 | 2 |
 | BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 13 | 4 |
 | ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 15 | 3 |
-| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 18 | 2 |
+| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 19 | 2 |
 | HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 14 | 0 |
 | VS Variance Swaps | 1 | 10 | 0 | 0 | 12 | 3 |
-| RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 10 | 3 |
+| RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 15 | 3 |
 | BA Bachelier 1900 | 3 | 8 | 3 | 0 | 11 | 2 |
 | MK Markowitz 1952 | 2 | 9 | 0 | 0 | 13 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **143** | **29** |
+| **Total** | **34** | **89** | **12** | **5** | **158** | **29** |
 
 Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27),
-"Phase 4 additions" (DO-25 to DO-27) and "Phase 5 additions" (BS-24, BS-25; review round ME-27, ME-28, MS-31)
-sections below: 283 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
+"Phase 4 additions" (DO-25 to DO-27), "Phase 5 additions" (BS-24, BS-25; review round ME-27, ME-28, MS-31) and
+"Phase 6 additions" (GV-23 to GV-30, RV-23 to RV-27, MS-32, DO-28) sections below: 298 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2331,3 +2331,4 @@ with an explicit holiday list; T_cal = ACT/365F years; TV = total variance over 
   - Values: the 1% and 5% `_EG_CRIT` values −3.90 / −3.34 equal the MacKinnon (2010) N = 2 `c` τ∞ (−3.89644 / −3.33613) rounded to 2 dp. The 10% value −3.05 does **not**: the 2010 τ∞ −3.04445 rounds to −3.04.
   - Source: all three equal MacKinnon (1991) Table 1, N = 2, constant (β∞ = −3.9001 / −3.3377 / −3.0462), rounded to 2 dp. This was checked at G0 against an independent transcription of the 1991 table, Estima's RATS `MacKinnonCV` procedure, which reproduces the N = 1 constant row −3.4335 / −2.8621 / −2.5671 as well; the paper itself was not available in the repository.
   - Fix: the `statarb/hedge_ratios.py` comments that cite "MacKinnon (2010)" for these values are corrected to "MacKinnon (1991)" in Phase 6. The values and the `note` string are unchanged.
+- **MK-14:** the singularity condition is T ≤ N for every ddof (demeaning bounds the rank by min(N, T−1)); N 5, T 5 gives rank 4 for ddof 0 and 1, although MK-14's "T−ddof < N" reads 5 < 5 = false for ddof 0 (B1, `econometrics.covariance.sample_cov`, which flags `singular_by_size` = T ≤ N).

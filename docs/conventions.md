@@ -12,7 +12,7 @@ lands in phase n). When a spec disagrees with this page, this page wins and the 
 | Time to expiry `T`, `τ` | year fraction, **ACT/365F** calendar time. [in force] Dates → τ: `dlab.core.daycount.year_fraction` (keeps the time of day; ACT/360 on request), `at_time` (explicit expiry time of day), `busdays_between` (explicit holiday list, no built-in calendar; default counts sessions in (start, end], close-to-close) and `session_year_fraction` (÷252). Timestamps are UTC: aware datetimes and `Z` / `±HH:MM` strings are converted, and naive values are taken as UTC (`daycount.parse_iso_utc`, shared with `dlab.data`). [in force since P2] Instants (`Option.expiry_at`, `MarketSnapshot.as_of`, `BookRow.as_of`, `TradeRow.time`) go through the one parser `dlab.core.daycount.to_utc_instant` (re-exported by `dlab.data`); a date-only value or a NaT raises where an instant is required. [in force since P3] Defined-outcome structures stamp date-only trade, expiry and valuation dates at 20:00Z and pass instants unchanged (§9). [in force since P4] |
 | Rates `r`, dividend yield `q` | continuously compounded annual decimals; carry `b = r − q`. Black-76: `q = r` (b = 0); FX: `q = r_f`. [in force] Other quotes convert through `dlab.core.curves.convert_rate` (continuous, simple ACT/360 and ACT/365, annual, semiannual/BEY); `DiscountCurve.zero` is continuous ACT/365F. [in force since P2] |
 | Volatility `σ` | annualized decimal (0.20 = 20%). Heston `v0`, `θ` are variances. [in force] |
-| Realized / forecast variance | annualized with an explicit `A` (default 252 sessions per year). Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2. Realized variance (`dlab.varswaps.realized_variance`: log close-to-close returns, A/N_exp, P label) and the variance-swap realized-basis conversion are in force since P5 (§10); the forecasts arrive in [P6]. |
+| Realized / forecast variance | decimal² per session, stored unannualized; total variance is the sum over the sessions in (t, T]; annualization by an explicit `A` (default `dlab.core.daycount.SESSIONS_PER_YEAR` = 252) for display only. [in force since P6] Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2. The one exception is the variance-swap contract layer: `dlab.varswaps.realized_variance` (log close-to-close returns, A/N_exp, P label) and the realized-basis fair strike are annualized var pts by contract definition (in force since P5, §10). GARCH / EWMA / RFSV / AR / HAR forecasts and the VRP follow the per-session rule (§11). |
 | Box-spread / curve rates | converted to continuous ACT/365F before comparison. [P7] |
 
 ## 2. Greeks (library layer)
@@ -101,6 +101,14 @@ simulated paths and hedging studies carry the caller's P label with the Q Greeks
 `"Q-model:merton"`; the new closed forms and the escrowed lattice are `"Q"` with their own `model_id`; a
 `BoundsReport` passes its input marks' label through. [in force since P5]
 
+P-measure volatility (full table in §11): estimators, tests and simulations on observed or simulated series are
+`"P"` (a `"traded"` price series analysed as levels gives `"P"`); every forecast is `"P-forecast:<model_id>"`
+(`garch11-normal`, `gjr11-t`, `ewma`, `rfsv`, `ar5`, `har`, …), including the forecast → BS bridge; a price under an
+assumed terminal law is `"Q-model:law:<name>"`; the VRP (MFIV label minus `"P-forecast:<id>"`) and the shadow Greeks
+(pricer label with `"P"`) are the two sanctioned Q / P combinations and carry mixed tuples, never a single label;
+a quote ladder's nodes are `"traded"`, its interpolated values `"Q-model-free"`, and everything at the
+PackagePricer seam `"Q-model:quote_ladder_sticky_strike"`. [in force since P6]
+
 ## 5. Signatures, inputs, randomness
 
 - **Functional model signature (frozen):** `price(S, K, T, r, sigma, q=0.0, right="call", [style], <model kwargs>,
@@ -116,6 +124,11 @@ simulated paths and hedging studies carry the caller's P label with the Q Greeks
   [in force since P2]
 - **Infinite inputs (lead default D-inf):** ±inf in any numeric input (S, K, T, r, σ, q, model parameters,
   `Market` / `Option` fields) raises ValueError naming the argument; NaN still propagates. [in force since P2]
+- **Boolean inputs.** Python / numpy bools and bool arrays are refused with a ValueError naming the argument where a
+  number is required, in every Phase 6 module and in `dlab.greeks.bsm` (`price`, `greeks`, `black76`), through the
+  shared helper `dlab._util.arrays.as_real_array` (before P6, `bsm.price(True, 100, …)` priced S = 1). [in force
+  since P6] The other Phase 2–5 engines still read bools as 0 / 1 through `as_float_array`: an accepted deviation
+  pending the owner's choice (CHANGELOG v0.7.0, open owner decisions). Boolean *flags* (`greeks=True`) are unaffected.
 - **Return shapes (owner decision R1):** when every numeric input is 0-d, price, stderr, every numeric Greek field
   and the per-cell extras are Python `float`; when any input has ndim ≥ 1 they are `ndarray`s of the broadcast
   shape (shape (1,) stays (1,)). One implementation, `dlab._util.arrays.finalize`. Strike-vectorized engines
@@ -170,6 +183,10 @@ simulated paths and hedging studies carry the caller's P label with the Q Greeks
   input (default 0, flagged) and requires P-labelled paths; book entry points refuse a stale τ (§8). [since P3]
   The ledger's dividend on the hedge is credited in kind at the step-end price S_{i+1}, known at t_{i+1} (§10).
   [since P5] Every Phase 5 path model takes μ as a required argument (`dlab.models.paths`, §10). [since P5]
+  Forecasters, providers and evaluators see only data ≤ origin, refit on a schedule anchored to the first origin
+  (absolute anchors for providers and the RFSV trailing H), map stamps to sessions by one rule, and are tested by
+  future-perturbation and append; the paper's whole-sample look-ahead exists only in `roughvol.backtest(lookahead=
+  "paper")` / `RFSVProvider(lookahead="paper")` and is labelled (§11). [since P6]
 - **Signals use predicted states.** A trading signal at bar t uses quantities known before bar t's data (e.g.
   `KalmanHedgeRatio` `beta_pred`, the one-step-predicted state), never the filtered state β_{t|t}, which already
   contains y_t. [in force since P1]
@@ -682,3 +699,191 @@ numerics give NaN plus a reason code; sweeps (term structures, grids) record per
   The path generators `simulate_paths(S0, T, n_steps, n_paths, *, model, mu, sigma, ...)` and
   `path_expectation(payoff, S0, T, n_steps, n_paths, *, ...)` are simulators, not pricers; the drift is a required
   keyword.
+
+## 11. P-measure volatility: econometrics, distributions, volforecast, roughvol, surfaces, ladder [in force since P6]
+
+Modules: `dlab.econometrics` (`regression`, `covariance`, `timeseries_tests`, `garch_spec`, the private `_result`),
+`dlab.distributions` (`laws`, `pricing`, `smile`), `dlab.volforecast` (`base`, `innovations`, `recursions`, `garch`,
+`ewma`, `estimation`, `evaluation`, `bridge`, `providers`, `vrp`), `dlab.roughvol` (`fbm`, `rfsv`, `scaling`, `bias`,
+`adapters`, `forecast`, `benchmarks`, `evaluate`, `longmemory`), `dlab.greeks.surfaces`, `dlab.greeks.shadow`,
+`dlab.structures.ladder`, and the figure modules `dlab.viz.distributions` / `dlab.viz.roughvol`. The rules are the
+lead defaults EC1–EC11, DL1–DL9, VF1–VF16, RF1–RF14, GS1–GS8 and QL1–QL6 of the Phase 6 contract
+(`docs/contracts/phase6_contract.md` §0.3 and §0.5, with the "Amendments after review" at its end); the open owner
+questions and the defaults in force are listed in `CHANGELOG.md` (v0.7.0). R1 shapes, D-inf (bools included, §5),
+D-measure, R3 seeds, opt-in Greeks and the single-or-mixed measure rule of §9 apply to every new function. Kernels
+follow R1 and propagate NaN cell by cell (law `pdf` / `logpdf` / `cdf` / `sf` / `ppf` / `mgf`, `std_normal_logpdf`,
+`std_t_logpdf`, `law_price`, `qlike`, `mse`, `parkinson_variance`, `news_impact`, `ewma_weights`,
+`mackinnon_pvalue`, `fbm_cov`, `fgn_autocov`, `fou_autocov`, `fou_variance`, `m2_model`, `c_H`, `f_theta`, `m_delta`,
+`fracdiff_weights`, `shadow_greeks`); estimators, filters, tests, simulations and evaluators return result objects
+with read-only arrays and Python-float scalars (outside R1, stated in each docstring) and refuse NaN in their series
+and parameters unless an explicit `missing="drop"` / `nan_policy="drop"` is offered and used (recorded). Named D-inf
+exemptions: a law's `pdf` / `logpdf` / `cdf` / `sf` accept x = ±inf and its `ppf` accepts u ∈ {0, 1}. Result types
+are frozen keyword-only dataclasses with `eq=False`; the value types `GarchSpec`, the six laws and
+`ConstantVarianceProvider` keep `eq=True`. Typed errors subclass ValueError (`InadmissibleLawError`,
+`LadderArbitrageError` via `StructureError`). statsmodels and `arch` are test oracles only (`[stats]` extra, marker
+`stats_oracle`), never imported by library code.
+
+- **Units.**
+  - Returns are decimal **log** returns per session (`ReturnSeries`). GARCH, EWMA, RFSV, AR / HAR (variance space),
+    Parkinson and realized variances are decimal² **per session**, unannualized; a total variance over (t, t + H] is
+    the decimal² sum over those sessions. An annualized display names its `A`; `A` comes from
+    `dlab.core.daycount.SESSIONS_PER_YEAR` and never from a literal. The only unit constants are
+    `volforecast.base.ANNUALIZATION_DEFAULT` (= A), `PCT_SCALE = 100.0` (percent returns, reporting only) and
+    `VOL_POINTS = 100.0`; per-package tokenize scans ban `/365`, `/252`, `*100`, `/100`, `*0.01` and the number
+    tokens 365 / 252 in `econometrics`, `distributions`, `volforecast` (outside `base.py`), `roughvol`,
+    `greeks/surfaces.py` and `greeks/shadow.py` (a lag rule may write `n / 100.0`). One calendar day is
+    `1.0 / DAYS_PER_YEAR`.
+  - **Session counts vs ACT/365F.** Forecast horizons count close-to-close sessions n in (asof, expiry] from
+    `core.daycount.busdays_between(..., inclusive="end")` with an explicit holiday list and weekmask (no built-in
+    calendar). Option-side quantities (MFIV, BS vols, rates, τ) stay on ACT/365F calendar years. The two meet only
+    through **total variance**: the bridge prices with σ_BS = √(TV(n)/T_cal), so σ_BS²·T_cal = TV exactly, and
+    price, discounting and carry use T_cal, never n/A (ERRATA GV-15, GV-23, HP-21). σ_BS is therefore not flat in n
+    across weekends and holidays, and the A-annualized long-run vol is approached only up to √(n/(A·T_cal)).
+  - GARCH parameters are natural decimal units (ω decimal² per session; α, γ, β dimensionless; μ decimal per
+    session; ν degrees of freedom); log-likelihoods are on decimal returns (`ll_pct = ll_dec − n·ln 100` and
+    `bic_pct = bic_dec + 2n·ln 100` exist only for comparison with ×100 studies; ERRATA GV-10).
+  - Regression outputs carry the units of y and X; test statistics are dimensionless. RFSV: H dimensionless, ν per
+    session^H on the log σ scale (`nu_scale` says when it is `log_rv`), α per session, lags Δ in sessions. Surfaces:
+    raw Greeks per `dlab.core.result.GREEK_UNITS` × signed units, display through `greeks.units` only. Spot-vol β:
+    absolute vol (decimal) per unit simple return (−0.8 = +0.8 vol pt per −1% move).
+- **Measure labels and model ids.** P and Q are never summed except in the VRP and the shadow Greeks, which carry
+  mixed tuples.
+
+  | Quantity | Label |
+  |---|---|
+  | `StatTestResult` (ADF, KPSS, Ljung-Box, ARCH-LM, Engle-Granger, Wald) | the input series label (`ReturnSeries`, `PriceSeries.log_returns()`, `RVSeries`); `"P"` for raw arrays (`measure=`); a `"traded"` series analysed as levels gives `"P"` (EC8) |
+  | `OLSResult`, `RollingOLS`, `LongRunCov`, `EWMACov`, `PSDRepair`, `SpecSearchResult` | `measure=` keyword, default `"P"` (`"traded"` → `"P"`) |
+  | `FitResult`, `FilterResult` | `"P"`; fits and forecasters refuse non-P inputs naming `returns` / `rv` (VF14) |
+  | `SimulatedGarch` | `"P"` only (a Q label needs a Duan-type change of measure, deferred) |
+  | `ForecastResult` | `"P-forecast:<model_id>"`: `arch{p}-{dist}`, `garch{p}{q}-{dist}`, `gjr{p}{q}-{dist}` (dist `normal` / `t`), `ewma`, `rfsv`, `ar5`, `ar10`, `har`, `har-corsi`, the `-var` variants, `constant`, provider ids |
+  | `EvaluationResult`, `RollingForecasts` (mixed) | forecasts → (`"P-forecast:<id>"`,); targets / proxy → the input series label; losses, MZ, DM → (`"P-forecast:<id>"`, series label) |
+  | `MZResult`, `DMResult`, `BacktestTable` (mixed) | value fields → (`"P-forecast:<id>"`, `"P"`) (both models for DM) |
+  | `forecast_value` | `"P-forecast:<model_id>"`, model_id `black_scholes:forecast_bridge`; `exposure` refuses it by design |
+  | `VRPResult`, `VRPRows` (mixed) | mfiv, mfiv_total → the MFIV label (`"Q-model-free"` or `"Q-model:bs_flat_edge"`); forecast_total, forecast_annualized → (`"P-forecast:<id>"`,); vrp, vrp_total, vrp_vol_points → (MFIV label, `"P-forecast:<id>"`); bs_atm_iv2 → (`"traded"`,) |
+  | laws, `KernelWeights`, `TableC1` | none (specifications) |
+  | `law_price` | `"Q-model:law:<name>"`, model_id `law:<name>`; `diagnostics["shape_provenance"]` records e.g. `"P-estimated:garch11-t"` |
+  | `LawSmile`; `LawComparison` (mixed) | the price label (an IV inherits the label of the price it inverts); per law (`"Q-model:law:<name>"`,), BS rows (`"Q"`,), differences (law label, `"Q"`) |
+  | `FGNPaths`, `RFSVPaths`, `DailyProxy`, `ScalingFit`, `VTScan`, `ACFBands`, `CovStructure`, `PreparedRV`, `ARFit`, `HARFit`, `YuleWalker` | `"P"` (simulations take `measure=`, default `"P"`) |
+  | `KernelPrediction` | `"P-forecast:rfsv"` |
+  | `GreekSurface` | the pricer label(s): `measure` if one, else `measures` |
+  | `ShadowGreeks` (mixed) | delta, gamma, vega, vanna, volga → (pricer label,); beta → (`"P"`,); delta_shadow, gamma_shadow → (pricer label, `"P"`) |
+  | `ShadowDisplayGreeks` (from `ShadowGreeks.to_display`) | per display key: delta and gamma keys → (pricer label, `"P"`); vega, vanna, volga keys → (pricer label,) |
+  | `SpotVolBeta` | `"P"` (provenance in `provenance`) |
+  | `QuoteLadder` (mixed) | node strikes and calls → (`"traded"`,); `call(K)` / `put(K)` values → (`"Q-model-free"`,); model_id `quote_ladder:pchip` |
+  | `LadderPricer`, its `pricer_spec()` and every seam output (RollResult, MarkResult, blotter, exposure grids, `book_surface` / `structure_surface`) | `"Q-model:quote_ladder_sticky_strike"`, model_id `quote_ladder:pchip:sticky_strike`, at every state; `diagnostics["quote_state"]` records whether spot / r / q / T still equal the ladder's (QL5) |
+
+- **Point in time (VF7, VF12, RF7; §7).**
+  - Forecasters receive a read-only `ForecastInput` that ends at the origin; windows are rolling [t − W + 1, t] or
+    expanding [0, t]; parameters stay stale between refits; the **refit schedule is anchored to the first origin**
+    (refit when the origin ordinal i satisfies i mod `refit_every` = 0), never counted back from the sample end; a
+    forecaster may override the evaluator's `refit_every` / `window` (`roughvol.backtest` refits AR / HAR at every
+    origin). `point_in_time` = (`lookahead` is None) and every forecast's own flag. The rolling-origin engine is the
+    single loop for volforecast and roughvol (`volforecast.evaluation.rolling_origin`).
+  - **Instant → session rule (one rule everywhere).** A series stamp maps to the session of its **UTC calendar
+    date** (`volforecast.base.session_dates`; strictly increasing, else ValueError naming the series); selection is
+    `session ≤ asof`, so a 2026-11-24T21:00Z close belongs to the 2026-11-24 session. `asof` is a session date (EOD);
+    an intraday instant raises. A stamp reported on the next UTC date must be passed date-only.
+  - **Origin and stale origins (VF12).** `ForecastResult.origin` is the last data session ≤ asof actually used;
+    horizons count sessions after it. `expected_total_variance`, the providers, `vrp_term_structure` and the dated
+    branch of `forecast_value` compute the gap g = `busdays_between(origin, asof, inclusive="end")`: an origin after
+    asof raises (naming `forecast` in the bridge); 0 < g ≤ `max_stale_sessions` (default 3) uses
+    TV = total_at(g + n) − total_at(g) and records `stale_origin` / `gap_sessions`; g above the maximum raises
+    naming `asof`; g + n > H raises naming `sessions`. `forecast_value(..., sessions=n)` counts n from the forecast's
+    own origin and trusts the caller (VF11). The bridge applies the stale-origin rule since the Phase 6 review.
+  - **Failure policy.** A non-converged refit keeps the last converged parameters (NaN with `no_converged_fit` until
+    one exists); out-of-domain trailing estimates (Ĥ outside the guardrail; a failed trailing scaling fit,
+    `scaling_fit_failed`) give NaN plus a code for that origin and never raise; a forecaster that raises stops the
+    run (input and programming errors only); in the evaluator a forecast ≤ 0 becomes NaN with
+    `nonpositive_forecast`. Masks are finite-row masks with counts in diagnostics; `nanmean` / `nansum` are never
+    used.
+  - **Trailing H anchors (RF7).** `RFSVForecaster()` / `RFSVProvider` refresh H and ν every `refresh_every` = 20
+    sessions at the absolute anchors a_j = `min_hurst_obs` − 1 + j·20 on the trailing window
+    [max(0, a − 1000 + 1), a] (`hurst_window` 1000, `min_hurst_obs` 300); before the first anchor the code is
+    `insufficient_history`; Ĥ outside (0.02, 0.45) gives `h_outside_guardrail`. Results are a pure function of
+    (data ≤ origin, origin index). `scaling_deltas` needs at least 3 values (checked at construction).
+  - **`lookahead="paper"` isolation.** The paper's whole-sample Ĥ, ν̂ live only in `roughvol.backtest(lookahead=
+    "paper")` and `RFSVProvider(lookahead="paper")`, which build `RFSVForecaster(H, nu, params_provenance=
+    "full_sample")`; a forecaster never sees data after its origin, and given H, ν always need
+    `params_provenance` (`"given_ex_ante"` or `"full_sample"`, the latter never point-in-time). `"full_sample"` is
+    the labelled diagnostic mode (e.g. `trailing_spot_vol_beta(lookahead="full_sample")`, a `ParamForecaster` after
+    an in-sample `spec_search`).
+  - Every point-in-time component (evaluator, GARCH / EWMA / Param forecasters, `ModelProvider`, RFSV forecaster
+    and provider, AR / HAR forecasters, VRP, trailing β, `rolling_ols`) has a future-perturbation and an append
+    test. No trading happens here, so there are no transaction costs.
+- **GARCH conventions.**
+  - **Index convention (ERRATA MS-32):** the `arch` convention everywhere: `p` ARCH ε² lags (p ≥ 1), `o`
+    asymmetric (GJR) lags (o ≤ 1, o ≤ p), `q` GARCH σ² lags (q = 0 is ARCH(p)).
+  - **κ⁻ (ERRATA GV-07):** every GJR persistence term uses κ⁻ = E[z²·1(z < 0)] (`law.second_moment_negative()`),
+    P = α + κ⁻γ + β, never P(z < 0); with the symmetric laws of P6 κ⁻ = ½.
+  - **Backcast (VF3, arch-compatible):** bc = Σ_{i<τ} w_i ε²_{i+1}, w_i ∝ 0.94^i, τ = min(75, n), from the training
+    window's own first τ observations (`econometrics.covariance.backcast_weights`, the one weight rule); pre-sample
+    ε² = σ² = bc and ε²·1(ε < 0) = bc/2; `mean="constant"` computes the backcast once at the starting μ and holds it.
+    The first min(75, n) in-sample values depend on later in-window data: `n_backcast_lookahead` records it (n for
+    `init="sample_var"`), and the point-in-time σ path is the sequence of rolling one-step forecasts.
+  - **QMLE (VF4, VF5):** on RMS-scaled data with SLSQP in natural parameters, the linear constraint
+    α + κ⁻γ + β ≤ 1 − 1e-6, ν ∈ [2.05, 500], a deterministic start grid; mapped back exactly (scale-equivariant). A
+    constant series, and constant abs(r) under `mean="zero"`, raise naming `returns`; n < 100 raises. Optimizer
+    RuntimeWarnings are captured into `diagnostics["optimizer_warnings"]`, never re-raised; non-finite objectives
+    return a finite penalty. Robust (Bollerslev-Wooldridge) SEs by default. Fitted parameters are optimizer
+    statements: tests compare them at SE scale, never at 1e-10.
+  - Forecast target = total variance over (t, t + H] (VF6); log-space forecasters report variance =
+    exp(m_h + v_h/2) (`bias_correction=False` → exp(m_h), flagged `jensen_uncorrected`). EWMA λ = 0.94 fixed.
+    Mean equation zero or constant only.
+- **Evaluation defaults (VF8–VF10).** QLIKE `"patton"` h/f + ln f for averages and DM (`"normalized"` reported;
+  identical differentials, GV-24); DM uniform kernel with lag h − 1, HLN factor, t_{n−1}, Bartlett fallback flagged
+  (GV-25); MZ `"gls"` (Patton-Sheppard) inferential default with the `"ols"` levels form reported (GV-26).
+- **HAC and long-run variance lag rules (EC3, EC4).** Bartlett by default with the Newey-West (1994) lag
+  L = ⌊4(n/100)^{2/9}⌋; `overlap=h` raises L to max(L, h − 1); MZ uses max(NW94, H − 1); DM's uniform kernel uses
+  h − 1. `small_sample=None` means CR1 for cluster and no correction for HAC / HC (statsmodels' defaults);
+  `use_t=True` with cluster uses t(G − 1) (`pvalue_df`). One kernel (`covariance.long_run_cov`) serves HAC, KPSS
+  and DM; a non-positive uniform-kernel value is reported (`psd=False`, NaN SE), never floored. ADF maxlag
+  ⌈12(n/100)^{1/4}⌉ capped at n//2 − n_trend − 1 with autolag on the common sample; Ljung-Box and ARCH-LM default
+  lags min(10, n//5); KPSS `"auto"` (Hobijn-Franses-Ooms). A Wald test whose R V R' is numerically singular (scaled
+  rank `rvr_rank` < q, capped at G − 1 for cluster) is NaN with `restriction_cov_not_positive_definite`.
+- **Law pricer (DL4–DL7).** `law_price` follows the functional head with a keyword-only `law`; composite
+  Gauss-Legendre (32 nodes per panel, width ≤ 0.5 in z; narrow mixture components get their own local zones), OTM
+  side in payoff form, ITM by parity; tail limits satisfy the Q and the share-measure criteria, absolute and
+  strike-relative (GV-22, GV-28). Inadmissible laws raise before integrating. Vega is ∂V/∂σ of the
+  variance-matched return sd at fixed law shape (`vega_kind="sigma"`, `vol_basis="model:law:<name>:sigma"`, never
+  summed with `bs_iv` rows); θ, ρ, ε and `rho_b` are analytic from the node masses at fixed law shape [H]
+  (amended after review); at the σ = 0 forward kink and the T = 0, S = K cell Δ, θ, ρ, ε are the law's one-sided
+  limits through P(Z < 0). Truncated t: reading B, support exactly ±c with c = `truncation_sd` = 10 [H]. Smiles
+  mask prices ≤ 1e-14·F (`below_price_floor`).
+- **RFSV kernel (RF5, RF6, RF10, RF11).** Bucket masses from the `betainc` complement, **K = 1000 sessions**, left
+  alignment; under short history the weights are the prefix divided by its cumulative mass (**renormalized**, flag
+  `short_history`); cached per (H, Δ, K). E12 `"paper"` correction by default (low by up to 1.75% on daily data,
+  RV-01), `"discrete"` [X]; overflow → NaN plus a diagnostic. H ∈ (0, ½) strictly in `forecast.py`, (0, 1)
+  elsewhere. Zero RV is dropped with a warning by `prepare_rv`; NaN raises by default. Acceptance is on
+  daily-averaged proxies (RV-16).
+- **Greek surfaces (GS1–GS5, GS8).** Computed through `greeks.bsm` or `dlab.exposure` only (never
+  `core.market.scenario_grid`, which floors σ silently). **τ_min clamp:** τ_eff = max(τ, τ_min) with τ_min =
+  `tau_min_minutes` / (DAYS_PER_YEAR·24·60) years, default **1 minute** = 1.902587519025875e-06 [H]; every clamped
+  cell is recorded (`tau_clamped`, `n_clamped`); τ < 0 raises; `tau_min_minutes=None` restores the R2 NaN cells
+  (ERRATA GV-03). Axes: canonical `"tau"` (ACT/365F), `"elapsed"`, and `"sessions"` (τ = n/A with the keyword-only
+  `sessions_per_year`, a labelled trading-time replication mode with the GV-15 caveat). σ may reach 0 (no σ floor;
+  spec P14's 1e-4 not adopted): finite forward-moneyness limits except at the forward kink S = K·e^{−bτ}, which is
+  NaN with reason `sigma_zero_kink` (GV-18). Sticky-strike only; one underlying per surface.
+- **Shadow Greeks and trailing β (GS6, GS7).** Exact total derivatives along σ(S) = σ₀ + s·(S − S₀)/S₀; η
+  coefficient (ν + [Vanna + (s/S)·Volga]·ΔS) (GV-05); inputs need `vega_kind="sigma"` on `bs_iv`. β by
+  `econometrics.rolling_ols` on (Δσ_t, simple return_t) over (t − w, t], held from close t (a bar-t signal uses
+  β[t − 1]); window 60; stale-IV runs counted, with a warning at a longest run ≥ 5 pairs; `iv_tag` states the IV
+  series' semantics (GV-30).
+- **QuoteLadder (QL2–QL6).** Nodes are refused by `diagnostics.check_chain` (market mode); the PCHIP interpolant is
+  checked exactly over the whole ladder (slope within [−e^{−rT}, 0] and convexity, tol = max(1e-6·S, half-spread
+  band); DO-20, DO-28), precedence nodes → `interp.slope` → `interp.convexity` → `interp.monotone`, every failure in
+  `.report`. **No extrapolation:** `call(K)` / `put(K)` outside [K_min, K_max] raise naming K and the range; the one
+  exception is the deep leg (role `"deep"`, K_d < K_min), priced at the forward intrinsic
+  S·e^{−qT} − K_d·e^{−rT} by **parity with a negligible deep put** (a labelled assumption), with the deep-put
+  arbitrage bounds recorded and a warning when the upper bound exceeds `DEEP_LEG_ATOL` (record and warn, never
+  refuse). Puts are parity puts. `solve_plug` refuses a bracket outside a pricer's `strike_range` before any pricing
+  and reports a plug above K_max as `PlugExistenceError` case `"d"`. Off the quote state, prices and Greeks are BS
+  sticky-strike at the frozen σ_L(K) [H].
+- **Signature departures from the functional head** `(S, K, T, r, sigma, q=0.0, right="call", [style], <kwargs>,
+  greeks=False)`.
+
+  | Function | Departure | Reason |
+  |---|---|---|
+  | `law_price(S, K, T, r, sigma, q=0.0, right="call", *, law, greeks=False, method="auto", ...)` | none (`law` keyword-only) | replaces the spec's `price_european(law, option, mkt)`, which survives as an [X] wrapper (plan deviation 10) |
+  | `forecast_value(S, K, T, r, forecast, q=0.0, right="call", *, sessions=None, asof=None, expiry=None, holidays=(), weekmask="1111100", max_stale_sessions=3, greeks=False, order=1)` | a `ForecastResult` in the sigma slot | the bridge derives σ_BS from total variance (plan deviation 20; owner question §15 #26) |
+  | `option_surface(S_grid, K, T, r, sigma, q=0.0, right="call", *, y_axis, y_grid, ...)`, `book_surface(book, snapshot, *, ...)`, `structure_surface(structure, pricer, *, as_of, ...)` | grids, books and structures instead of scalar inputs | surface builders, not pricers (they replace the spec's `greek_surface(legs, mkt_grid, greek, axes, spec)`, plan deviation 8) |
+  | `shadow_greeks(greeks, *, spot, beta, ...)`, `trailing_spot_vol_beta(spot, iv, *, ...)` | no pricing inputs | transforms of Greeks and of series |

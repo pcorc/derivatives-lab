@@ -134,11 +134,12 @@ The **Hurst exponent H** (between 0 and 1) is the "roughness dial":
 | **E7** (their 3.4) | **RFSV:** σ_t = exp(X_t), with H < 1/2 and α ≪ 1/T | The model. Prop 3.1: as α → 0, X − X_0 → ν W^H uniformly on [0,T]. |
 | **E8** (Cor 3.2) | Cov[X_t, X_(t+Δ)] = Var[X_t] − ½ν²Δ^(2H) + o(1) | Log-vol autocovariance is **linear in Δ^(2H)** — the signature that kills power-law long memory. Directly testable (Fig 3.1). |
 | **E9** (their 3.6) | E[σ_(t+Δ)σ_t] ≈ e^(2E[X]+2Var[X]) · e^(−ν²Δ^(2H)/2) | Vol autocovariance: log-linear in Δ^(2H), not in log Δ. |
-| **E10** (their 3.5) | Exact fOU autocovariance: Cov[log σ_t, log σ_(t+Δ)] = (H(2H−1)ν²)/(2α^(2H)) {e^(−αΔ)Γ(2H−1) + e^(−αΔ)∫₀^(αΔ) e^u u^(2−2H) du + e^(αΔ)∫_(αΔ)^∞ e^(−u) u^(2−2H) du} | Closed form (from Cheridito-Kawaguchi-Maejima); used to prove FSV can't fit m(2,Δ). |
+| **E10** (their 3.5) | Exact fOU autocovariance: Cov[log σ_t, log σ_(t+Δ)] = (H(2H−1)ν²)/(2α^(2H)) {e^(−αΔ)Γ(2H−1) + e^(−αΔ)∫₀^(αΔ) e^u u^(2H−2) du + e^(αΔ)∫_(αΔ)^∞ e^(−u) u^(2H−2) du} | Closed form (from Cheridito-Kawaguchi-Maejima); used to prove FSV can't fit m(2,Δ). **Exponent corrected** to u^(2H−2) (this review, like SPEC_ROUGH_VOLATILITY §3.4, printed u^(2−2H), which fails already at Δ = 0; `specs/ERRATA.md` RV-02). With u^(2H−2) the closed form converges only for H > ½; for the rough case H < ½ use the spectral form, which is what `dlab.roughvol.rfsv.fou_autocov` computes for every H. |
 | **E11** (their 5.1) | E[log σ²_(t+Δ)\|F_t] = (cos(Hπ)/π) Δ^(H+1/2) ∫_{−∞}^t log σ²_s / ((t−s+Δ)(t−s)^(H+1/2)) ds | **The forecasting formula.** Power-law-weighted average of past log-variance. Implemented as a Riemann sum. One parameter: H. |
 | **E12** | σ̂²_(t+Δ) = exp{ log-var forecast + 2cν²Δ^(2H) }, c = Γ(3/2−H)/(Γ(H+1/2)Γ(2−2H)) | Variance forecast = lognormal convexity correction on E11. ν² estimated from the intercept of the log m(2,Δ) regression. |
 | **E13** (their 7.2) | W^H_t = ∫₀^t (t−s)^(−γ) dW_s + ∫_{−∞}^0 [(t−s)^(−γ) − (−s)^(−γ)] dW_s, γ = 1/2 − H | Mandelbrot-Van Ness representation. The hook for option pricing: correlate this W with the price's Brownian driver → leverage effect → rough Bergomi. |
 | **E14** | λ_t = μ + Σ_(J_i<t) φ(t − J_i) | Hawkes intensity for order flow. ‖φ‖₁ ≈ 1 + power-law φ ⇒ macroscopic limit is fractional with H < 1/2. |
+| **E15** (SPEC_ROUGH_VOLATILITY §3.1; standard fBM result, not numbered in the paper) | E[W^H_t·W^H_s] = ½(t^(2H) + s^(2H) − \|t−s\|^(2H)), t, s ≥ 0; fGn autocovariance at unit spacing γ(k) = ½(\|k+1\|^(2H) − 2\|k\|^(2H) + \|k−1\|^(2H)), so ρ(1) = 2^(2H−1) − 1 < 0 for H < ½ (≈ −0.393 at H = 0.14) | The fBM covariance function behind E1 and every simulator: Davies-Harte circulant embedding (exact) with a Cholesky cross-check. Anti-persistent increments are the simulator invariant test. |
 
 ---
 
@@ -161,6 +162,31 @@ The **Hurst exponent H** (between 0 and 1) is the "roughness dial":
 - **Estimation pipeline:** the m(q,Δ) log-log regression is straightforward to build and gives us per-asset H and ν estimates; beware the smoothing bias (Appendix C) when using whole-day RV — prefer shorter-window integrated variance where data allows.
 - **Option-side implications:** H ≈ 0.1 rationalizes short-dated skew behavior. If we later build option-exposure analytics or scenario vols, rough-vol-consistent skew extrapolation (τ^(H−1/2)) will be more faithful than flat/exponential extrapolation from classical SV models.
 - **Successor papers to add here as we go:** Bayer-Friz-Gatheral "Pricing under rough volatility" (rough Bergomi, 2016); El Euch-Rosenbaum rough Heston (characteristic function, 2019); Gatheral-Jaisson-Rosenbaum follow-ups on microstructure.
+
+---
+
+## dlab implementation (cross-links, Phase 6 — v0.7.0, 2026-11-26)
+
+Where the paper's results live in `dlab`, with their rows in [`../TRACEABILITY.md`](../TRACEABILITY.md). Conventions (units in sessions, the point-in-time rules, the RFSV kernel and the labels) are in [`../conventions.md`](../conventions.md) §11; corrections to SPEC_ROUGH_VOLATILITY are the RV entries of `specs/ERRATA.md` (RV-01 … RV-27). Everything below runs on **synthetic** data; the real-data replication is data-gated (`../runbooks/phase6_data_gated.md` §1, TR-P6-39).
+
+| Paper result | `dlab` | TRACEABILITY |
+|---|---|---|
+| E15 fBM covariance, fGn autocovariance; exact simulation | `dlab.roughvol.fbm.fbm_cov`, `fgn_autocov`, `simulate_fgn` (Davies-Harte, Cholesky cross-check) | TR-P6-21 |
+| E1–E4 moment scaling m(q, Δ), ζ_q ≈ qH, (H, ν) estimation | `dlab.roughvol.scaling.K_q`, `m_q_delta`, `fit_scaling`, `split_sample_H` ([X] Table B.2 analogue) | TR-P6-23 |
+| E5–E7 RFSV / fOU model, Prop 3.1 (α → 0), daily RV proxies | `dlab.roughvol.rfsv.simulate_rfsv`, `daily_proxy` | TR-P6-22 |
+| E8–E10 log-vol autocovariance (E10 by the spectral form, RV-02) | `dlab.roughvol.rfsv.fou_autocov`, `fou_variance`, `m2_model`; `dlab.roughvol.longmemory.covariance_structure` | TR-P6-22, TR-P6-29 |
+| §4 spurious long memory (V(t) scan, fractional differencing, ACF bands) | `dlab.roughvol.longmemory.vt_scan`, `fracdiff`, `acf_bartlett` | TR-P6-29 |
+| E11 forecasting kernel, E12 lognormal correction | `dlab.roughvol.forecast.kernel_weights`, `c_H`, `predict_log_var`, `predict_variance`, `predict_total_variance`, `RFSVForecaster`, `RFSVProvider` | TR-P6-26 |
+| §5 benchmarks (AR(5), AR(10), HAR), P ratio, Tables 5.1 / 5.2 protocol | `dlab.roughvol.benchmarks.ARForecaster`, `HARForecaster`; `dlab.roughvol.evaluate.backtest`, `p_ratio`, `BacktestTable` (on the `dlab.volforecast` rolling-origin engine) | TR-P6-27, TR-P6-28 |
+| Appendix C proxy-smoothing bias, f(θ), Table C.1 | `dlab.roughvol.bias.f_theta`, `m_delta`, `table_c1`, `bias_context` ([X] `rv_noise_bias`) | TR-P6-24 |
+| Figures 2.4–2.7, 3.1–3.6, 4.1–4.2, C.1–C.2 (synthetic analogues) | `dlab.viz.roughvol`; `notebooks/rough_volatility.py` → `docs/figures/roughvol/` | TR-P6-30 |
+| RV series preparation (zero / missing days, sessions) | `dlab.roughvol.adapters.prepare_rv` (pandas side: `dlab.data.io.rv_series_from_pandas`) | TR-P6-25 |
+
+**Results (labels: simulations and estimates `"P"`, forecasts `"P-forecast:rfsv"`; goldens from the independent oracle `src/dlab/tests/_p6_oracle/roughvol.py`).**
+- *Table C.1* is reproduced to the paper's 3 decimals ([R-exact] replication test; ERRATA RV-04). Ĥ − H sds over 400 seeds are 0.0087 / 0.0107 / 0.0159 at H 0.10 / 0.14 / 0.30 (RV-09); the OLS standard errors of the scaling fit are descriptive only and understate sd(Ĥ) 5–9× (RV-23).
+- *E12:* the paper's correction 2c(H)ν²Δ^(2H) assumes continuous observation. On daily data it is low by 1.75% / 0.91% / 0.51% at Δ 1 / 5 / 20 for point forecasts and by 1.75% / 1.23% / 0.76% for totals over Δ ≤ 20 (H 0.14, ν 0.3, K = 1000 days; RV-01). The kernel is truncated at K = 1000 sessions (retaining 0.9946 / 0.9849 / 0.9635 of its mass at Δ 1 / 5 / 20) and renormalized (RV-05); a `"discrete"` [X] correction uses the exact variogram MSE of the weights actually used.
+- *Forecast horse race (synthetic, daily-averaged proxies, RV-16):* RFSV has the lowest P in 7 of 8 seeds at Δ 5 and Δ 20 (seed means 0.3483 vs HAR 0.3540 at Δ 5; 0.6035 vs 0.6267 at Δ 20). On point-sampled data RFSV is worst at Δ 1, and HAR does not reliably beat AR (RV-11), so no ordering between the benchmarks is asserted. The paper's whole-sample Ĥ, ν̂ (its footnote-14 look-ahead) are available only through `backtest(lookahead="paper")`, labelled `point_in_time=False`; the default refreshes Ĥ on a trailing 1000-session window.
+- *Not implemented:* E2 (ATM skew), E13 (Mandelbrot-Van Ness / rough Bergomi), E14 (Hawkes microstructure), leverage, rough Heston and the hybrid scheme (deferred, TR-P6-42); the published Table 5.1 / 5.2 values are approximate targets for the data-gated run only (RV-07).
 
 ---
 

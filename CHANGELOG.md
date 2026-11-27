@@ -1,5 +1,664 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-11-26 — Spec integration, plan Phase 6: P-measure volatility, v0.7.0 (branch `spec-integration/auto`)
+
+Phase 6 adds the P-measure volatility stack. `dlab.econometrics` holds OLS with HAC / cluster covariances,
+regression diagnostics, rolling OLS, a shared long-run covariance kernel, covariance substrate and PSD repair, the unit-root /
+cointegration / whiteness tests with embedded MacKinnon tables, and the GARCH BIC spec search. `dlab.distributions` holds
+standardized innovation laws, a terminal-law option pricer, smiles and law comparisons. `dlab.volforecast` holds
+ARCH / GARCH / GJR / EWMA with its own QMLE, the rolling-origin evaluator (QLIKE, Mincer-Zarnowitz, Diebold-Mariano), the
+forecast → price bridge on matched total variance, `PForecastProvider`s and the VRP monitor. `dlab.roughvol` holds fBM,
+RFSV simulation, scaling estimation, the Appendix C bias, the RFSV kernel forecaster, AR / HAR benchmarks, P ratios,
+the backtest and the long-memory diagnostics, all on synthetic data. `dlab.greeks` gains `surfaces` (Greek surfaces
+with a τ_min clamp) and `shadow` (shadow Greeks and the trailing spot-vol β), and `dlab.structures` gains `ladder`
+(`QuoteLadder` / `LadderPricer`). Three notebooks (`distributions_lab`, `volforecast_lab`, `rough_volatility`) write
+figures and text outputs. The work ran in five rounds:
+
+1. **Design with critics.** Five readers wrote Revision 1 of the interface contract: econometrics and volforecast;
+   distributions; roughvol; greeks surfaces / shadow / quote ladder; and an inventory of the existing APIs,
+   performance and pitfalls. They recomputed every golden with independent numpy / scipy scripts and imported `dlab`
+   read-only only to measure existing behaviour (the statarb `_engle_granger` bit identity, `vol.implied_vol`'s
+   one-element collapse, `check_chain` on injected ladders). Two critics (completeness, which re-ran every golden
+   against a statsmodels oracle; feasibility, which probed both venvs) raised 3 blockers, 13 majors and about 35
+   minors. The architect re-verified every blocker and major and applied all of them (one major in a stronger form);
+   nothing was rejected (contract Appendix C). The blockers: the HAR divisors contradicted their golden, SLSQP and
+   `log` RuntimeWarnings would break the `-W error::RuntimeWarning` gate (36 of 40 fits warn on scipy 1.11.4), and an
+   RFSV forecaster cannot see the whole sample (the paper look-ahead moved into `roughvol.backtest`). The contract is archived as `docs/contracts/phase6_contract.md`.
+2. **Wave 0 (lead, gate G0).** The §0.6 upstream APIs were re-verified on 2cc035c. The ERRATA ids were re-derived
+   from the entry headings (the GARCH-convention entry drafted as MS-31 became MS-32). Wave 0 also added: the ERRATA
+   "Phase 6 additions" (15 entries plus clarifications, every number re-measured); the `[stats]` extra installed into
+   `.venv` as a test oracle (statsmodels 0.15.0, arch 9.0.0, pandas 2.3.3; the eight statsmodels conventions the
+   contract relies on still hold on 0.15.0); the `stats_oracle` marker and CI leg; package and test-package inits;
+   the `structures/ladder.py` stub (so the Phase 4 import pins stayed green); five hygiene scans; and the data-gated
+   runbook. MacKinnon (1991) was confirmed as the source of statarb's `_EG_CRIT`. Six oracle sub-gates then built
+   the independent test oracle package `tests/_p6_oracle/` (econ, distributions, garch, evaluation, roughvol,
+   greeks_ladder), each with its own self-test; it imports no `dlab` library code.
+3. **Gated build.** Nine builders, tests first, behind gates G1–G9 (with sub-gates G1a, G2a, G3a, G4a and G1b):
+   B1 regression / covariance / spec search, B2 time-series tests and the statarb delegation, B3 laws, law pricer,
+   smiles and figures D1–D4, B4 the GARCH family and QMLE, B5 evaluation, bridge, providers, VRP and the volforecast
+   notebook, B6 roughvol simulation and estimation, B7 roughvol forecasting, evaluation, long memory and figures,
+   B8 surfaces and shadow Greeks, B9 the quote ladder and the two Phase 4 edits. Goldens come only from
+   `_p6_oracle`, in-test scipy, or the `[stats]` oracles (statsmodels, arch), never from the code under test. The
+   lead switched battery item 10's quote-ladder variant on at G9. The run was interrupted twice, by a network
+   outage and by an organization spend limit; it resumed each time from the on-disk state and the WIP checkpoints
+   (33e72ac, 90a63aa), and each resume re-ran the tests of whatever was on disk before redoing any builder. Integration (G10) wired the exports in
+   contract order, deleted the five G-gate vacuity skips, added four lead tests (`infra/test_p6_imports.py`,
+   `test_p6_labels.py`, `test_p6_contract.py`, `test_p6_test_hygiene.py`) and regenerated the figures. The labels
+   test found nine result types with count or dimensionless fields missing from `units` (fixed, additive). WIP
+   checkpoint 32c638e.
+4. **Independent review.** Five areas, each with its own probes, statsmodels / arch references and mutation runs:
+   R1 econometrics, R2 distributions, R3 volforecast, R4 roughvol, R5 surfaces / shadow / ladder and test quality.
+   **24 findings: 4 major** (R1-ECON-01, R2-DIST-1, R3-VF-01, R4-01) and 20 minor, no blocker.
+5. **Fix round.** Per-area fixers wrote a failing regression test before every behaviour change. The R4 fixer
+   returned no report; the integrator rebuilt its work from the transcript and the diff and checked it. The
+   integrator then applied the cross-area items: the bool refusal in `greeks.bsm` through a new shared helper, and
+   serial re-runs of the timing guards. It re-ran every major's reproduction (all fixed), both full suites, the
+   oracles and all nine notebooks. Checkpoint ce63aa3.
+
+Traceability rows TR-P6-* are in `docs/TRACEABILITY.md`; the conventions are in `docs/conventions.md` §11.
+
+**Suite:** 15465 passed, 1 failed, 7 skipped on numpy 2.5.5 / scipy 1.18.1 / matplotlib 3.11.2 with statsmodels
+0.15.0, arch 9.0.0 and pandas 2.3.3 (32.0 min). The failure is the Phase 2 timing guard
+`pricing/test_p2_fix_engines.py::test_e2_low_vol_forward_greeks_runtime_and_values`, which took 12.5 s against an
+8 s bound. It also fails alone 3 times in 5 on the owner's laptop (3.2–12.1 s; hybrid-core scheduling) and is
+untouched by Phase 6. The floor, numpy 1.26.4 / scipy 1.11.4 (no matplotlib, pandas, statsmodels or arch), gave
+15116 passed, 0 failed, 43 skipped (27.7 min). Both runs were serial with `-p no:cacheprovider -W error::RuntimeWarning
+--strict-markers`, slow tests included. `-m stats_oracle` gave 136 passed and `tools/trace_check.py` passed.
+Phase 5 exited with 10293 passed, 25 skipped (10318 collected); Phase 6 has 15473 nodes on numpy 2.x. The pandas tests
+are live in `.venv` now that `[stats]` brings pandas. The 7 skips are the data-gated tests, catalog #15 (plan
+Phase 7) and the tests that check the error raised when pandas is missing. The three new notebooks run in about
+22–35 s (`distributions_lab`), 35–43 s (`rough_volatility`) and 6–17 s (`volforecast_lab`) and rewrite their outputs
+byte-identically. The Phase 3, 4 and 5 figures are unchanged byte for byte.
+
+### Decisions in force
+- **Carried:** D1–D8 (D2 numpy + scipy core; matplotlib only in `dlab/viz` and `notebooks/`; pandas only in
+  `data/io.py`; **statsmodels and `arch` are test oracles only**, never imported by library code, not even lazily,
+  enforced by a hygiene scan; D5 display theta per calendar day; D8 specs immutable). Also carried: R1 return shapes
+  (closed forms and kernels; estimators, filters, tests, simulations and evaluators return result objects with
+  read-only arrays, outside R1); R2 Dirac Γ NaN; R3 default seed and `seed=None` replay (deterministic components take
+  no seed); D-inf and D-measure; the Phase 3–5 rules (L1, L5, L8, L10, L11, L16; S8, S15; `eq=False` result types;
+  typed exceptions subclassing ValueError).
+- **Phase 6 lead defaults** (contract §0.3; reported to the owner and changeable; open questions below):
+  - **Econometrics (EC1–EC11).** EC1 layout: `regression`, `covariance`, `timeseries_tests`, `garch_spec` (the
+    catalog's `attribution/regression.py`, `volforecast/diagnostics.py` and `econometrics/diagnostics.py` all land
+    here). EC2 OLS by lstsq / pivoted QR; a rank-deficient X raises naming the column (GV-12). EC3 HAC Bartlett with
+    NW94 lags, `overlap=h` raises L to h − 1, `small_sample=None` means CR1 for cluster and no correction for
+    HAC / HC. EC4 one long-run kernel for HAC, KPSS and DM. EC5 MacKinnon (1994) p-values and (2010) critical values
+    embedded, N ≤ 2. EC6 statsmodels-compatible ADF autolag on the common sample. EC7 statarb delegates to the
+    shared ADF kernel. EC8 frozen `StatTestResult`, measure inherited, `"traded"` levels give `"P"`. EC9
+    covariance substrate only (no Ledoit-Wolf / factor covariance). EC10 zero / constant mean only. EC11 BIC spec
+    search in the `arch` index convention on the same n, plus `bic_pct`.
+  - **Distributions (DL1–DL9).** DL1 laws Normal, Laplace, StudentT (innovation only; pricing refuses it),
+    TruncatedStudentT, PoissonNormalMixture (Merton terminal law, GV-11) and Cauchy (inadmissible demo). DL2 κ⁻ =
+    E[z²1(z<0)] (GV-07). DL3 truncation reading B (support exactly ±c sd, c 10). DL4 `law_price` with the
+    functional signature, deterministic composite Gauss-Legendre, OTM side in payoff form, Q and share-measure tail
+    limits that are absolute and strike-relative (GV-22, GV-28), Laplace closed form. DL5 `InadmissibleLawError`
+    before any integration. DL6 label `"Q-model:law:<name>"`, vega at fixed law shape with `vega_kind="sigma"` and
+    `vol_basis="model:law:<name>:sigma"`. DL7 one-horizon mixture flagged `law_horizon_mismatch`. DL8 smiles mask
+    prices below `price_floor_rel`·F. DL9 figures D1–D4 in P6, D5 → P8.
+  - **Volforecast (VF1–VF16).** VF1 layout (the evaluator in `evaluation.py`). VF2 variance in decimal² per session,
+    unannualized; A only for display. VF3 the arch-compatible backcast (τ 75, λ 0.94, pre-sample asymmetric term
+    bc/2), with its in-sample look-ahead recorded as `n_backcast_lookahead`. VF4 own QMLE on RMS-scaled data, SLSQP
+    in natural parameters, a deterministic start grid and warning-safe objective (errstate, finite penalty,
+    `LinearConstraint`, warnings recorded in `optimizer_warnings`). VF5 robust (Bollerslev-Wooldridge) SEs by default.
+    VF6 the target is total variance over (t, t + H]; log-space forecasters report exp(m + v/2). VF7 the evaluator
+    is point-in-time by construction, with refits anchored to the first origin, a combined `point_in_time` flag and
+    the failure policy (NaN plus code, never a silent number). VF8 QLIKE Patton form for averages and DM (GV-24).
+    VF9 DM uniform kernel + HLN + t_{n−1} (GV-25). VF10 MZ GLS form for inference (GV-26). VF11 bridge σ_BS =
+    √(TV/T_cal) on ACT/365F (GV-15). VF12 `forecast(asof, horizon_sessions)` plus `expected_total_variance`, the UTC
+    date session rule, and stale origins bridged up to `max_stale_sessions=3`. VF13 VRP = σ²_MF − TV/T_cal with both
+    labels. VF14 model ids `garch11-normal` etc. and the label `"P-forecast:<id>"`. VF15 EWMA λ 0.94 fixed. VF16 no
+    `_util/optim.py`.
+  - **Roughvol (RF1–RF14).** RF1 layout (`longmemory.py`, not `diagnostics.py`). RF2 the time unit is sessions; H ∈
+    (0, ½) in `forecast`. RF3 one `spawn(3)` per call. RF4 E10 from the spectral form with the split quadrature
+    (RV-24). RF5 betainc bucket masses, K 1000, prefix renormalization under short history. RF6 the E12 correction
+    `"paper"` by default, `"discrete"` [X]. RF7 a trailing H by default on absolute anchors (window 1000, min 300,
+    refresh 20); given H, ν require `params_provenance`; the paper look-ahead only through
+    `backtest(lookahead="paper")` / `RFSVProvider(lookahead="paper")`. RF8 AR with p lags by Yule-Walker, HAR with
+    spec-literal regressors. RF9 acceptance on daily-averaged proxies. RF10 overflow gives NaN. RF11 NaN raises, zero
+    RV dropped with a warning. RF12 explicit drift. RF13 OLS SEs labelled descriptive (RV-23). RF14 T < 10·maxΔ
+    raises.
+  - **Surfaces and shadow (GS1–GS8).** GS1 surfaces are data objects computed through bsm or exposure. GS2 τ_min
+    clamp of 1 ACT/365F minute, every clamped cell recorded. GS3 canonical `"tau"` axis, with `"elapsed"` and a labelled
+    `"sessions"` mode. GS4 lazy imports. GS5 sticky-strike only. GS6 shadow Greeks along σ(S) linear in dS/S₀. GS7
+    trailing β by `rolling_ols`, β[t] held from close t, a stale-IV warning at runs ≥ 5. GS8 no σ floor (GV-18).
+  - **Quote ladder (QL1–QL6).** QL1 `structures/ladder.py`. QL2 node refusal by the Phase 5 battery. QL3 exact,
+    global interpolant refusal (convexity DO-20, slope DO-28) with a fixed check precedence and a full report. QL4 no
+    extrapolation except the deep leg by parity. QL5 one sticky-strike label at the pricer seam. QL6 the bracket
+    stays inside the quoted range.
+- **Measure labels and model ids.** Statistical tests and estimators carry `"P"` (inherited from the input;
+  `"traded"` levels give `"P"`). Forecasts are `"P-forecast:<model_id>"` (`garch11-normal`, `gjr11-t`, `ewma`, `ar5`,
+  `har`, `rfsv`, …). The bridge is `"P-forecast:<model_id>"`, and exposure and attribution refuse it. VRP fields carry
+  both the Q-model-free and the P-forecast labels. Law prices are `"Q-model:law:<name>"`. Surfaces carry the pricer's
+  label. Shadow Greeks are (pricer label, `"P"`) for Δ^sh / Γ^sh, and the β is `"P"`. A `QuoteLadder`'s nodes are
+  `("traded",)` and its interpolated values `("Q-model-free",)`. `LadderPricer` and everything through the
+  PackagePricer seam are `"Q-model:quote_ladder_sticky_strike"`. GARCH orders use the `arch` index convention (MS-32)
+  everywhere.
+
+### Added
+- **`dlab.econometrics`** (32 public names): `ols` / `OLSResult` (classical, HC0, HC1, HAC, cluster; `missing="drop"`
+  recorded), `vif`, `condition_number`, `partial_r2`, `wald_test`, `rolling_ols` / `RollingOLS` (vectorized trailing
+  windows); `long_run_cov` / `LongRunCov`, `nw_lags`, `sample_cov`, `cov_to_corr`, `ewma_cov` / `EWMACov`, `psd_repair` /
+  `PSDRepair`; `StatTestResult`, `adf`, `kpss`, `ljung_box`, `arch_lm`, `engle_granger`, `mackinnon_pvalue`,
+  `mackinnon_crit`, `acf`, `acovf`, `yule_walker`, `levinson_durbin`, `prefit_ladder` (the master-spec econometrics
+  ladder); `spec_search` / `SpecSearchResult` (GARCH BIC grid, MS.C30). Private `_result.py` holds `StatTestResult`.
+- **`dlab.distributions`** (16 names): `StandardizedLaw` (protocol), `Normal`, `Laplace`, `StudentT`,
+  `TruncatedStudentT`, `PoissonNormalMixture` (`from_merton`, `sigma_total`), `Cauchy`; `std_normal_logpdf`,
+  `std_t_logpdf`; `InadmissibleLawError`; `law_price` (terminal-law European pricer with shape-fixed Greeks),
+  `law_smile`, `smile_from_prices`, `LawSmile`, `compare_laws`, `LawComparison`.
+- **`dlab.volforecast`** (37 names, the generic `garch.fit / forecast / simulate` stay namespaced): `ForecastResult`,
+  `FitResult`, `FilterResult`, `ForecastInput`, the protocols `VolModel`, `Forecaster` and `PForecastProvider`,
+  `session_date`, `session_dates`, `expected_total_variance`; `GarchSpec`, `GarchModel`, `GarchForecaster`,
+  `ParamForecaster`, `SimulatedGarch`, `EWMAModel`, `EWMAForecaster`, `ewma_variance`; `qlike`, `mse`,
+  `parkinson_variance`, `mincer_zarnowitz` / `MZResult`, `diebold_mariano` / `DMResult`, `rolling_origin` /
+  `RollingForecasts`, `evaluate` / `EvaluationResult`; `forecast_value` (the bridge); `ConstantVarianceProvider`,
+  `ArrayProvider`, `ModelProvider`; `vrp_term_structure` / `VRPResult`, `vrp_rows` / `VRPRows`. Modules `base`,
+  `innovations`, `recursions`, `garch`, `ewma`, `estimation`, `evaluation`, `bridge`, `providers`, `vrp`.
+- **`dlab.roughvol`** (28 names): `simulate_fgn` / `FGNPaths` (Davies-Harte with a Cholesky cross-check), `fbm_cov`,
+  `fgn_autocov`; `simulate_rfsv` / `RFSVPaths`, `daily_proxy`, `fou_autocov` (E10), `m2_model`; `fit_scaling` /
+  `ScalingFit`, `split_sample_H`, `m_q_delta`; `kernel_weights`, `c_H`, `RFSVForecaster`, `RFSVProvider`;
+  `ARForecaster`, `HARForecaster`; `backtest` / `BacktestTable`, `p_ratio`; `vt_scan`, `fracdiff`, `acf_bartlett`;
+  `f_theta`, `table_c1`; `prepare_rv`. Modules `fbm`, `rfsv`, `scaling`, `bias`, `adapters`, `forecast`, `benchmarks`,
+  `evaluate`, `longmemory`.
+- **`dlab.greeks.surfaces`** (`GreekSurface`, `option_surface`, `book_surface`, `structure_surface`,
+  `tau_min_years`; constants `TAU_MIN_MINUTES_DEFAULT`, `Y_AXES`, `KINDS`, `RAW_FIELDS`, `SIGMA_FIELDS`) and
+  **`dlab.greeks.shadow`** (`ShadowGreeks` with `to_display`, `shadow_greeks`, `SpotVolBeta`,
+  `trailing_spot_vol_beta`; constants `IV_TAGS`, `LOOKAHEADS`; `ShadowDisplayGreeks` reachable as
+  `dlab.greeks.shadow.ShadowDisplayGreeks`). `dlab.greeks` exports both submodules and their eight names.
+- **`dlab.structures.ladder`**: `QuoteLadder` (PCHIP on call prices, node and exact interpolant refusal, deep leg by
+  parity with recorded deep-put bounds), `LadderPricer` (BS sticky-strike at the frozen σ_L, `strike_range`,
+  `pricer_spec()`), `LadderArbitrageError` (`StructureError`; `.check_id`, `.at_K`, `.magnitude`, `.tol`,
+  `.threshold`, `.unit`, `.report`).
+- **`dlab._util.arrays.as_real_array`** (fix round): `as_float_array` that refuses Python / numpy bools and bool
+  arrays with a ValueError naming the argument.
+- **Visualization and notebooks:** `dlab.viz.distributions` (D1 densities and log densities, D2 law − BS price
+  differences, D3 smiles, D4 Greek profiles) and `dlab.viz.roughvol` (the synthetic RFSV figure suite RV.C11:
+  Figs 2.4–2.6 scaling, 2.7 increments, 3.1–3.3 autocovariance, 3.4 FSV m2, 3.5 proxy bias, 3.6 σ path, 4.1 V(t), 4.2
+  ACF, C.1 f(θ), C.2 m(Δ), the kernel weights, and the P tables), both resolved lazily from `dlab.viz`. Notebooks
+  `notebooks/distributions_lab.py` (writes `docs/figures/distributions/`, 5 PNGs), `notebooks/rough_volatility.py`
+  (writes `docs/figures/roughvol/`, 11 PNGs and `rough_tables.txt`; an optional real-data branch reads
+  `$DLAB_RV_CSV`) and `notebooks/volforecast_lab.py` (writes `docs/figures/volforecast/volforecast_lab.txt`; quick
+  sizes behind `DLAB_VOLFORECAST_LAB_QUICK=1`).
+- **Docs:** runbook `docs/runbooks/phase6_data_gated.md` (RFSV on real RV, the GARCH BIC heatmap on S&P 500, VRP
+  history on real chains, the `[stats]` oracle environment, the G0 ERRATA id map, ingesting one RV series, the
+  independent references beyond `_p6_oracle`); contract archive `docs/contracts/phase6_contract.md`; conventions
+  §11; the §1 conventions row on realized / forecast variance rewritten (decimal² per session, stored unannualized,
+  annualized for display only); the RV-02 exponent fix u^{2−2H} → u^{2H−2} in
+  `docs/papers/2014-gjr-volatility-is-rough.md` (a review, not a spec; D8 allows it); `README.md` (tree, version,
+  test line, the `[stats]` extra) and `ROADMAP.md`.
+- **Tests:** the oracle package `tests/_p6_oracle/` (`econ`, `distributions`, `garch`, `evaluation`, `roughvol`,
+  `greeks_ladder`) with self-tests `infra/test_p6_oracle_<domain>.py`; test packages `econometrics/`,
+  `distributions/`, `volforecast/`, `roughvol/` and `stats_oracles/` (`test_sm_regression.py`,
+  `test_sm_timeseries.py`, `test_arch_garch.py`, marked `stats_oracle`); new modules in `greeks/`, `structures/`,
+  `statarb/` (`test_eg_delegation.py`) and `viz/`; the per-area fix-round files `test_p6_fix_*`; and
+  `infra/test_p6_imports.py`, `test_p6_labels.py`, `test_p6_contract.py`, `test_p6_test_hygiene.py`. Five package
+  hygiene scans cover unit literals (365, 252, ×100), banned names, and banned imports (matplotlib, pandas, statsmodels,
+  arch, plus the per-package import graph). Since G10 they fail, instead of skipping, if an expected module is missing.
+- **`[stats]` extra as a test oracle:** statsmodels and arch are installed into `.venv` for the `stats_oracle` tests
+  only. A `stats_oracle` marker is registered in `pyproject.toml`, and a `stats-oracles` CI leg runs `-m
+  stats_oracle`. The floor venv does not install them, so those tests skip there.
+- **ERRATA:** Phase 6 additions GV-23 (the bridge flatness / long-run acceptances hold on the session basis), GV-24
+  (QLIKE normalized form is +∞ at a zero proxy), GV-25 (DM kernel), GV-26 (MZ levels Wald oversized), GV-27
+  (recovery bands and `arch` comparisons), GV-28 (strike-relative tail limits), GV-29 (ATM IV of variance-matched
+  laws), GV-30 (sign of the sticky-delta β), RV-23 (scaling SEs descriptive), RV-24 (E10 quadrature recipe), RV-25
+  (demean before fractional differencing), RV-26 (V(t) fixture tolerance), RV-27 (R² ≥ 0.95 gate is a warning),
+  MS-32 (GARCH(p, q) index convention), DO-28 (PCHIP breaches the call-slope bound), plus clarifications to GV-15,
+  HP-21, GV-07, GV-10, GV-08, DO-20, RV-01, RV-09, RV-11, RV-13, RV-22, catalog RV.C02 / RV.C04 and the MS
+  stale-claims rows. The review round added no ERRATA entry: its findings were code defects, not spec errors.
+
+### Changed behaviour (may change results or raise where v0.6.0 did not)
+**Released APIs (v0.6.0 → v0.7.0)**
+- **Facade and exports:** `import dlab` now imports `dlab.econometrics`, `dlab.distributions`, `dlab.volforecast` and
+  `dlab.roughvol` (each with its submodules) and appends them to `dlab.__all__` after `"structural"`. It still loads no
+  viz, matplotlib, pandas, statsmodels or arch. `dlab.greeks` exports `surfaces`, `shadow` and their eight names.
+  `dlab.viz` resolves the complete `__all__` of `viz.distributions` and `viz.roughvol` lazily.
+  `dlab.structures.ladder` is real (it was the G0 stub that raised NotImplementedError).
+- **`dlab.greeks.bsm`** (`price`, `greeks`, `black76`, and so `black_scholes.price`): bool numeric inputs (Python or
+  numpy bools, bool arrays) raise ValueError naming the argument. Phase 2 documented them as accepted as 0 / 1.
+  Before: `bsm.price(True, 100, ...)` returned 2.9e-233, and `sigma=np.array([True, False])` priced at 100% / 0%
+  vol. `black76` refuses bool F and r too. The input-policy docstring is updated. The 1e6-cell timing is unchanged
+  (0.28 s). Regression test first: `greeks/test_p6_fix_bsm_bool.py`, 58 cases (`price` 24, ints and the flag 1,
+  `as_real_array` 6, `greeks` 12, `black76` over F, K, T, r and sigma 15). Every other Phase 2–5 engine still
+  accepts bools through `as_float_array` (owner question O-1).
+- **`statarb.hedge_ratios._engle_granger`** (EC7) delegates its regression to the shared ADF kernel (regression
+  `"n"`). Its signature is unchanged; `adf_stat` is bit-identical on both venvs and the legacy keys and values are
+  unchanged (`adf_stat`, `critical_values` = `_EG_CRIT`, `cointegrated_5pct` against `_EG_CRIT["5%"]`, `lags`,
+  `note`). Two additive keys: `pvalue` (MacKinnon 1994, N = 2, `"c"`) and `critical_values_finite` (MacKinnon 2010,
+  N = 2, `"c"`, at T = len(resid) − 1). Edge cases: a rank-deficient residual design (a constant residual) now raises
+  ValueError from the kernel (before: LinAlgError, itself a ValueError subclass, or an ill-defined statistic).
+  NaN or inf in the residual raises ValueError naming `x`. A zero-residual fit returns an infinite or NaN statistic
+  without a RuntimeWarning, with `pvalue` NaN. The source comments now say MacKinnon (1991), not (2010), and give the
+  1991 β∞ values; the values and the note string are unchanged.
+- **`structures.roll.solve_plug`** with a pricer that exposes `strike_range` (`LadderPricer`) (QL6): it raises
+  ValueError naming `bracket` before any pricing when [b0·L, b1·L] is not inside [K_min, K_max] (the default
+  bracket (1.01, 3.0) is refused on a 1.5 L ladder), and naming the role for buffer strikes outside the range.
+  Bracket expansion is capped at K_max; g(K_max) < 0 is `PlugExistenceError` case `"d"` ("plug above the highest
+  quoted strike (no extrapolation)"). New diagnostics `strike_range` and `ladder`. Engines without `strike_range` are
+  bit-identical to Phase 4.
+- **`structures.pricing.deep_leg_check`** gains a `kind == "quotes"` branch: reference `"forward_intrinsic"`,
+  assumption `"negligible deep put"`, residual 0 by construction, `diagnostics["deep_put_bounds"]` and
+  `["bounds_exceed_tolerance"]` with a warning when the upper bound exceeds `DEEP_LEG_ATOL`. Other kinds are unchanged.
+- **Battery item 10's quote-ladder variant is active** (G9): `BATTERY[10]` holds
+  `structures/test_quote_ladder_invariant.py::test_invariant_10_quote_ladder_safety`. The skipped placeholder
+  `structures/test_roll_existence.py::test_invariant_10_quote_ladder_safety_deferred_to_p6` is removed, and
+  `test_item_10_quote_ladder_variant_is_skipped_citing_phase_6` became `test_item_10_quote_ladder_variant_is_active`.
+  TR-P4-18 is implemented. The stale "reserved for Phase 6" texts in `structures/_schema.py` and `marks.py` are
+  updated.
+- **Legacy tests edited:** `infra/test_repo_hygiene.py` (the facade list gains the four packages);
+  `infra/test_p4_imports.py` (`INIT_ORDER` and `EXPORTS["ladder"]`, at G0); `structures/test_invariant_battery.py`
+  and `test_roll_existence.py` (item 10, above).
+- **ERRATA and plan register counts** (with the entries): the ERRATA summary's Additional column goes GV 8 → 16,
+  RV 10 → 15, MS 18 → 19, DO 14 → 15, total 143 → 158; 283 → 298 numbered entries. The IMPLEMENTATION_PLAN header
+  goes 283 → 298 "as of Phase 6" and §1.4 143 → 158 additional.
+- **Plan text:** the §2.2 layout and the §4 Phase 6 Done note and deviations; Phase 6 items moved to the §4 Phase 7 /
+  Phase 8 bullets and the Deferred list (deviation 25); §8 lists the Phase 6 demos. The v0.4.0 entry's HP.C15
+  P-scenario pointer now reads P8.
+- **Version.** 0.6.0 → 0.7.0.
+
+**Phase 6 code changed in the fix round** (never released; listed so that the v0.7.0 behaviour is complete)
+- **Econometrics (R1).** `wald_test` returns a NaN statistic and p-value with `code="restriction_cov_not_positive_definite"`
+  whenever R V R' is numerically singular, not only when its smallest eigenvalue is ≤ 0. A scaled numerical rank
+  decides this (the |R||V||R|' diagonal scaling, threshold 100·max(q, k)·eps, capped at G − 1 for cluster
+  covariances). New diagnostic `rvr_rank`. `ols(cov="cluster", use_t=True)` takes p-values from t(G − 1) instead of
+  t(n − k), matching statsmodels and `wald_test`'s F form. New diagnostic `pvalue_df`. The defaults (`use_t=None`) are
+  unchanged.
+- **Distributions (R2).**
+  - The mixture pricer resolves components narrower than panel_width/4 in their own local-coordinate zones. It is
+    correct for any σ_d > 0 and for δ = 0, and its cost no longer grows as σ_d shrinks.
+  - `law_price` computes θ, ρ, ε and `rho_b` analytically from the node masses at fixed law shape, instead of by
+    Richardson differences (contract §4.2 asked for central differences; plan deviation 26). They are exact at small
+    s and cost no extra pricing.
+  - At the degenerate kink cells (σ = 0 at the forward; T = 0 at S = K), Δ, θ, ρ and ε use the law's one-sided limits
+    through P(Z<0), with law-specific warnings; symmetric laws keep ½.
+  - The unit-variance t constant uses an asymptotic series for ν ≥ 100, so the pdf, `std_t_logpdf` and E|Z| are
+    accurate to rounding up to ν = 1e9. Before, errors reached 1e-9; the QMLE effect is ≤ 3e-13 because ν ≤ 500.
+  - `law_price`, `law_smile`, `smile_from_prices` and `compare_laws` refuse bools.
+  - The D2 legend is below the panels (PNG regenerated).
+- **Volforecast (R3).**
+  - `forecast_value(asof, expiry)` applies the VF12 origin rule. An origin after asof raises naming `forecast`. A
+    stale origin with 0 < g ≤ `max_stale_sessions` (new keyword-only, default 3, after `weekmask`) uses TV =
+    total_at(g + n) − total_at(g) and records the new diagnostics `gap_sessions` and `stale_origin`. A larger g raises
+    naming `asof`, and g + n > H raises naming `sessions`. The `sessions=n` path is unchanged.
+  - `garch.fit` and the QMLE raise naming `returns` for any constant series, and for constant |r| under
+    `mean="zero"`. Before, such a series returned `converged=True` at the start-grid point.
+  - `n_backcast_lookahead` equals n for `init="sample_var"` in `EWMAForecaster` and in the non-finite-optimizer
+    `FitResult` (was min(75, n)).
+  - The notebook §7 label says the GARCH column counts n sessions from the forecast's own origin.
+- **Roughvol (R4).**
+  - `backtest(target="var")` defaults to the variance-level benchmarks `ar5-var`, `ar10-var` and `har-var` (the
+    Table 5.2 protocol). The P-table headers say "Table 5.1 layout" / "Table 5.2 layout" / "integrated-variance
+    target".
+  - `RoughAutocovData` gains `loglog_curvature` and `loglog_curvature_t`, and the Fig 3.1–3.3 caption reports the
+    computed quadratic term instead of the claim that a power law "would be straight" (PNG and `rough_tables.txt`
+    regenerated).
+  - The notebook's data branch reads the CSV with the standard-library `csv` module, not pandas.
+  - `RFSVForecaster` requires at least 3 `scaling_deltas` at construction.
+  - A trailing scaling fit that fails gives a per-origin NaN with code `scaling_fit_failed`; the whole-sample
+    `lookahead="paper"` fit raises naming `rv`.
+  - A per-origin Yule-Walker fast path (`_yw_window`, a float-only row recursion in `_yw_coef`) makes the AR refits
+    faster; results equal `fit_ar` to rtol 1e-12.
+- **Greeks and ladder (R5).** `ShadowGreeks.to_display` returns `ShadowDisplayGreeks`, a frozen `DisplayGreeks`
+  subclass with a validated per-key `measures` mapping: (pricer label, `"P"`) for the delta and gamma keys, and
+  (pricer label,) for vega, vanna and volga. Before, the display values carried no label.
+- **Integration (G10).** The additive `units` entries on `RFSVPaths`, `PreparedRV`, `ScalingFit`, `ARFit`, `HARFit`,
+  `VTScan`, `ACFBands`, `CovStructure` and `SpotVolBeta` for their count and dimensionless fields (no value changes).
+- **Tests only.** The surfaces timing guard is max(1 s, 20 × the interleaved bsm time), still 1 s on an idle machine.
+  The Phase 6 fresh-interpreter import tests are marked slow. `test_law_perf`'s Greeks / smile guard takes the best of
+  two runs. The R4 rolling-H guard takes the best of at most two runs at the unchanged 20 s bound (owner question
+  O-2). New boundary tests cover GS7 (a run of exactly 5), the G18 positive lower bound and the `book_surface` R2 and
+  vol-rounding paths. `test_bridge.py`'s GV-23 calendars now build the flat forecast with origin = asof.
+
+### Deviations from the plan and the spec
+Plan deviations 1–29 are listed in `IMPLEMENTATION_PLAN.md` §4 Phase 6. Contract §12 (1–25):
+1. The evaluator is in `volforecast/evaluation.py`.
+2. `econometrics/_result.py` holds `StatTestResult`.
+3. There is no `_util/optim.py`.
+4. The long-memory module is `roughvol/longmemory.py`.
+5. The quote ladder is in `structures/ladder.py`.
+6. D1–D4 ship in P6; D5 moves to P8.
+7. Regimes and the G1 / G2 / V1–V4 rendering move to P8.
+8. Surfaces entry points replace `greek_surface(...)`.
+9. `PForecastProvider.forecast(asof, horizon_sessions) -> ForecastResult` replaces `expected_realized_variance`.
+10. `law_price` replaces `price_european` (no COS).
+11. The QMLE runs on RMS-scaled data with SLSQP.
+12. The QLIKE, DM and MZ defaults follow GV-24 … GV-26.
+13. Recovery acceptance uses Bonferroni bands (GV-27).
+14. Roughvol acceptance runs on daily-averaged proxies, and E12 overflow gives NaN.
+15. There is no Ledoit-Wolf covariance.
+16. The HP.C15 P-scenario side moves to P8.
+17. Ladder labels: one sticky-strike label at the seam.
+18. RV.C09 covers the numpy side only.
+19. GV.C23's "τ = n/A" is superseded (GV-15).
+20. `forecast_value` takes a `ForecastResult` in the sigma slot.
+21. The statarb → econometrics direction is inverted, and statarb's private OLS stays until P8.
+22. Roughvol NaN raises by default.
+23. The σ_min floor is not adopted.
+24. The paper look-ahead lives in `backtest`.
+25. The moved items get a phase of record.
+
+The fix round adds four:
+
+26. `law_price` θ / ρ / ε are analytic.
+27. A Phase 2 module, `greeks.bsm`, was edited for the bool refusal.
+28. `_util.arrays` gains `as_real_array`.
+29. The R4 rolling-H guard is best-of-two.
+- **Additive API beyond the contract** (no frozen signature changed, every addition keyword-only and appended):
+  - econometrics: `measure="P"` on `ewma_cov` and `psd_repair`; `squared_std_resid` on `ljung_box`; `measure` on
+    `yule_walker`.
+  - distributions: `shape_provenance` on `law_price`.
+  - volforecast: `return_info` on `qlike`; `proxy_label` on MZ and DM; `point_in_time` on `PathForecaster` and
+    `ArrayProvider`; `lookahead` on `forecast_with_params` and `ParamForecaster`; `max_stale_sessions` on
+    `forecast_value`.
+  - roughvol: `allow_large` on `prepare_rv` and `DailyProxy.to_rvseries`; `return_info` on
+    `fou_autocov_closed_form` and `predict_total_variance`; `origins` on `p_ratio`.
+  - ladder: `return_info` on `LadderPricer.leg_sigma`; `threshold` and `unit` on `LadderArbitrageError`.
+  - module constants, extra result fields and diagnostics keys as listed in the module docstrings.
+- **Builder interpretations** (the module docstrings carry the full lists):
+  - econometrics:
+    - `partial_r2` uses the exact Frisch-Waugh-Lovell form.
+    - `sample_cov` reports `cond` = inf when Σ is numerically singular and `singular_by_size` = T ≤ N for every
+      ddof.
+    - The ADF lag cap adds one degree of freedom (it binds only for regression `"n"` at even n).
+    - KPSS HFO lags use exact integer arithmetic (n = 512: 12 vs statsmodels' 11).
+    - Engle-Granger gives NaN with `perfect_fit_levels` where statsmodels returns −inf.
+    - `spec_search` takes no `measure` keyword (every cell is a P fit), and the first converged cell wins an exact BIC
+      tie.
+  - distributions:
+    - `PoissonNormalMixture` requires σ_d > 0.
+    - The mixture's `log_mgf` is the windowed component sum over the union of Merton's two Poisson legs.
+    - The truncated-t sampler inverts the library t quantile (scipy 1.11's `t.ppf` is inaccurate in the tails).
+    - DL5 is applied cell by cell.
+  - volforecast:
+    - `ewma_weights(lam, n)` is the weight of lag n (R1 over n).
+    - `GarchSpec` caps p, q at 9.
+    - `forecast` on a non-converged fit gives NaN with `no_converged_fit`.
+    - `ModelProvider` takes an integer window only.
+    - VRP status adds `forecast_<code>`.
+  - roughvol:
+    - `daily_proxy` with one averaged step is a point sample (δ = 0).
+    - E10 `epsabs` is relative to Var.
+    - A trailing Ĥ outside the guardrail gives `h_outside_guardrail` (with the override, `h_outside_domain`).
+    - The per-origin HAR / direct AR regressions use a batched Householder QR (pinned to `fit_har` / `fit_ar` at rtol
+      1e-12).
+    - The E8 20-seed row runs in every suite (0.14 s).
+  - surfaces / shadow:
+    - `book_surface` refuses unmatched `PricingPolicy` keys and more than one `underlying_id`.
+    - `trailing_spot_vol_beta` drops and counts NaN pairs by default (a named exception to D-inf).
+    - `shadow_greeks` refuses non-Q Greeks.
+  - ladder: `from_snapshot(snapshot, expiry)` takes the expiry's τ.
+  - notebooks: the volforecast notebook test also runs on the floor (it needs no extra).
+- **Process note.** The B7c figure module was drafted before its tests, which were written immediately afterwards
+  against the oracle. AGENTS.md asks for tests first.
+
+### Fixed — integration and independent review (before → after)
+- **Integration (G10):** the labels test found nine result types whose count or dimensionless fields had no
+  `units` entry. The entries were added; values are unchanged.
+- **R1-ECON-01 (major) Wald test on a singular restriction covariance.** `wald_test` accepted R V R' as positive
+  definite whenever its smallest eigenvalue was > 0, and rounding noise passes that test. A cluster covariance with
+  G = 3 (rank ≤ G − 1 because the score sums add to X'e = 0) tested on q = 3 restrictions gave W 7.18e16, p 0,
+  "reject" and no code (`rvr_min_eig` +3.0e-18). It now gives NaN with `restriction_cov_not_positive_definite` and
+  `rvr_rank` ≤ 2. A rounding-singular q = 2 case went from W 5.3e17 to NaN. Tests within the cluster rank are
+  unchanged (oracle solve at rtol 1e-8). statsmodels warns "does not have full rank" on the same fit.
+- **R2-DIST-1 (major) mixture pricer with a narrow diffusive component.** The 1e-3 panel-width floor could not
+  resolve the n = 0 spike. For `PoissonNormalMixture(lam=1, mu_j=-0.05, delta=0.1, sigma_d=1e-6, horizon=0.5)`, the K
+  102.5 call was 0.99743 with code "ok", against Merton's 1.3760450636 (27% low). At σ_d 1e-7 it gave 0.92680. The
+  pricer's own mass error was −0.40. It now prices within 1e-11·max(S, K) of the oracle Merton series on 8 strikes for
+  σ_d 1e-6, 1e-7 and 1e-12 and for δ = 0, with mass and martingale errors ≤ 1e-13. Cost went from 13–14 s for
+  6 strikes to 0.05–0.3 s per 100 strikes at any σ_d.
+- **R3-VF-01 (major) the bridge ignored the forecast origin.** `forecast_value(..., asof="2026-11-23",
+  expiry="2026-11-25")` read TV = total_at(n) whatever the origin. It gave 3e-6 for origins 2026-11-20, 2026-11-25 and
+  2026-12-15, silently, with `forecast_point_in_time` True for a forecast built after asof. Now the stale Friday
+  origin gives TV 5e-6 (g 1, flagged), and an origin after asof raises naming `forecast`
+  (`provider_total_variance` already raised in the same case).
+- **R4-01 (major) rolling-H backtest over its performance budget.** The contract §8.2 row (N 3500, refresh 20, ≤ 20 s)
+  took 22.4 s alone (25.8–29.3 s at G10), mostly in the AR / HAR refits at every origin. With the per-origin
+  Yule-Walker fast path it passes alone (18.2 s); in a serial full-suite run it can still exceed 20 s on the owner
+  laptop (floor verify run: 26.4 s best of two). The guard became "best of at most two runs"
+  at the unchanged 20 s bound, documented in its docstring. Run-to-run times on the owner's laptop still vary
+  7.6–22 s, so the budget is marginal there (owner question O-2).
+- **R1 minor:** R1-ECON-02 cluster `use_t=True` p-values used t(n − k): [0.190, 0.00246, 0.000287] → statsmodels'
+  [0.255, 0.0339, 0.0181] on t(4).
+- **R2 minors:**
+  - R2-DIST-2:
+    - (a) the σ = 0 kink kept bsm's ½ delta for a skewed law: 0.5 → 0.565441 = 1 − P(Z<0).
+    - (b) shape-fixed ρ and ε with a fixed step were step-dependent at small s: relative error 1.6e-3 at σ 1e-4 and
+      0.217 at σ 1e-5 → within rtol 1e-9 down to σ 1e-6.
+  - R2-DIST-3: the t normalizing constant's `betaln` error gave ∫pdf − 1 = 3.5e-11 at ν 1e5 and 2.1e-10 at ν 1e6 →
+    ≤ 1e-13.
+  - R2-DIST-4: a single-run perf guard → best of two.
+  - R2-DIST-5: `law_price(True, ...)` returned 0.0 → it raises naming S.
+  - R2-DIST-6: the D2 legend hid the ATM trough → moved below the panels.
+- **R3 minors:**
+  - R3-VF-02: `fit(np.full(200, 0.01))` returned `converged=True` at the start grid → it raises naming `returns`.
+  - R3-VF-03: the look-ahead count for `init="sample_var"` was 75 → 300 (n).
+  - R3-VF-04 (environmental): the fit-speed guards are load-sensitive, and thread pinning did not help. Not a code
+    defect; the guards are unchanged and the timing tests were run serially.
+- **R4 minors:**
+  - R4-02: the Table 5.2 analogue ran log-space benchmarks → variance-level benchmarks.
+  - R4-03: the Fig 3.1–3.3 caption claimed "not straight" while the figure's own log-log R² (0.982) beat E8's (0.973) →
+    computed curvature fields and a caption that reports them.
+  - R4-04: pandas in a notebook → the stdlib `csv` module, plus a test that the notebook never imports pandas.
+  - R4-05: 2 `scaling_deltas` failed only deep inside a run, with an error naming `deltas` → a construction error
+    naming `scaling_deltas`.
+  - R4-06: a constant trailing window aborted the whole backtest → per-origin NaN with `scaling_fit_failed`.
+- **R5 minors:**
+  - R5-01: shadow display values carried no measure label → `ShadowDisplayGreeks`.
+  - R5-02: the surfaces perf guard failed under load (best 2.818 s, bsm alone 0.771 s) → a relative bound.
+  - R5-03: fresh-interpreter import tests took 8–27 s unmarked → marked slow.
+  - R5-04 / R5-05 / R5-06: mutants survived (`_ZERO_RUN_WARN = 6`; `lo = 0.0` in the deep-put bounds; deleting the
+    `book_surface` expiry-at-strike code; moving the vol-rounding threshold) → each is now killed by a new boundary
+    test.
+
+### Known limitations (documented in the module docstrings)
+- **Econometrics:**
+  - `wald_test` can report a legitimate but near-singular test (restriction correlation within about 1e-13 of 1) as
+    NaN. Its rank threshold can be exceeded by eps·κ² noise on near-collinear designs; check `condition_number`.
+  - MacKinnon tables cover N ≤ 2. The 1994 (n, 1) surface is itself off by 0.003–0.006 in p for τ ∈ [−1, −0.5]. The
+    ADF p-value (1994) and the critical values (2010) can disagree near 5%; the p-value is authoritative.
+  - KPSS p-values are clamped to [0.01, 0.10] and flagged.
+  - There is no missing-data mode in the tests: NaN raises.
+  - `psd_repair` is a one-step clip (no Higham).
+  - There is no Ledoit-Wolf or factor covariance. `ewma_cov` is zero-mean and stores every Σ.
+  - `spec_search` ranks by BIC only and is an in-sample selection; its BIC agrees across scipy versions to absolute
+    1e-3.
+- **Distributions:**
+  - θ, ρ and ε are shape-fixed (for the mixture this is not Merton's θ, DL7). D4's vanna, volga and charm are finite
+    differences at fixed shape, O(h) at the Laplace kink.
+  - Truncated-t prices are sensitive to c (K 400 call at T 2, σ 0.4: 2.73 at c 5, 48.8 at c 20, against BS 0.255),
+    reported through `edge_share_mass` and `truncation_sensitive`. The truncated-t width floor of 1e-3 as ν → 2+ is
+    untouched.
+  - The mixture is a one-horizon law (flagged `law_horizon_mismatch`). A δ = 0 comb of spikes refuses deep-OTM cells
+    with `tail_bound_exceeded`.
+  - Laplace by explicit quadrature near s → √2 needs very long intervals.
+  - There is no COS pricer and no NIG, VG or skew-t law.
+  - Figure colours were checked on the light surface only.
+- **Volforecast:**
+  - The backcast has an in-sample look-ahead over min(75, n) observations (n for `init="sample_var"`). The
+    point-in-time path is the rolling one-step forecasts.
+  - QMLE parameters are optimizer statements: SLSQP stops about 1e-5 relative apart on scipy 1.11 and 1.18. A std-t
+    fit on Gaussian data drives ν toward its 500 bound.
+  - Finite-difference SEs are NaN with `se_status` when the information matrix is not negative definite. A
+    near-degenerate sample (±c alternating) still fits with NaN SEs.
+  - Innovation laws are symmetric only. o ≤ 1, p and q ≤ 9. EWMA λ is fixed. Means are zero or constant.
+  - DM and MZ inference is asymptotic, and MZ levels are oversized with a squared-return proxy (GV-26).
+  - `ModelProvider` takes an integer window only.
+  - Bridge Greeks are sticky-σ at σ_BS (θ is not forecast-consistent), and the bridge prices the mean total
+    variance (no vol-of-vol convexity).
+  - `forecast_value(sessions=n)` trusts the caller's n.
+  - The stale-origin rule (VF12) bridges at most `max_stale_sessions` sessions.
+  - `vrp_bs` is a labelled diagnostic, not a VRP.
+- **Roughvol:**
+  - Synthetic data only. The RFSV `"paper"` correction is low by 0.5–1.75% (point) and 0.76–1.75% (totals over Δ ≤ 20)
+    at H 0.14, ν 0.3, K 1000 (RV-01).
+  - On point-sampled data the left-bucket kernel loses to the discrete optimum at Δ 1 (MSE/Δ^{2H} 0.7911 vs a BLUP of
+    0.749).
+  - K 1000 keeps 0.9946 / 0.9849 / 0.9635 of the kernel mass at Δ 1 / 5 / 20 (renormalized).
+  - Ĥ is not corrected for proxy averaging or RV noise.
+  - The scaling OLS SEs are descriptive (RV-23).
+  - `fou_autocov` is validated up to αΔ ≤ 2500.
+  - The Euler RFSV has the discrete-scheme variance (RV-22), and there is no leverage.
+  - The Yule-Walker AR is the paper's biased estimator.
+  - The whole-sample ȳ embeds look-ahead (flagged).
+  - Fig 3.4's RFSV reference is the α → 0 line.
+- **Surfaces and shadow:**
+  - Sticky-strike only; one underlying per surface.
+  - Non-BS engines in a Book are priced per position (Heston, FDM and MC surfaces are slow; engine failures become NaN
+    cells).
+  - The `"sessions"` axis ignores the calendar (GV-15).
+  - Shadow Greeks follow a path linear in dS/S₀ only.
+  - The β SE is classical by default; HAC costs about 1 ms per window.
+  - `SpotVolBeta` is NaN before index window − 1.
+- **Quote ladder:**
+  - The interpolant refusal is global, so a realistic node-clean deep-ITM ladder (0.5–1.5 L at 5%) is refused without
+    quotes.
+  - The deep leg assumes a negligible deep put; it is flagged for every mock ladder starting above about 0.3 L, never
+    refused.
+  - The deep leg's σ_L is 0, so a negative absolute vol shock gives NaN cells.
+  - Off the quote state, prices and Greeks are BS sticky-strike at σ_L, under a single sticky-strike label at the seam
+    (QL5).
+  - One expiry per ladder, European calls only, one r and q. `leg_bump_jacobian` and `cap_curve` refuse a
+    `LadderPricer`.
+- **Tests and tooling:**
+  - The `[stats]` oracles run only where statsmodels and arch are installed (`.venv`, the `stats-oracles` CI leg),
+    never on the floor.
+  - The laws carry no `units` mapping (the labels test records the gap).
+  - `GreekSurface.units` is a string.
+  - The Appendix A goldens in `test_p6_contract` are a cross-section.
+- **Timing guards are machine-sensitive.** On the owner's laptop (hybrid fast and slow cores, Balanced power plan),
+  run times vary 2–3× with core placement. The Phase 2 `test_e2_low_vol` 8 s guard fails at random, both alone and
+  in the suite. The R4 rolling-H guard (idle 7.6–22 s against 20 s) is now best of two. Under load, fixers also saw
+  `test_fit_speed`, `test_law_perf`, `test_bsm_perf` and `test_notebook_runtime_is_reported` fail. All pass on a
+  serial run; no bound was loosened except the documented best-of-N rules and the surfaces relative bound.
+- **Timings** (numpy 2.x, reported, not asserted except generous bounds):
+  - GARCH(1,1) fit at n 5000 with SEs: 0.07–0.2 s.
+  - The default 6-cell spec search at n 5000: about 1.2 s.
+  - `sample_cov` 5000 × 100: 5.6 ms.
+  - Davies-Harte n 84000: 85 ms.
+  - `simulate_rfsv` 3500 × 24: 79 ms.
+  - `m_q_delta` at T 3500: 19 ms.
+  - The rolling-H backtest at N 3500: 7.6–22 s.
+  - The 110 ladder tests: 3.1–3.4 s.
+
+### Deferred (contract §14, archived in `docs/contracts/phase6_contract.md`)
+- **Data-gated** (skipped tests plus `docs/runbooks/phase6_data_gated.md`):
+  - RFSV on real RV: the Ĥ band, per-q R², Figs 2.x–4.x on data, the Table 5.1 / 5.2 P ratios (RV-07, approximate),
+    Tables B.1 / B.2, the RV noise level, the overnight treatment and the desk annualization.
+  - The GARCH BIC heatmap on S&P 500 (BIC ≈ 10,430 not reproducible).
+  - VRP history and V5.
+  - The real GARCH comparison and the external VolatilityPredictionProject wrapper, only if supplied, as a
+    `PForecastProvider`.
+  - CBOE / market chains.
+  - DAX / Bund tick data and the uncertainty-zones estimator.
+- **Model extensions (plan Deferred list):**
+  - EGARCH / APARCH (GV.C19, GV-10), DCC(1,1) (GV.C20, GV-20), Duan / Heston-Nandi Q-pricing (GV.C24).
+  - Skew-t innovations.
+  - ARMA / ARIMA mean MLE; Johansen; Ledoit-Wolf / factor covariance (MK.C04; P8 meanvar decides).
+  - NIG / VG / GED / Kou / asymmetric Laplace laws; the COS pricer and `cf()`.
+  - Rough Bergomi, rough Heston, leverage, the hybrid scheme, Markovian lifts.
+  - Exact discrete-BLUP kernel weights and centred buckets; bias-corrected Ĥ by inverting Table C.1.
+- **Plan Phase 7:**
+  - The skew-implied (sticky-delta / sticky-local-vol) spot-vol β with `vol.surface` (GV-30).
+  - Smile surfaces and Greek surfaces under smiles.
+  - Multi-expiry (K, T) ladders and `CalibratedSurfaceAdapter`.
+  - Heston / Merton surface performance (CF caching).
+  - The `vol.implied_vol` R1 / D-inf conversion.
+  - Mixed price / Greek labels at the structures PackagePricer seam (QL5).
+- **Plan Phase 8:**
+  - The Track A identification lab (P6 ships the regression substrate).
+  - The Track D 21-node relationship graph with catalog / sampling / A10 (GV.C16, GV-13, GV-21).
+  - D5 (CRR → BS); regimes (GV.C05, G3 / G4); the G1 / G2 rendering (GV.C04's Helvia-trio acceptance) and V1–V4.
+  - Shadow Greeks inside surfaces and the R6 shadow-gamma test.
+  - The HP.C15 P-scenario / VaR pipeline.
+  - meanvar; statarb factors and cointegration; moving statarb's private OLS (`ols_hedge_ratio`, `rolling_ols`) onto
+    `econometrics.regression`.
+- **Application layer:** SQL persistence (`vrp_series`, `calib_params`), the nightly VRP batch, Flask endpoints, the
+  roughvol SQL loader, the generated markdown / HTML report.
+- **Optional [X] items not built:**
+  - OTM-price ladder interpolation, convexity-preserving interpolants, the model-free cap interval.
+  - `ex_post_vrp`, `fit_ewma_lambda`.
+  - N ≤ 6 MacKinnon tables.
+  - A statistical band on RFSV realized / forecast ratios.
+  - A sample-covariance shrinkage choice.
+
+### Open owner decisions (lead defaults in force until answered; contract §15)
+1. QMLE scaling (VF4): RMS-standardized internal scaling, SLSQP in natural parameters (alternative: the spec's ×100
+   returns and softplus / logistic L-BFGS-B).
+2. Backcast (VF3): arch-compatible exponential backcast with the in-sample look-ahead flagged (alternative:
+   `init="sample_var"` as the default).
+3. Evaluation defaults: QLIKE Patton form; DM uniform kernel + HLN + t_{n−1}; MZ GLS form for inference, levels
+   reported (alternative: the spec-literal forms).
+4. VRP labels (VF13): both Q and P labels on VRP fields, the one sanctioned Q − P difference.
+5. Shadow labels (GS6): Δ^sh / Γ^sh carry (pricer label, "P") (alternative: the β's P label alone).
+6. Provider signature and session rule (VF12): `forecast(asof, horizon_sessions) -> ForecastResult`, a date-only
+   asof, the UTC calendar-date rule, stale origins bridged up to `max_stale_sessions=3` (alternatives: 0, or an
+   exchange-close rule; or HP §5's `expected_realized_variance`).
+7. Truncated t (DL3): reading B, support ±c sd with c 10 (alternative: reading A, ±24.96 sd at ν 2.05).
+8. Law-pricer vega kind (DL6): `vega_kind="sigma"` with `vol_basis="model:law:<name>:sigma"` (alternative: a new
+   `VEGA_KINDS` entry `"law_sigma"`).
+9. Inadmissible cells (DL5): raise for the whole call (alternative: `on_inadmissible="nan"`).
+10. D1–D4 figures in P6 (DL9): yes (alternative: P8).
+11. Roughvol defaults: AR `iterated_yw`; rolling-H 1000 / 300 / 20 on absolute anchors; the P-ratio denominator
+    whole-sample ȳ (expanding reported); zero RV dropped with a warning; NaN raises; the synthetic figure suite in
+    scope; HAR spec-literal regressors; `backtest` refits AR / HAR at every origin; the paper look-ahead only through
+    `lookahead="paper"`; log-space variance exp(m + v/2).
+12. τ_min clamp (GS2): 1 ACT/365F minute, clamped cells recorded (alternative: R2 NaN cells by default).
+13. Surface time axis (GS3): canonical ACT/365F τ; `"sessions"` a labelled trading-time mode.
+14. QuoteLadder:
+    - (a) one sticky-strike label at the seam (alternative: widen the Phase 4 result types, P7);
+    - (b) whole-ladder interpolant refusal (alternative: the solve region);
+    - (c) the deep leg recorded and warned, not refused;
+    - (d) the `strike_range` protocol extension and the two Phase 4 edits;
+    - (e) tolerance max(1e-6·S, half-spread);
+    - (f) ladder Greeks BS sticky-strike;
+    - (g) the check precedence.
+15. Scope moves to P8: regimes, G1 / G2 rendering, D5, shadow Greeks in surfaces and R6, the HP.C15 P-scenario VaR.
+    The alternative is a thin P6 version: P-shocks from `SimulatedGarch` / `RFSVPaths` into
+    `exposure.revalue_scenarios`.
+16. `[stats]` environment: installed into `.venv` (pandas arrived with it, 2.3.3; the `data/io` tests are live there)
+    (alternatives: an Anaconda interpreter or a scratch oracle venv).
+17. `_util/optim.py` (VF16): not created; P7 may promote the optimizer.
+18. Legacy `measures.variance_risk_premium`: unchanged and pinned; deprecate in favour of `volforecast.vrp`?
+19. EWMA λ (VF15): fixed 0.94.
+20. Mean equation (EC10): zero / constant only.
+21. GARCH index convention (MS-32): the `arch` convention everywhere.
+22. RVSeries metadata: proxy window and steps per day carried in roughvol result metadata (alternative: optional
+    fields on `RVSeries`).
+23. Default lags: Ljung-Box and ARCH-LM min(10, n//5); KPSS `"auto"` (HFO); ADF autolag AIC with maxlag
+    ⌈12(n/100)^{1/4}⌉.
+24. statarb `_engle_granger` additive keys `pvalue`, `critical_values_finite` (alternative: a byte-identical dict).
+25. VRP inputs: `mfiv_asof` required; expiries checked against τ within one calendar day; `settlement="pm"` (alternative:
+    an optional `mfiv_asof` with an `mfiv_asof_unchecked` flag).
+26. `forecast_value` signature: a `ForecastResult` in the sigma slot (alternative: `sigma=None` plus keyword-only
+    `forecast=`).
+27. OLS cluster default (EC3): `small_sample=None` gives CR1 for cluster, no correction for HAC / HC.
+- **From the build and the review** (defaults in force):
+  - **O-1. Bool inputs.** Refused in every Phase 6 module and in `greeks.bsm` (fix round). Other Phase 2–5 engines
+    (Black-Scholes variants outside bsm, binomial, Heston, Merton, MC, barriers, perpetuals, implied vol, …) still
+    accept bools through `as_float_array`. Default: an accepted deviation pending the owner's choice (alternative:
+    widen the refusal, a behaviour change for the callers of about 37 Phase 2–5 modules).
+  - **O-2. Timing guards on the owner's laptop.** Run times vary 2–3× with core placement. The R4 rolling-H guard
+    takes the best of two at the unchanged 20 s bound. Default: kept, flagged for the owner's explicit acceptance.
+    Evidence that best of two does not make it reliable here: the serial numpy 1.26 floor verify run failed it at
+    [30.26, 26.44] s, while it passed alone on the floor and in the .venv suite.
+    Options: a High-performance power plan or a dedicated runner for `performance` tests, excluding `performance` from
+    default runs, or accepting best-of-N. The Phase 2 `test_e2_low_vol` guard (8 s) also fails at random there.
+  - **O-3. `ShadowDisplayGreeks` export.** Reachable as `dlab.greeks.shadow.ShadowDisplayGreeks` but not in
+    `shadow.__all__`. Default: unchanged.
+  - **O-4. Law-pricer Greeks.** θ, ρ and ε are analytic (plan deviation 26; contract §4.2 asked for central
+    differences). Default: kept.
+  - **O-5. Units on laws.** The law classes carry no `units` mapping (contract §11 says laws are checked for units
+    only). Default: none.
+  - **O-6. Extra builder names.** Builder helpers and module constants stay namespaced, not exported. Default:
+    namespaced.
+  - **O-7. `spec_search` label.** No `measure=` keyword (every cell is a P fit). Default: none (a keyword-only
+    `measure="P"` could be appended).
+  - **O-8. `ewma_weights` reading.** `ewma_weights(lam, n)` is the weight of lag n (R1 over n). Default: kept.
+  - **O-9. ERRATA MK-14 clarification (B1).** The MK-14 correction "flag singularity when T − ddof < N" holds only for
+    ddof 1. Demeaning bounds the rank by min(N, T − 1) for every ddof (N 5, T 5: rank 4 for ddof 0 and 1), and
+    `sample_cov` flags T ≤ N for every ddof. Recorded in the ERRATA as a Phase 6 clarification of MK-14 (no new
+    id; counts unchanged). Default: the library rule T ≤ N.
+  - **Carried from Phase 5:** R-1 to R-5 (CHANGELOG v0.6.0) remain open.
+
 ## 2026-11-24 — Spec integration, plan Phase 5: model-free variance, Merton-73, BS-73 corporate, v0.6.0 (branch `spec-integration/phase-5`)
 
 Phase 5 adds model-free variance and variance swaps (`dlab.measures` MFIV extension, `dlab.varswaps`), a Monte Carlo
@@ -1233,7 +1892,8 @@ have not yet run on CI. `tools/trace_check.py` checks 70 rows.
   `DiscountCurve` rates in snapshots; trading-day theta in attribution; the intraday close choice (4:00 vs 4:15).
 - **Scope exclusions:** corporate actions, assignments and exercises; buffer-fund outcome-period resets
   (structures, P4); management fees; NAV per share; a generic instrument path (P4).
-- **Other phases:** the P-scenario / VaR side of HP.C15, `greeks.surfaces` and shadow Greeks (P6); the GV
+- **Other phases:** the P-scenario / VaR side of HP.C15 (P8; pointer moved from P6 at the Phase 6 close-out,
+  v0.7.0), `greeks.surfaces` and shadow Greeks (P6); the GV
   identification lab, panels and synthetic world (P8); the American parity bracket (P5); DO.C10 / DO.C12
   acceptance (package delta ≈ 0.5463, T3 grid on Ticket B; P4); Bachelier pricing (P8).
 - **Adapters and conversions:** the chain → snapshot and TradeRow pandas adapters; converting `vol.implied_vol`
