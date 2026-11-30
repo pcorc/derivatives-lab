@@ -30,7 +30,10 @@ The full account, written at close-out, is `PROJECT_SUMMARY_2026-11-30.md` at th
 
 ## Snapshot at `3e1c815`
 
-Parsed by the story extractor; the same numbers are in `audit.json`.
+Parsed by the story extractor (`tools/quant_story/`) from the tree at `3e1c815`; the same numbers are in `audit.json`,
+which also records the tool commit that built it. The snapshot was regenerated once during M02 (WP2) with the
+corrected tool: the hand-off copy embedded private chat links and a plotly.js link that does not exist. The audit
+figures are unchanged except `packages`, which the old tool reported as 26 by counting two modules.
 
 | Source | Value |
 |---|---|
@@ -40,7 +43,8 @@ Parsed by the story extractor; the same numbers are in `audit.json`.
 | `src/dlab` (excluding tests) | 174 files, 87,392 non-blank lines, 24 packages |
 | `src/dlab/tests` | 677 files, 149,247 non-blank lines, 7,562 test functions |
 
-Open `story_standalone.html` in a browser for the interactive version.
+Open `story_standalone.html` in a browser for the interactive version (charts load d3, plotly.js and KaTeX from cdnjs).
+Rebuild check: `python tools/quant_story/build_story_data.py --rev 3e1c815 --check`.
 
 ## Carried forward
 
