@@ -67,7 +67,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -275,7 +275,7 @@ class AttributionPanel:
     trading_time: np.ndarray | None = None
     trading_tau: np.ndarray | None = None
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _PANEL_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _PANEL_UNITS)
     diagnostics: Mapping[str, Any]
 
     def __post_init__(self) -> None:
@@ -449,7 +449,7 @@ class PairSet:
     sessions_per_year: float
     kind: str = "options"
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _PAIR_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _PAIR_UNITS)
     diagnostics: Mapping[str, Any]
 
     def __post_init__(self) -> None:

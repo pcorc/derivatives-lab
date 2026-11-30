@@ -43,7 +43,7 @@ Limitations
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
@@ -102,8 +102,8 @@ class TakeProfitResult:
     p_no_touch_loss: float
     conditional_loss: float
     measure: str = MEASURE
-    tags: Mapping[str, str] = MappingProxyType(_TAGS)
-    units: Mapping[str, str] = MappingProxyType(_TP_UNITS)
+    tags: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(_TAGS))
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(_TP_UNITS))
 
     def __post_init__(self) -> None:
         _seal(self, ("c", "sigma_T", "u", "a", "p_touch", "e_plus", "e_plus_printed", "e_plus_over_a", "resale",

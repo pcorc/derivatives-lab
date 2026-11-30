@@ -46,7 +46,7 @@ Limitations
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -127,8 +127,8 @@ class IdA1RecoveryData:
     caption: str
     footer: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _A1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _A1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("loadings", "se", "lo", "hi"), ("band_z",))
@@ -190,8 +190,8 @@ class IdA2DecileData:
     caption: str
     footer: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _A2_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _A2_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("decile_corr",), (), int_arrays=("decile", "decile_n"))
@@ -250,8 +250,8 @@ class IdA4WorldCompareData:
     caption: str
     footer: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _A4_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _A4_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("bs_gamma_hat", "bs_gamma_bs", "heston_gamma_hat", "heston_gamma_bs", "bs_loadings",
@@ -323,8 +323,8 @@ class IdShadowScatterData:
     caption: str
     footer: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _SH_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SH_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("gamma_hat", "gamma_bs", "gamma_shadow"), ("corr_bs", "corr_shadow", "beta"))
@@ -377,8 +377,8 @@ class IdPowerData:
     caption: str
     footer: str
     measure: str = "P"
-    units: Mapping[str, str] = _PW_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _PW_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("deltas", "power", "z_B"), ("alpha",), int_arrays=("ms",))

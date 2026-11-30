@@ -66,7 +66,7 @@ Limitations
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -213,7 +213,7 @@ class AtmResult:
     z_75: float
     median_spread: float
     measure: str = MEASURE
-    units: Mapping[str, str] = MappingProxyType(_ATM_UNITS)
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(_ATM_UNITS))
 
     def __post_init__(self) -> None:
         _seal(self, ("sigma_T", "a", "straddle", "p_exceed_a", "p_abs_exceed_2a", "z_75", "median_spread"))
@@ -275,7 +275,7 @@ class PrimeQuote:
     sigma_T: float
     a: float
     measure: str = MEASURE
-    units: Mapping[str, str] = MappingProxyType(_PRIME_UNITS)
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(_PRIME_UNITS))
 
     def __post_init__(self) -> None:
         _seal(self, ("h", "m", "spread", "p_exercise", "p_profit", "sigma_T", "a"))
@@ -363,7 +363,7 @@ class CallOfMoreResult:
     positive_expectation: float
     sigma_T: float
     measure: str = MEASURE
-    units: Mapping[str, str] = MappingProxyType(_COM_UNITS)
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(_COM_UNITS))
 
     def __post_init__(self) -> None:
         _seal(self, ("u_star", "r", "r_over_a", "p_success", "positive_expectation", "sigma_T"), ("n",))

@@ -83,7 +83,7 @@ from __future__ import annotations
 import math
 import operator
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -239,8 +239,8 @@ class SpecSearchResult:
     n: int
     convention: str = CONVENTION
     measure: str = "P"
-    units: Mapping[str, str] = _UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__

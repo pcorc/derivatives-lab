@@ -87,7 +87,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -192,8 +192,8 @@ class StructureGrid:
     base_options_value_usd: float
     deep_leg_ok: bool
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
     vol_move: str = VOL_MOVE
     forward: str = FORWARD_FROZEN
 

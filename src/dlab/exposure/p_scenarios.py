@@ -113,7 +113,7 @@ from __future__ import annotations
 import datetime
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -351,8 +351,8 @@ class PShockSample:
     reason: str | None
     n_paths: int
     n_invalid: int
-    units: Mapping[str, str] = _SAMPLE_UNITS
-    diagnostics: Mapping[str, Any] = MappingProxyType({})
+    units: Mapping[str, str] = field(default_factory=lambda: _SAMPLE_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
         put = object.__setattr__

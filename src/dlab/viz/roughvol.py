@@ -90,7 +90,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -247,8 +247,8 @@ class RoughScalingData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _SCALING_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SCALING_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("q_grid", "deltas", "log_delta", "log_m", "fitted", "zeta", "zeta_se", "intercept",
@@ -321,8 +321,8 @@ class RoughIncrementsData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _INC_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _INC_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("edges", "density", "centers", "normal_pdf", "mean", "sd", "excess_kurtosis"),
@@ -433,8 +433,8 @@ class RoughAutocovData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _AC_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _AC_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("x", "autocov", "e8_fit", "log_mean_product", "e9_fit", "log_delta", "log_autocov",
@@ -532,8 +532,8 @@ class RoughFSVData:
     n_nan: int
     caption: str
     measure: str | None = None
-    units: Mapping[str, str] = _FSV_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _FSV_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("deltas", "m2", "rfsv_line"),
@@ -615,8 +615,8 @@ class RoughProxyBiasData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _PB_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _PB_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("delta_days", "deltas", "log_delta", "log_m2", "fitted", "H_hat", "H_bias", "H_theory",
@@ -717,8 +717,8 @@ class RoughSigmaPathData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _SP_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SP_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("times", "sigma", "sigma_eod"), int_arrays=("day",),
@@ -782,8 +782,8 @@ class RoughVTData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _VT_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _VT_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("t", "V", "fitted", "slope", "intercept", "gamma", "r2"), int_arrays=("n",),
@@ -851,8 +851,8 @@ class RoughACFData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _ACF_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _ACF_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("rho_level", "se_level", "rho_fd", "se_fd"), int_arrays=("lags",),
@@ -901,8 +901,8 @@ class RoughFThetaData:
     H: float
     caption: str
     measure: str | None = None
-    units: Mapping[str, str] = _FT_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _FT_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("theta", "f", "marks", "f_marks"), floats=("H",))
@@ -967,8 +967,8 @@ class RoughMDeltaData:
     table_text: str
     caption: str
     measure: str | None = None
-    units: Mapping[str, str] = _MD_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _MD_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("windows", "deltas", "log_delta", "log_m", "fitted", "alpha_hat", "H_hat"),
@@ -1025,8 +1025,8 @@ class RoughKernelData:
     K: int
     caption: str
     measure: str | None = None
-    units: Mapping[str, str] = _KW_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _KW_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("weights", "cum_mass", "raw_mass"), int_arrays=("deltas", "k", "half_k"),
@@ -1085,8 +1085,8 @@ class RoughSplitSampleData:
     data: str
     caption: str
     measure: str | None = "P"
-    units: Mapping[str, str] = _SS_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SS_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, arrays=("H", "nu", "H_full", "nu_full"), int_arrays=("block_bounds", "n"), ints=("n_splits",),

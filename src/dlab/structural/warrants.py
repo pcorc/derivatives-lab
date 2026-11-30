@@ -106,7 +106,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -190,8 +190,8 @@ class WarrantResult:
     cond: Any
     measure: str = "Q"
     model_id: str
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__

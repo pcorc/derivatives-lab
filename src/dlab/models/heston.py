@@ -161,7 +161,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -2463,7 +2463,7 @@ class LogReturnCumulants:
     params: HestonParams
     centered_on: str = "log_spot_return"
     measure: str = _MEASURE
-    units: Mapping[str, str] = _H93_CUM_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _H93_CUM_UNITS)
     diagnostics: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -2558,7 +2558,7 @@ class LogReturnDensity:
     T: float
     params: HestonParams
     measure: str = _MEASURE
-    units: Mapping[str, str] = _H93_PDF_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _H93_PDF_UNITS)
     diagnostics: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
     def __post_init__(self) -> None:

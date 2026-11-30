@@ -59,7 +59,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -354,8 +354,8 @@ class FGNPaths:
     h: float
     method: str
     measure: str = "P"
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _freeze_fields(self)

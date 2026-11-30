@@ -82,7 +82,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -185,8 +185,8 @@ class ARFit:
     err_var: np.ndarray
     yw_condition_warning: bool
     measure: str = "P"
-    units: Mapping[str, str] = _AR_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _AR_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)
@@ -407,8 +407,8 @@ class HARFit:
     err_var: np.ndarray
     r2: np.ndarray
     measure: str = "P"
-    units: Mapping[str, str] = _HAR_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _HAR_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)

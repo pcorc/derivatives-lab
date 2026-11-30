@@ -206,7 +206,7 @@ class FactorStates:
     iv_codes0: np.ndarray
     iv_codes1: np.ndarray
     iv_not_self_consistent: np.ndarray | None = None
-    units: Mapping[str, str] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
     diagnostics: dict = field(default_factory=dict)
     position_id: np.ndarray | None = None
 

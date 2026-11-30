@@ -110,7 +110,7 @@ import hashlib
 import inspect
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -248,7 +248,7 @@ class PricerSpec:
     """
 
     model: Any = "black_scholes"
-    params: Mapping[str, Any] = EMPTY
+    params: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
     greeks: str = "auto"
     bumps: BumpConfig | None = None
     model_id: str | None = None
@@ -438,9 +438,9 @@ class PricingPolicy:
 
     european: PricerSpec = PricerSpec("black_scholes")
     american: PricerSpec | None = None
-    by_position: Mapping[str, PricerSpec] = EMPTY
-    by_instrument: Mapping[str, PricerSpec] = EMPTY
-    by_underlying: Mapping[str, PricerSpec] = EMPTY
+    by_position: Mapping[str, PricerSpec] = field(default_factory=lambda: EMPTY)
+    by_instrument: Mapping[str, PricerSpec] = field(default_factory=lambda: EMPTY)
+    by_underlying: Mapping[str, PricerSpec] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         if not isinstance(self.european, PricerSpec):
@@ -576,7 +576,7 @@ class BookPrices:
     vol_basis: np.ndarray
     flags: Mapping[str, np.ndarray]
     diagnostics: dict
-    units: Mapping[str, str] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
 
 
 def _prices_units(fields: tuple[str, ...]) -> Mapping[str, str]:

@@ -62,7 +62,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -188,8 +188,8 @@ class H93AnchorData:
     negative_control: float
     caption: str
     measure: str = _MEASURE
-    units: Mapping[str, str] = _ANCHOR_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _ANCHOR_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("sd", "sd_percent", "matched_vol", "bs_matched_atm", "heston_atm"),
@@ -289,10 +289,10 @@ class H93Fig1Data:
     tail_c: float
     caption: str
     measure: str = _MEASURE
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         **_DENS_UNITS, "tail_left": "probability P(z < -tail_c)", "tail_right": "probability P(z > tail_c)",
-        "tail_c": "standard deviations"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "tail_c": "standard deviations"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("z", "x", "pdf", "standardized", "normal", "mean", "sd", "skewness", "excess_kurtosis",
@@ -370,11 +370,11 @@ class H93Fig3Data:
     iv_minus: np.ndarray
     caption: str
     measure: str = _MEASURE
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         **_DENS_UNITS, "at_z0": "probability density per unit of z at z = 0",
         "iv_k": "log-moneyness k = ln(K/F)", "iv_plus": "Black-Scholes implied vol, decimal per sqrt(year)",
-        "iv_minus": "Black-Scholes implied vol, decimal per sqrt(year)"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "iv_minus": "Black-Scholes implied vol, decimal per sqrt(year)"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("z", "x", "pdf", "standardized", "normal", "mean", "sd", "skewness", "excess_kurtosis",
@@ -472,8 +472,8 @@ class H93DiffCurveData:
     sign_changes: tuple[tuple[tuple[float, float], ...], ...]
     caption: str
     measure: str = _MEASURE
-    units: Mapping[str, str] = _DIFF_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _DIFF_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("S", "heston", "bs", "diff", "matched_vol", "sd_percent", "min", "argmin_S", "max", "argmax_S",

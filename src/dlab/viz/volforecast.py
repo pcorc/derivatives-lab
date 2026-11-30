@@ -77,7 +77,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -285,8 +285,8 @@ class VfPathsData:
     annualization: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _V1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _V1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _rows_seal(self, ("returns", "true_sigma2", "sigma2", "sigma", "sigma2_next"), ("annualization",),
@@ -400,8 +400,8 @@ class VfTermStructureData:
     route: str
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _V2_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _V2_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _rows_seal(self, ("variance", "annualized_vol", "total_variance", "sigma2_next", "long_run_variance",
@@ -485,8 +485,8 @@ class VfNICData:
     annualization: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _V3_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _V3_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _rows_seal(self, ("eps", "nic", "nic_vol", "baseline_variance", "asymmetry"), ("annualization",))
@@ -609,8 +609,8 @@ class VfForecastValueData:
     annualization: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _V4_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _V4_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         arrays = ("total_variance", "sigma_bs", "price", *_GREEKS, "sigma_a_annualized", "price_a_annualized")
@@ -713,7 +713,7 @@ class VfDashboardData:
     caption: str
     measures: Mapping[str, tuple[str, ...]]
     units: Mapping[str, str]
-    diagnostics: Mapping[str, Any] = EMPTY
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__

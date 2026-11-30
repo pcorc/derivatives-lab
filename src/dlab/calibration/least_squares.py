@@ -551,7 +551,7 @@ class CalibrationProblem:
     quotes: QuoteSet
     model: ModelSpec
     bounds: Mapping[str, tuple[float, float]] | None = None
-    fixed: Mapping[str, float] = EMPTY
+    fixed: Mapping[str, float] = field(default_factory=lambda: EMPTY)
     space: str = "iv"
     loss: str = "linear"
 

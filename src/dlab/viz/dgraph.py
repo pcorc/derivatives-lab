@@ -66,7 +66,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -143,9 +143,9 @@ class DgGraphData:
     type_counts: Mapping[str, int]
     footer: str
     caption: str
-    measures: Mapping[str, tuple[str, ...]] = EMPTY
-    units: Mapping[str, str] = _GRAPH_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    measures: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: _GRAPH_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         for f in ("node_names", "node_kinds", "node_roles", "edge_types", "edge_styles", "edge_labels",
@@ -304,8 +304,8 @@ class DgD5Data:
     right: str
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _D5_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _D5_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "even", np.array(self.even, dtype=bool, copy=True))
@@ -456,7 +456,7 @@ class DgDashboardData:
     caption: str
     measures: Mapping[str, tuple[str, ...]]
     units: Mapping[str, str]
-    diagnostics: Mapping[str, Any] = EMPTY
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__

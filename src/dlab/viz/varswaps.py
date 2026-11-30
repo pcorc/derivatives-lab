@@ -120,7 +120,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -197,8 +197,8 @@ class VsPayoffData:
     series_labels: Mapping[str, str]
     caption: str
     measure: str = "Q-model-free"
-    units: Mapping[str, str] = _F1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("vol_grid", "payoff", "tangent", "gap"),
@@ -357,8 +357,8 @@ class VsStripWeightsData:
     series_labels: Mapping[str, str]
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _F2_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F2_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("strikes", "dK", "weight_density", "weights", "otm_price", "contributions",
@@ -607,8 +607,8 @@ class VsGammaPnLData:
     curve_labels: tuple[str, ...]
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _F3_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F3_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("sigma_reals", "pnl", "bin_edges", "pnl_mean", "pnl_stderr", "pnl_sd",
@@ -860,8 +860,8 @@ class VsReplicationErrorData:
     n_paths: int
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _F4_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F4_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("dt", "rms_vs_rv", "rms_vs_sigma2", "exact_rms_vs_rv", "exact_rms_vs_sigma2",
@@ -1245,8 +1245,8 @@ class VsJensenGapData:
     series_labels: Mapping[str, str]
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _F5_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F5_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         arrays = ["xi", "k_vol_exact", "k_vol_bl", "gap_exact", "gap_bl", "sd_over_mean"]

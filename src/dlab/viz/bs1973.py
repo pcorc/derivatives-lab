@@ -111,7 +111,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -377,8 +377,8 @@ class Bs73Figure1Data:
     caption: str
     q: float = 0.0
     measure: str = "Q"
-    units: Mapping[str, str] = _F1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("S", "maturities", "call", "line_A", "line_B", "tighter_bound",
@@ -540,8 +540,8 @@ class Bs73HedgingIllustration:
     mean_to_max_leg: np.ndarray
     caption: str
     measure: str = "Q"
-    units: Mapping[str, str] = _ILLUS_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _ILLUS_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("moves", "instantaneous_pnl", "gamma_term", "remainder", "pair_magnitudes",
@@ -777,8 +777,8 @@ class Bs73HedgingConvergenceData:
     curve_labels: tuple[str, ...]
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _CONV_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _CONV_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("mus", "dt", "mean", "stderr_mean", "sd", "stderr_sd", "slope",

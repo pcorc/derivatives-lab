@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import pathlib
 import re
+import sys
 import tokenize
 
 import pytest
@@ -56,7 +57,9 @@ def _files():
 def test_scanner_catches_and_exempts():
     assert violations("x = y / 365\n") and violations("x = y*0.01\n")
     assert violations("x = y / 365.0\n") and violations("v = gamma_usd + 1\n")
-    assert violations("x = a * 100\n") and violations("x = f'{a / 252}'\n")
+    assert violations("x = a * 100\n")
+    if sys.version_info >= (3, 12):  # PEP 701: only 3.12+ tokenizes inside f-strings (3.11 sees one STRING token)
+        assert violations("x = f'{a / 252}'\n")
     assert not violations("x = 'per / 365 day'  # y / 365\n")
     assert not violations("x = f'theta / 365: {a}'\n")
     assert not violations("x = y / 3650\nz = 1.0 / DAYS_PER_YEAR\nw = 100.0\n")

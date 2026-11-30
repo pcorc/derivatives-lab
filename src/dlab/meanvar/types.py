@@ -295,8 +295,8 @@ class MeanVarInputs:
     periodicity: str | None = None
     measure: str = "P"
     returns: np.ndarray | None = None
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -478,8 +478,8 @@ class PortfolioStats:
     weights_sum: float
     assets: tuple[str, ...] = ()
     measure: str = "P"
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "rc", "pct_rc", "marginal_variance", "pca_risk_shares"),
@@ -508,8 +508,8 @@ class FrontierPoint:
     efficient: bool
     assets: tuple[str, ...] = ()
     measure: str = "P"
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         if self.status not in STATUSES:
@@ -554,8 +554,8 @@ class FrontierResult:
     method: str
     assets: tuple[str, ...] = ()
     measure: str = "P"
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("E_target", "E", "V", "x", "corners_E", "corners_x", "corners_V"))
@@ -611,8 +611,8 @@ class AnalyticFrontier:
     tag: str = "standard extension, not in the 1952 paper"
     assets: tuple[str, ...] = ()
     measure: str = "P"
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x_gmv", "si1", "sim"), ("A", "B", "C", "D", "E_gmv", "V_gmv"))
@@ -658,8 +658,8 @@ class TwoAssetResult:
     E_long_only: float | None = None
     tags: tuple[str, ...] = ("standard extension, not in the 1952 paper",)
     measure: str = "P"
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, (), ("sigma1", "sigma2", "rho", "w_star_unconstrained", "w_long_only", "V_min",
@@ -709,8 +709,8 @@ class GeometryResult:
     gmv_x: np.ndarray
     assets: tuple[str, ...] = ()
     measure: str = "P"
-    units: Mapping[str, str] = field(default=EMPTY)
-    diagnostics: Mapping[str, Any] = field(default=EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("mu", "sigma", "H", "b", "eig_2H", "x_bar", "critical_direction", "path_E", "path_x",

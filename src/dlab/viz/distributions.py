@@ -100,7 +100,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -305,8 +305,8 @@ class LawDensityData:
     s: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _D1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _D1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal_rows(self, ("x", "density", "mu", "mass_on_grid"),
@@ -412,8 +412,8 @@ class LawPriceDiffData:
     s: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _D2_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _D2_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal_rows(self, ("strikes", "k", "otm_price", "bs_otm", "price_diff", "price_ratio",
@@ -537,8 +537,8 @@ class LawSmileData:
     s: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _D3_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _D3_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal_rows(self, ("strikes", "k", "iv", "iv_diff", "atm_iv"),
@@ -661,8 +661,8 @@ class LawGreekProfileData:
     s: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _D4_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _D4_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "greek_names", tuple(str(g) for g in self.greek_names))

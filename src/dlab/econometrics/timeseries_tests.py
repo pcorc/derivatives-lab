@@ -117,7 +117,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -931,8 +931,8 @@ class YuleWalker:
     nobs: int
     demean: bool
     measure: str = "P"
-    units: Mapping[str, str] = _YW_UNITS
-    diagnostics: Mapping[str, Any] = MappingProxyType({})
+    units: Mapping[str, str] = field(default_factory=lambda: _YW_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
         put = object.__setattr__

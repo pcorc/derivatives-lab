@@ -28,6 +28,28 @@ Entries are grouped by work package (WP).
   `IMPLEMENTATION_PLAN.md`: a "Milestones after the plan" pointer section (no tracker row).
 - **Local tags.** `v0.9.0` on `dc42681`, `m01-spec-integration` on `3e1c815` (not pushed).
 
+#### Fixed — dlab 0.9.0 did not import on Python 3.11 (before → after)
+
+- **Defect.** 294 dataclass fields in 161 classes across 55 library modules used a shared mapping as a plain
+  default (`units: Mapping[str, str] = EMPTY`, `= MappingProxyType({...})`, `field(default=EMPTY)`).
+  `types.MappingProxyType` is unhashable on Python 3.11, and `dataclasses` rejects unhashable defaults, so class
+  creation raised `ValueError: mutable default <class 'mappingproxy'> for field units is not allowed: use
+  default_factory`. Python 3.12 made mapping proxies hashable, which hid the defect: every recorded suite run was on
+  3.12, while `pyproject.toml` declares `requires-python >= 3.11` and two CI legs use 3.11.
+- **Before → after.** `import dlab.attribution` (and 54 other modules) on Python 3.11.9: `ValueError` → imports.
+  Every such field is now `field(default_factory=lambda: <the same object>)`. Instances are unchanged: the same
+  shared read-only mapping is returned.
+- **Changed behaviour.** The class attribute is gone: `SomeResult.units` (on the class, not an instance) now raises
+  `AttributeError`, and `dataclasses.fields(...)[i].default` is `MISSING` with a `default_factory`. No library or
+  test code read either. No numerics and no call signature change.
+- **Regression test (written first; fails on `3e1c815` with 294 findings).**
+  `infra/test_dataclass_defaults.py`: a static AST rule over every `@dataclass` under `src/dlab`, and a runtime
+  rule over every library dataclass. Both are independent of the Python version that runs them.
+- **Two hygiene tests loosened on Python 3.11 only.** `exposure/test_exposure_hygiene.py` and
+  `structures/test_structures_hygiene.py` assert that the unit-literal scanner sees `f'{a / 252}'`. Python 3.11
+  tokenizes an f-string as one STRING token (PEP 701 arrived in 3.12), so that assertion now runs on 3.12+ only.
+  Known limitation: on 3.11 the scanner cannot see unit literals inside f-string braces; the 3.12 legs still do.
+
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 
 Phase 8 is the last plan phase. It adds the reference replications and the research labs:

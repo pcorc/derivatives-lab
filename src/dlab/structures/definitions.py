@@ -499,7 +499,7 @@ class Clock:
     as_of: Any
     valuation: Any = None
     clock: str
-    units: Mapping[str, str] = field(default=_CLOCK_UNITS, compare=False)
+    units: Mapping[str, str] = field(default_factory=lambda: _CLOCK_UNITS, compare=False)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -950,7 +950,7 @@ class LegRow:
     value_usd: float
     measure: str
     model_id: str
-    units: Mapping[str, str] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -1031,8 +1031,8 @@ class RollResult:
     model_id: str
     vega_kind: str
     vol_basis: str
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -1108,7 +1108,7 @@ class MarkResult:
     greeks: GreekVector | None = None
     dollar_greeks: Mapping[str, float] | None = None
     exposure: Exposure | None = None
-    outcome: Mapping[str, float] = EMPTY
+    outcome: Mapping[str, float] = field(default_factory=lambda: EMPTY)
     spot: float
     r: float
     q: float
@@ -1117,9 +1117,9 @@ class MarkResult:
     model_id: str
     vega_kind: str
     vol_basis: str
-    measures: Mapping[str, tuple[str, ...]] = EMPTY
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    measures: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
     vol_move: str = VOL_MOVE
 
     def __post_init__(self) -> None:

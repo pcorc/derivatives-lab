@@ -208,7 +208,7 @@ class CorrPCA:
     dropped: tuple[int, ...]
     sign_rule: str = SIGN_RULE
     measure: str = "P"
-    units: Mapping[str, str] = _PCA_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _PCA_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -362,7 +362,7 @@ class FactorCount:
     n_obs: int
     n_assets: int
     measure: str = "P"
-    units: Mapping[str, str] = _COUNT_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _COUNT_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -470,7 +470,7 @@ class Eigenportfolios:
     columns: tuple[int, ...]
     preset: str
     measure: str = "P"
-    units: Mapping[str, str] = _EP_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _EP_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -551,7 +551,7 @@ class Alignment:
     signs: np.ndarray
     overlaps: np.ndarray
     measure: str = "P"
-    units: Mapping[str, str] = _ALIGN_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _ALIGN_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -606,7 +606,7 @@ class FactorResiduals:
     resid: np.ndarray
     r2: np.ndarray
     measure: str = "P"
-    units: Mapping[str, str] = _RES_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _RES_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

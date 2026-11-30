@@ -107,7 +107,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -654,7 +654,7 @@ class MarkCurve:
     vol_basis: str
     measures: Mapping[str, tuple[str, ...]]
     units: Mapping[str, str]
-    diagnostics: Mapping[str, Any] = EMPTY
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
     vol_move: str = VOL_MOVE
 
     def __post_init__(self) -> None:

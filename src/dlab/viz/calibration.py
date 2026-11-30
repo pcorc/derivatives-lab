@@ -81,7 +81,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -177,8 +177,8 @@ class CalSmileFitData:
     fit_type: str
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _SMILE_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SMILE_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("taus", "F", "K", "k", "market_iv", "model_iv", "iv_error", "rmse_iv", "grid_k", "grid_K",
@@ -322,8 +322,8 @@ class CalIdentifiabilityData:
     fixed_per_slice: tuple[str, ...]
     caption: str
     measure: str = "Q-model:heston"
-    units: Mapping[str, str] = _ID_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _ID_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("params", "taus", "cond_slice_free", "cond_slice_fixed", "se_joint", "se_slice_free",
@@ -476,8 +476,8 @@ class CalSabrDensityData:
     span: float
     caption: str
     measure: str = "Q-model:sabr"
-    units: Mapping[str, str] = _DENS_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _DENS_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "passed", _ro(self.passed, bool))
@@ -582,8 +582,8 @@ class CalSabrDeltasData:
     series_labels: Mapping[str, str]
     caption: str
     measure: str = "Q-model:sabr"
-    units: Mapping[str, str] = _DELTA_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _DELTA_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("K", "deltas", "sigma_b"), ("F", "T", "r", "alpha", "beta", "rho", "nu"))
@@ -702,8 +702,8 @@ class CalBug15Data:
     series_labels: Mapping[str, str]
     caption: str
     measure: str = "Q-model:merton"
-    units: Mapping[str, str] = _BUG15_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _BUG15_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("params", "se", "se_sigma", "ratio_sigma", "noise_sd"), ("tick", "iv_noise"),
@@ -821,8 +821,8 @@ class CalBoxCurveData:
     delta_ask: np.ndarray
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _BOX_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _BOX_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("tau", "rate_bid", "rate_mid", "rate_ask", "grid_tau", "curve_bid", "curve_mid", "curve_ask",

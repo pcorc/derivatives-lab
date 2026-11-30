@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -147,8 +147,8 @@ class VTScan:
     n: int
     t_max: int
     measure: str = "P"
-    units: Mapping[str, str] = _VT_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _VT_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)
@@ -265,8 +265,8 @@ class ACFBands:
     max_abs_rho: float
     n: int
     measure: str = "P"
-    units: Mapping[str, str] = _ACF_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _ACF_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)
@@ -328,8 +328,8 @@ class CovStructure:
     e9_r2: float
     n: int
     measure: str = "P"
-    units: Mapping[str, str] = _CS_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _CS_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)

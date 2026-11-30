@@ -99,7 +99,7 @@ Limitations
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -181,8 +181,8 @@ class Me73Figure1Data:
     caption: str
     q: float = 0.0
     measure: str = "Q"
-    units: Mapping[str, str] = _F1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("S", "taus", "warrant", "payoff", "perpetual", "floors", "discount_factors"),
@@ -302,8 +302,8 @@ class Me73Figure2Data:
     series_labels: Mapping[str, str]
     caption: str
     measure: str = "Q"
-    units: Mapping[str, str] = _F2_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F2_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("S", "warrant", "line_S", "asymptote", "exercise_line"),
@@ -462,8 +462,8 @@ class Me73Figure3Data:
     series_labels: Mapping[str, str]
     caption: str
     measure: str = "Q"
-    units: Mapping[str, str] = _F3_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F3_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("S", "taus", "perpetual", "finite", "intrinsic", "boundary", "boundary_tau",
@@ -644,8 +644,8 @@ class Me73Figure4Data:
     series_labels: Mapping[str, str]
     caption: str
     measure: str = "Q"
-    units: Mapping[str, str] = _F4_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F4_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("S", "down_and_out", "line_S", "exercise_line"),

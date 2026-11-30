@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -127,8 +127,8 @@ class MvCloudData:
     method: str
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _CLOUD_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _CLOUD_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("cloud_E", "cloud_V", "frontier_E", "frontier_V", "corners_E", "corners_V", "asset_E",
@@ -203,8 +203,8 @@ class MvGeometryData:
     assets: tuple[str, ...]
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _GEO_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _GEO_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("triangle", "X1", "X2", "V_grid", "levels", "isomean_E", "isomean_X1", "isomean_X2",
@@ -319,8 +319,8 @@ class MvFrontierData:
     method: str
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _FRONT_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _FRONT_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("E", "V", "corners_E", "corners_V", "parabola_E", "parabola_V", "unconstrained_E",
@@ -401,8 +401,8 @@ class MvSegmentData:
     assets: tuple[str, ...]
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _SEG_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SEG_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("lam", "V", "x", "y", "X1", "X2", "V_grid", "segment_X"), ("V_x", "V_y", "rho"))
@@ -469,8 +469,8 @@ class MvCornerTableData:
     method: str
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _TABLE_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _TABLE_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("E", "V", "sd", "weights"), ())

@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -148,8 +148,8 @@ class SaScreeData:
     rule: str
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _SCREE_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SCREE_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("index", "eigenvalues", "margins"),
@@ -217,8 +217,8 @@ class SaMpHistogramData:
     max_eigenvalue: float
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _HIST_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _HIST_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("bin_edges", "density", "x", "pdf", "eigenvalues"),
@@ -283,8 +283,8 @@ class SaSScoreData:
     preset: str | None
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _SS_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SS_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("t", "s", "position", "kappa"), (), ("column", "window"))
@@ -357,8 +357,8 @@ class SaOuRecoveryData:
     dt: float
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _OU_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _OU_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("lengths", "b_hat", "kappa_hat", "m_hat", "sigma_hat", "b_se", "b_kendall"),
@@ -440,8 +440,8 @@ class SaHedgeTrackingData:
     point_in_time: tuple[str, ...]
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = _HT_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _HT_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         arrays = ("t", "beta_rolling", "beta_kalman", "beta_quantile", "taus")

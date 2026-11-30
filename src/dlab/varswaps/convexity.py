@@ -109,7 +109,7 @@ import math
 import numbers
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -203,7 +203,7 @@ class IVMoments:
     e_x: float
     var_x: float
     measure: str = _MEASURE
-    units: Mapping[str, str] = _UNITS_MOMENTS
+    units: Mapping[str, str] = field(default_factory=lambda: _UNITS_MOMENTS)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)
@@ -227,7 +227,7 @@ class VolSwapStrike:
     basis: str = BASIS
     model_dependent: bool = True
     measure: str = _MEASURE
-    units: Mapping[str, str] = _UNITS_STRIKE
+    units: Mapping[str, str] = field(default_factory=lambda: _UNITS_STRIKE)
     diagnostics: Mapping[str, Any]
 
     def __post_init__(self) -> None:
@@ -251,7 +251,7 @@ class BrockhausLong:
     model_dependent: bool = True
     tag: str = "[H]"
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _UNITS_BL
+    units: Mapping[str, str] = field(default_factory=lambda: _UNITS_BL)
 
     def __post_init__(self) -> None:
         _floats(self, ("k_vol", "adjustment", "sd_over_mean"))
@@ -275,7 +275,7 @@ class CappedVariance:
     e_x: float
     contour: float
     measure: str = _MEASURE
-    units: Mapping[str, str] = _UNITS_CAP
+    units: Mapping[str, str] = field(default_factory=lambda: _UNITS_CAP)
     diagnostics: Mapping[str, Any]
 
     def __post_init__(self) -> None:

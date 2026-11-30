@@ -93,7 +93,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -291,15 +291,15 @@ class StatTestResult:
     name: str
     statistic: float
     pvalue: float
-    critical_values: Mapping[str, float] = EMPTY
+    critical_values: Mapping[str, float] = field(default_factory=lambda: EMPTY)
     lags: int | None
     nobs: int
     regression: str | None
     null_hypothesis: str | None = None
     conclusion_5pct: str | None = None
     measure: str = "P"
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__

@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -100,8 +100,8 @@ class McSeLadderData:
     discount_factor: Any
     caption: str
     measure: str = "Q"
-    units: Mapping[str, str] = _LADDER_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _LADDER_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("price", "stderr", "vrf"), ("sigma",), ("n_paths", "n_steps"))
@@ -180,8 +180,8 @@ class McMertonSmileData:
     atm_skew: np.ndarray
     caption: str
     measure: str = "Q-model:merton"
-    units: Mapping[str, str] = _SMILE_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SMILE_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("K", "T", "F", "x", "call_price", "otm_price", "iv", "atm_skew"),

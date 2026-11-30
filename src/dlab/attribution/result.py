@@ -115,7 +115,7 @@ from __future__ import annotations
 import math
 import operator
 from collections.abc import Mapping
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -610,7 +610,7 @@ class Pivot(_FrozenState):
     method: str | None = None
     roles: tuple[str, ...] = ()
     measures: tuple[str, ...] = ()
-    units: Mapping[str, str] = _EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _EMPTY)
 
     _PROXY_FIELDS = ("units",)
 

@@ -108,7 +108,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -392,8 +392,8 @@ class CapCurve:
     cap_vs_reference: np.ndarray
     reanchor_forward: bool | None
     measure: str
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -537,8 +537,8 @@ class LegJacobian:
     bump: float
     basis: str
     measure: str
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -690,7 +690,7 @@ class EngineRow:
     smile: SmileResult
     structure_iv: Mapping[str, float | None]
     roll: RollResult
-    units: Mapping[str, str] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -748,9 +748,9 @@ class EngineTable:
 
     rows: tuple[EngineRow, ...]
     bs_flat_caps: Mapping[float, float]
-    measures: Mapping[str, tuple[str, ...]] = EMPTY
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    measures: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: EMPTY)
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__
@@ -956,7 +956,7 @@ class MethodCheck:
     rows: tuple[tuple[str, float], ...]
     failures: tuple[str, ...]
     measure: str
-    units: Mapping[str, str] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         put = object.__setattr__

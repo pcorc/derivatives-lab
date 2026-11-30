@@ -110,7 +110,7 @@ import functools
 import math
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace, field
 from types import MappingProxyType
 from typing import Any
 
@@ -378,8 +378,8 @@ class KernelWeights:
     short_history: bool
     H: float
     delta: int
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
 
 def kernel_weights(H: Any, delta: Any, *, K: Any = DEFAULT_K, n_hist: Any = None,
@@ -429,8 +429,8 @@ class KernelPrediction:
     H: float
     kind: str
     measure: str = _MEASURE
-    units: Mapping[str, str] = EMPTY
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: EMPTY)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         validate_measure(self.measure)

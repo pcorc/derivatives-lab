@@ -155,7 +155,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, ClassVar, Protocol, runtime_checkable
 
@@ -387,7 +387,7 @@ class BSMarksPricer(_Adapter):
     q: float
     T: float
     marks: VolMarks
-    leg_marks: Mapping[str, VolMarks] = EMPTY
+    leg_marks: Mapping[str, VolMarks] = field(default_factory=lambda: EMPTY)
     name: str = "bs_marks"
 
     kind: ClassVar[str] = "model"
@@ -784,7 +784,7 @@ class DeepLegCheck:
     kind: str | None
     measures: Mapping[str, tuple[str, ...]]
     units: Mapping[str, str]
-    diagnostics: Mapping[str, Any] = EMPTY
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         for f in ("strike", "price", "reference_price", "sigma_ref", "forward_intrinsic",

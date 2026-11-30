@@ -89,7 +89,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -267,7 +267,7 @@ class IdentificationReport:
     beta_source: str | None
     rule: str | None
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _REPORT_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _REPORT_UNITS)
     diagnostics: Mapping[str, Any]
 
     def __post_init__(self) -> None:

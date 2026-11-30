@@ -913,7 +913,7 @@ class MultiOLS:
     m: int
     names: tuple[str, ...]
     measure: str = "P"
-    units: Mapping[str, str] = _MULTI_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _MULTI_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

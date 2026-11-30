@@ -294,7 +294,7 @@ class OUFit:
     x_last: float
     adjusted: str | None = None
     measure: str = "P"
-    units: Mapping[str, str] = _OU_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _OU_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -394,7 +394,7 @@ class RollingSScore:
     signal_note: str = _SIGNAL_NOTE
     point_in_time: bool = True
     measure: str = "P"
-    units: Mapping[str, str] = _ROLL_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _ROLL_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -541,7 +541,7 @@ class BandSignals:
     kappa_min: float | None
     signal_note: str = _SIGNAL_NOTE
     measure: str = "P"
-    units: Mapping[str, str] = _BAND_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _BAND_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -664,7 +664,7 @@ class GateResult:
     nobs: int
     point_in_time: bool = False
     measure: str = "P"
-    units: Mapping[str, str] = _GATE_UNITS
+    units: Mapping[str, str] = field(default_factory=lambda: _GATE_UNITS)
     diagnostics: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

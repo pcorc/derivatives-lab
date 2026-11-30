@@ -95,10 +95,12 @@ def _rel(p: pathlib.Path) -> str:
 # --------------------------------------------------------------------------------------------- #
 def test_scanner_catches_and_exempts():
     for bad in ("x = y / 365\n", "x = y*0.01\n", "x = y / 365.0\n", "x = a * 100\n",
-                "x = f'{a / 252}'\n", "v = gamma_usd + 1\n", "v = r.gamma_usd_1pct\n",
+                "v = gamma_usd + 1\n", "v = r.gamma_usd_1pct\n",
                 "s = np.nansum(a)\n", "s = numpy.nanmean(a)\n", "p = heston.price(u_max=200)\n",
                 "n_nodes = 160\n", "d = {'gamma_usd': 1.0}\n", 'd = {"gamma_usd_1pct": 1.0}\n'):
         assert violations(bad), bad
+    if sys.version_info >= (3, 12):  # PEP 701: only 3.12+ tokenizes inside f-strings (3.11 sees one STRING token)
+        assert violations("x = f'{a / 252}'\n")
     for ok in ("x = 'per / 365 day'  # y / 365\n", "x = f'theta / 365: {a}'\n",
                "x = y / 3650\nz = 1.0 / DAYS_PER_YEAR\nw = 100.0\n",
                '"""docstring * 100, gamma_usd, nansum and u_max"""\n',

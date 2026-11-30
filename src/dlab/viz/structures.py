@@ -172,7 +172,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, field
 from types import MappingProxyType
 from typing import Any
 
@@ -483,8 +483,8 @@ class ConvergenceData:
     right: str = "call"
     style: str = "european"
     measure: str = "Q"
-    units: Mapping[str, str] = _F1_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F1_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         steps = _ro(self.steps, np.int64)
@@ -641,8 +641,8 @@ class DynamicsSmiles:
     caption: str
     measures: Mapping[str, tuple[str, ...]]
     right: str = "call"
-    units: Mapping[str, str] = _F2_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F2_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         series = tuple(self.series)
@@ -1090,8 +1090,8 @@ class CostCurve:
     pricer_name: str
     caption: str
     measure: str
-    units: Mapping[str, str] = _F3_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F3_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self)
@@ -1246,8 +1246,8 @@ class PayoffFigureData:
     pricing_rate: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _F4_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F4_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "series", tuple(self.series))
@@ -1404,8 +1404,8 @@ class MarkWalkData:
     deep_leg_ok: bool
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _F5_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F5_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self)
@@ -1529,8 +1529,8 @@ class EngineSmileData:
     T: float
     caption: str
     measures: Mapping[str, tuple[str, ...]]
-    units: Mapping[str, str] = _F6_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F6_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "series", tuple(self.series))
@@ -1684,8 +1684,8 @@ class CapCurvePanels:
     T: float
     caption: str
     measure: str
-    units: Mapping[str, str] = _F7_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _F7_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self)

@@ -77,7 +77,7 @@ from __future__ import annotations
 import math
 import types
 from collections.abc import Mapping
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, field
 from typing import Any, ClassVar
 
 import numpy as np
@@ -206,10 +206,10 @@ class MarketSnapshot:
     spot: Mapping[str, float]                        # underlying_id -> S >= 0 or NaN
     rate: float                                      # flat continuous r, finite
     _: KW_ONLY
-    div_yield: Mapping[str, float] = EMPTY           # underlying_id -> q (finite; no default)
-    implied_vol: Mapping[str, float] = EMPTY         # instrument_id -> BS IV >= 0 or NaN
-    option_mark: Mapping[str, float] = EMPTY         # instrument_id -> mark per unit >= 0 or NaN
-    borrow: Mapping[str, float] = EMPTY              # underlying_id -> borrow cost added to q
+    div_yield: Mapping[str, float] = field(default_factory=lambda: EMPTY)           # underlying_id -> q (finite; no default)
+    implied_vol: Mapping[str, float] = field(default_factory=lambda: EMPTY)         # instrument_id -> BS IV >= 0 or NaN
+    option_mark: Mapping[str, float] = field(default_factory=lambda: EMPTY)         # instrument_id -> mark per unit >= 0 or NaN
+    borrow: Mapping[str, float] = field(default_factory=lambda: EMPTY)              # underlying_id -> borrow cost added to q
     source: str = "unspecified"                      # provenance text
 
     MARK_MEASURE: ClassVar[str] = "traded"           # GP-27: spots and marks are traded quotes

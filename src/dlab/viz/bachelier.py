@@ -62,7 +62,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -128,11 +128,11 @@ class BaCarryData:
     period: int
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "days": _D, "true_price": _C + " (quoted + j b)", "forward_quote": _C + " (steps of n b at liquidations)",
         "liquidations": _D, "b": _C + " per calendar day", "quoted": _C, "coupon_accrual": _C + " per period",
-        "contango": _C + " per period", "period": _D})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "contango": _C + " per period", "period": _D}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("days", "true_price", "forward_quote", "liquidations"),
@@ -173,9 +173,9 @@ class BaForwardPayoffData:
     payoff: np.ndarray
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({"x": _C + " (X_T, deviation from the forward)",
-                                                 "payoff": _C + " (buyer)"})
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({"x": _C + " (X_T, deviation from the forward)",
+                                                 "payoff": _C + " (buyer)"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "payoff"), ())
@@ -217,8 +217,8 @@ class BaPrimePayoffData:
     sigma_T: float
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = _PP_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _PP_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "payoff", "h", "m", "spread"), ("t_days", "sigma_T"))
@@ -257,10 +257,10 @@ class BaPrimeDensityData:
     sigma_T: float
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "x": _C, "density": "per centime", "h": _C, "m": _C, "spread": _C, "p_exercise": "probability",
-        "p_profit": "probability", "t_days": _D, "sigma_T": _C})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "p_profit": "probability", "t_days": _D, "sigma_T": _C}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "density"), ("h", "m", "spread", "p_exercise", "p_profit", "t_days", "sigma_T"))
@@ -308,10 +308,10 @@ class BaCombinationData:
     a: float
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "x": _C + " (X_T)", "payoff": _C + " (row j = figure j)", "h": _C, "m": _C, "spread": _C, "t_days": _D,
-        "a": _C + " (5 sqrt t)"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "a": _C + " (5 sqrt t)"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "payoff", "h", "m", "spread"), ("t_days", "a"))
@@ -365,11 +365,11 @@ class BaAbsorbedData:
     touch_prob: float
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "x": _C, "free": "per centime", "image": "per centime", "absorbed": "per centime", "c": _C + " (barrier)",
         "t_days": _D, "sigma_T": _C, "mass": "probability (quadrature)", "no_touch_mass": "probability (closed form)",
-        "touch_prob": "probability"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "touch_prob": "probability"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "free", "image", "absorbed"),
@@ -415,9 +415,9 @@ class BaDensityFanData:
     a: np.ndarray
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({"x": _C, "t_days": _D, "density": "per centime (row j = t_j)",
-                                                 "sigma_T": _C, "a": _C + " (ATM value k sqrt t)"})
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({"x": _C, "t_days": _D, "density": "per centime (row j = t_j)",
+                                                 "sigma_T": _C, "a": _C + " (ATM value k sqrt t)"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("x", "t_days", "density", "sigma_T", "a"), ())
@@ -460,11 +460,11 @@ class BaPrimeCurveData:
     a: float
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "m": _C + " (foot)", "h": _C + " (premium)", "p_exercise": "probability", "fd_slope": "probability (-dh/dm)",
         "density": "per centime", "fd_curvature": "per centime (d2h/dm2)", "law": "dimensionless", "t_days": _D,
-        "sigma_T": _C, "a": _C})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "sigma_T": _C, "a": _C}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("m", "h", "p_exercise", "fd_slope", "density", "fd_curvature", "law"),
@@ -513,10 +513,10 @@ class BaFirstPassageData:
     touch_prob: float
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "tau": _D, "density": "per day", "cdf": "probability", "c": _C, "horizon": _D, "mode": _D, "median": _D,
-        "relative_median": _D, "touch_prob": "probability"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "relative_median": _D, "touch_prob": "probability"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("tau", "density", "cdf"), ("c", "horizon", "mode", "median", "relative_median", "touch_prob"))
@@ -560,11 +560,11 @@ class BaTouchRuleData:
     n_steps: int
     caption: str
     measure: str = _Q
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "c_over_a": "dimensionless (c / a)", "c": "price units (sigma_n = T = 1)", "closed": "probability",
         "terminal_tail_x2": "probability (2 P(X_T > c))", "mc_bridge": "probability", "se_bridge": "probability",
-        "mc_grid": "probability", "se_grid": "probability", "n_paths": "count", "n_steps": "count"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "mc_grid": "probability", "se_grid": "probability", "n_paths": "count", "n_steps": "count"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("c_over_a", "c", "closed", "terminal_tail_x2", "mc_bridge", "se_bridge", "mc_grid", "se_grid"),
@@ -627,12 +627,12 @@ class BaBsComparisonData:
     F: float
     T: float
     caption: str
-    measures: Mapping[str, tuple[str, ...]] = MappingProxyType({"price_ratio": (_Q, "Q"), "vol_error": (_Q, "Q")})
-    units: Mapping[str, str] = MappingProxyType({
+    measures: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: MappingProxyType({"price_ratio": (_Q, "Q"), "vol_error": (_Q, "Q")}))
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "moneyness": "K / F (dimensionless)", "vol_sqrt_T": "sigma_ln sqrt(T) (dimensionless)",
         "price_ratio": "dimensionless (Bachelier / Black-76 price)", "vol_error": "dimensionless (relative)",
-        "F": "price units", "T": "years"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "F": "price units", "T": "years"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("moneyness", "vol_sqrt_T", "price_ratio", "vol_error"), ("F", "T"))
@@ -684,12 +684,12 @@ class BaHedgingData:
     premium: float
     caption: str
     measure: str = "P"
-    units: Mapping[str, str] = MappingProxyType({
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({
         "n_rebalances": "count", "mean_pnl": "time-T price units", "sd_pnl": "time-T price units",
         "se_mean_pnl": "time-T price units", "mean_costs": "time-T price units", "pnl_coarse": "time-T price units",
         "pnl_fine": "time-T price units", "slope": "dimensionless (log sd per log N)",
-        "premium": "price units at t = 0"})
-    diagnostics: Mapping[str, Any] = EMPTY
+        "premium": "price units at t = 0"}))
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _seal(self, ("mean_pnl", "sd_pnl", "se_mean_pnl", "mean_costs", "pnl_coarse", "pnl_fine"),

@@ -131,7 +131,7 @@ import math
 import os
 import pathlib
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -371,8 +371,8 @@ class SignTable:
     counterexamples: tuple[SignCell, ...]
     caption: str
     measure: str = _MEASURE
-    units: Mapping[str, str] = _SIGN_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _SIGN_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         greeks = tuple(self.greeks)
@@ -521,8 +521,8 @@ class ValueCurve:
     caption: str
     right: str = "call"
     measure: str = _MEASURE
-    units: Mapping[str, str] = _CURVE_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _CURVE_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         _right(self.right)
@@ -706,8 +706,8 @@ class Waterfall:
     measures: tuple[str, ...]
     bar_measures: tuple[tuple[str, ...], ...]
     caption: str
-    units: Mapping[str, str] = _WATERFALL_UNITS
-    diagnostics: Mapping[str, Any] = EMPTY
+    units: Mapping[str, str] = field(default_factory=lambda: _WATERFALL_UNITS)
+    diagnostics: Mapping[str, Any] = field(default_factory=lambda: EMPTY)
 
     def __post_init__(self) -> None:
         comps = tuple(self.components)

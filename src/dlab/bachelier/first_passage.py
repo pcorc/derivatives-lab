@@ -61,7 +61,7 @@ Limitations
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
@@ -276,7 +276,7 @@ class FirstPassageResult:
     truncated_mean: float
     relative_median: float
     measure: str = MEASURE
-    units: Mapping[str, str] = MappingProxyType(_FP_UNITS)
+    units: Mapping[str, str] = field(default_factory=lambda: MappingProxyType(_FP_UNITS))
 
     def __post_init__(self) -> None:
         _seal(self, ("c", "sigma_n", "T", "sigma_T", "u", "touch_prob", "no_touch_mass", "mode", "median", "mean",
