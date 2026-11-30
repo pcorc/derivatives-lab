@@ -327,7 +327,7 @@ def _bucket_estimate(g0: Mapping[str, Any], dS, dsig, V1, S0: float, r: float, d
     """R2 bucket slope on 1/2 dS^2. ``y`` is the contract's financed hedged P&L (returned for reference); the
     residual is the unfinanced dV - Delta dS - vega dsigma - Theta dt, because BSM Theta already carries the
     carry r V - b S Delta (ERRATA GP-03) and subtracting it from the financed y counts the financing twice
-    (review R4-IG-01; identical to the spec form at r = 0)."""
+    (review R4-IG-01, ERRATA GV-35; identical to the spec form at r = 0)."""
     y = V1 - g0["V"] - g0["delta"] * dS - r * (g0["V"] - g0["delta"] * S0) * dt
     resid = V1 - g0["V"] - g0["delta"] * dS - g0["vega"] * dsig - g0["theta"] * dt
     x = 0.5 * dS ** 2

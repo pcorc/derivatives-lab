@@ -7,6 +7,10 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 > Phase 3 (exposure engine) → P3–P4 (SQL/Flask persistence deferred) · Phase 3.5 (stat-arb) → P8 (Johansen and the
 > stat-arb backtest harness deferred) · Phase 4 (event & expiry: LSM, PSOR, 0DTE) → deferred · Phase 5 (research) →
 > P6 and P8.
+>
+> **Progress (2026-11-30): the spec-integration plan is complete** (P0–P8 delivered; v0.9.0, 22084 tests). What is
+> left is the post-plan backlog: the plan's Deferred list (IMPLEMENTATION_PLAN.md §4), the data-gated runbooks in
+> `docs/runbooks/`, and the Phase 7 owner-gated items, still pending the owner's answer (questions q22 / q24).
 
 ## Phase 0 — Knowledge base (✅ this commit)
 - Master study document for the 7 core option pricing models, with code-level reviews of all reference implementations and a bug catalog.
@@ -21,7 +25,7 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - Merton jump-diffusion: closed-form series + path simulator.
 - Heston: characteristic-function pricer + full-truncation Euler MC (QE later).
 - Implied vol solver.
-- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6160 after plan Phase 3, v0.4.0; 7368 after plan Phase 4, v0.5.0; 10318 after plan Phase 5, v0.6.0; 15473 after plan Phase 6, v0.7.0; 18624 after plan Phase 7, v0.8.0.)*
+- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6160 after plan Phase 3, v0.4.0; 7368 after plan Phase 4, v0.5.0; 10318 after plan Phase 5, v0.6.0; 15473 after plan Phase 6, v0.7.0; 18624 after plan Phase 7, v0.8.0; 22084 after plan Phase 8, v0.9.0.)*
 - **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only; *correction 2026-11-23: the original initialization used full-sample data (look-ahead); fixed in plan Phase 1 — burn-in initialization from the first `n_init` bars and a one-step-predicted `beta_pred` for signals*), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
 - **New standalone docs:** `docs/core-concepts.md` (P vs Q et al. extracted from under model docs), `docs/model-selection-guide.md` (per-model assumptions/ELI5/competitor guide).
 
@@ -34,7 +38,7 @@ Phased plan. Each phase produces something usable on its own; later phases layer
   failure modes; catalog VS.C17); figures in `docs/figures/variance_swaps/`. The vol-swap convexity adjustment
   (exact CIR-Laplace strike, Brockhaus-Long, the discrete-monitoring floor), capped-variance pricing and VS Figure 5
   (the Jensen gap under Heston) ✅ 2026-11-30 (plan P7, v0.8.0, `dlab.varswaps.convexity`); capped-swap mid-life MTM
-  wiring and swap vega in `exposure` are P8. The CBOE VIX worked example and real-chain term structures wait for data
+  wiring and swap vega in `exposure` were not built in P8 (owner-gated, pending: question q22). The CBOE VIX worked example and real-chain term structures wait for data
   (runbook `docs/runbooks/phase5_data_gated.md`).
 - P-measure volatility forecasting. ✅ 2026-11-26 (plan P6, v0.7.0): `dlab.volforecast`, with ARCH / GARCH / GJR / EWMA
   on an own QMLE (statsmodels and `arch` are test oracles only), the rolling-origin evaluator (QLIKE, Mincer-Zarnowitz,
@@ -59,6 +63,11 @@ Phased plan. Each phase produces something usable on its own; later phases layer
   (`dlab.attribution.recalibration`), the working `CalibratedSurfaceAdapter`, and Δ / Γ Monte Carlo control variates
   with an SE ladder. Bug #15 (calibration in IV space) is a real test. Figures in `docs/figures/calibration/`; real
   SPX / SPY surfaces wait for data (runbook `docs/runbooks/phase7_data_gated.md`).
+- Heston (1993) replication. ✅ 2026-11-30 (plan P8, v0.9.0): Table 1 (S = 100 assumed) and Figures 1–4 from
+  `heston.log_return_density` (Fourier inversion with a per-x error estimate) and `log_return_cumulants` (Cauchy
+  contour FFT), raw and standardized axes, exact tail masses, IV symmetry at ρ = 0 (HP-03 / HP-34); the MASTER Phase 4
+  charts (control-variate SE ladder, Merton IV-smile generation) in `viz.mc_lab`. Figures in
+  `docs/figures/heston1993/` and `docs/figures/mc_lab/`; no public `cf()` (deferred).
 - Bates (Heston + jumps) capstone; Kou double-exponential jumps. (deferred)
 
 ## Phase 3 — Exposure engine (the fund-workflow layer) — core ✅ 2026-11-24 (plan P3, v0.4.0; P4, v0.5.0)
@@ -77,15 +86,30 @@ Phased plan. Each phase produces something usable on its own; later phases layer
   ACT/365F box rates between the premium and payoff settlement instants, QC flags (B ≥ D flagged, not rejected), the
   firm → dealer-run tier waterfall, box curves and the deviation from a theoretical curve, on synthetic quotes; box
   feeds and curve loaders wait for data.
+- P-scenario VaR / ES. ✅ 2026-11-30 (plan P8, v0.9.0): `dlab.exposure.p_scenarios` turns P-measure paths
+  (`SimulatedGarch`, `RFSVPaths`, Heston paths) into spot shocks and revalues the book under Q (`var_report`: full
+  revaluation plus the engine's Taylor levels A / B, distribution-free VaR CI, ES SE, required `financing`, point-in-time
+  checks incl. the fit origin against the as-of date). Sticky-strike and single-underlying; Heston-parameter rows and
+  joint (S, v) revaluation deferred. VaR fans and the HP Phase 4 VRP-history template in `docs/figures/risk/`.
 - Persistence schema (raw Greeks per position/model/timestamp) + Flask API endpoints over the SQL store. (deferred;
-  P7 results carry `to_record()` and the runbook drafts the `calib_params` / `box_rates` schema)
+  P7 results carry `to_record()` and the runbook drafts the `calib_params` / `box_rates` schema; P8 adds `to_record()`
+  on VaR, frontier and identification results)
 
-## Phase 3.5 — Statistical arbitrage estimators (`src/dlab/statarb/`)
+## Phase 3.5 — Statistical arbitrage estimators (`src/dlab/statarb/`) — ✅ 2026-11-30 (plan P8, v0.9.0; Johansen and the backtest harness deferred)
 *(Placement per `docs/statistical-arbitrage.md` §6: after the exposure engine's skeleton, before event/expiry analytics — the estimators consume the same Position/exposure abstractions.)*
-- PCA eigenportfolio factors (correlation-matrix PCA, factor-count selection incl. Marchenko-Pastur option).
-- Cointegration workflow (Engle-Granger with residual-based critical values; Johansen for multi-leg) reusing the shared ADF/KPSS diagnostics module. The shared module exists since plan P6 (`dlab.econometrics.timeseries_tests`, MacKinnon tables embedded; statarb's Engle-Granger already delegates to it); the multi-leg workflow and Johansen remain (P8 / deferred).
+- PCA eigenportfolio factors (correlation-matrix PCA, factor-count selection incl. Marchenko-Pastur option). ✅ plan P8
+  (`dlab.statarb.factors`): `corr_pca`, the Marchenko-Pastur edges / density / atom, `n_factors` (plain edge with
+  σ² = 1 and q = N/T by default, margins reported, MS-40), eigenportfolios, eigenvector alignment across windows,
+  factor returns and residuals via `econometrics.ols_multi`. Avellaneda-Lee (2010) specifics are labelled
+  unverified presets (the paper is not in the repository).
+- Cointegration workflow (Engle-Granger with residual-based critical values; Johansen for multi-leg) reusing the shared ADF/KPSS diagnostics module. The shared module exists since plan P6 (`dlab.econometrics.timeseries_tests`, MacKinnon tables embedded; statarb's Engle-Granger already delegates to it); the multi-leg workflow and Johansen remain (P8 / deferred). ✅ plan P8: `statarb.cointegration.cointegration_gate`
+  (a static Engle-Granger screen, `point_in_time=False`); Johansen stays deferred. statarb's private OLS now delegates
+  to `dlab.econometrics` (MASTER EC7).
 - ~~Hedge-ratio ladder~~ ✅ shipped early (Phase 1, `dlab.statarb.hedge_ratios`). Remaining here: multi-leg extensions + dashboard wiring.
-- OU residual model: s-scores, mean-reversion κ, half-life; entry/exit thresholds.
+- OU residual model: s-scores, mean-reversion κ, half-life; entry/exit thresholds. ✅ plan P8: `ou_from_ar1`, the
+  point-in-time `rolling_s_score`, `band_signals` (positions only; no P&L, costs or borrow), the short-window κ bias
+  documented with an opt-in Kendall adjustment (MS-39), `half_life` fixed for b_AR ≤ 0; the Kalman-vs-OLS β tracking
+  demo in `docs/figures/statarb/`.
 - Spread-leg exposures flowing into the same Phase-3 aggregation tables as option Greeks.
 
 ## Phase 4 — Event & expiry analytics
@@ -94,7 +118,22 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - LSM American Monte Carlo; PSOR for implicit FDM.
 
 ## Phase 5 — Research layer
-- `docs/papers/`: ✅ consolidated 2026-07-13 — seven foundational papers reviewed, one file each, registry + cross-paper concept index in `docs/papers/INDEX.md`. Continuing queue: Merton (1974), Cox-Ross-Rubinstein (1979), rough Bergomi / rough Heston, Avellaneda-Lee (2010).
+- `docs/papers/`: ✅ consolidated 2026-07-13 — seven foundational papers reviewed, one file each, registry + cross-paper concept index in `docs/papers/INDEX.md`. Continuing queue: Merton (1974), Cox-Ross-Rubinstein (1979), rough Bergomi / rough Heston, Avellaneda-Lee (2010) (its PDF would turn the P8 statarb presets into a verified replication).
+- Paper implementations. ✅ 2026-11-30 (plan P8, v0.9.0, the reference replications):
+  - Bachelier (1900): `dlab.models.bachelier` (forward-space research pricer and discounted spot-space pricer with
+    raw Greeks, `vega_kind="normal_sigma"`, tail-stable OTM side), `vol.implied_normal_vol`, the
+    `dlab.price(..., model="bachelier", sigma_n=...)` route, and the `dlab.bachelier` lab (primes, calls of more,
+    first passage and absorption, take-profit, 1900-unit estimation and carry, the normal ↔ lognormal vol bridge,
+    `reproduce_1900()` at 6 dp, a delta-hedging illustration); figures in `docs/figures/bachelier1900/`.
+  - Markowitz (1952): `dlab.meanvar` (inputs from returns or moments, portfolio statistics, scaled SLSQP with an
+    active-set polish and KKT gate, exact enumeration for N ≤ 12, GMV and the efficient frontier with exact corners
+    and an analytic endpoint, the unconstrained analytic frontier, two- and three-asset geometry); figures in
+    `docs/figures/markowitz1952/`.
+  - GREEKS research labs: the Track A identification lab (`attribution.panel` / `identification` / `synthetic`,
+    regressions R1–R6 with Bonferroni / Holm / BH), Greeks regimes (`greeks.regimes`, the [HEUR] flip map and
+    timeline), shadow Greek surfaces, the 21-node / 44-edge distribution relationship graph with A10 verification
+    (`distributions.catalog` / `relationships` / `sampling`), D5, V1–V4 and the Track D / V dashboards; figures in
+    `docs/figures/{identification, greeks, distributions, volforecast}/`.
 - Paper implementations. ✅ 2026-11-26 (plan P6, v0.7.0): Gatheral-Jaisson-Rosenbaum (2014) "Volatility is rough"
   on synthetic data (`dlab.roughvol`). It covers fBM and RFSV simulation, the scaling fit for Ĥ, the Appendix C
   smoothing bias, the RFSV kernel forecaster with the E12 correction, AR / HAR benchmarks, P ratios and the backtest,

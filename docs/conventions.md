@@ -109,6 +109,13 @@ assumed terminal law is `"Q-model:law:<name>"`; the VRP (MFIV label minus `"P-fo
 a quote ladder's nodes are `"traded"`, its interpolated values `"Q-model-free"`, and everything at the
 PackagePricer seam `"Q-model:quote_ladder_sticky_strike"`. [in force since P6]
 
+Reference replications and research labs (full table in §13): the Bachelier pricers and lab probabilities are
+`"Q-model:bachelier"` (estimators and drift-carrying probabilities `"P"`); mean-variance results are `"P"` or the
+caller's `"P-forecast:<m>"` and refuse Q; the Heston (1993) utilities are `"Q-model:heston"`; statarb factor and
+s-score results are `"P"`; the identification lab, the regimes, the shadow surfaces, V4 and the P-scenario VaR carry
+mixed tuples (a P distribution or assumption with Q Greeks or prices), never a single label; the distribution graph
+and `NormalScenarioGrid` are measure-free by name. [in force since P8]
+
 ## 5. Signatures, inputs, randomness
 
 - **Functional model signature (frozen):** `price(S, K, T, r, sigma, q=0.0, right="call", [style], <model kwargs>,
@@ -483,7 +490,8 @@ numerics give NaN plus a reason code; sweeps (term structures, grids) record per
     currency per var pt (linear). The per-vol-pt display goes only through
     `dlab.greeks.units.to_display(GreekVector(vega=vol_vega), spot=1.0)["vega"]` (9,512,294.2450 → 95,122.94245 at
     inception, r 5%). It is a derivative with respect to the model-free fair vol, not a BS σ, and never enters
-    `exposure.aggregate` (VS.C14 deferred to P8).
+    `exposure.aggregate` (VS.C14 was moved to P8 and is not built there: owner-gated, pending under owner
+    question q22).
 - **Measure labels and model ids.** P and Q are never summed. Input grids (strikes, spots, times, `otm_price` as
   supplied) get units only.
 
@@ -1081,3 +1089,187 @@ recorded in diagnostics).
   | `paths.hedge_cv_price(S, K, T, r, sigma, q=0.0, right="call", *, n_steps, ...)` | no greeks | MC Greeks via `numerical_greeks` (the `knock_out_call_mc` precedent) |
   | `box_spreads.box_rate(B, D, tau)`, `box_payoff(S_T, k1, k2)` | not option pricers | rate and payoff kernels |
   | `convexity.vol_swap_strike(T, *, params=None, kappa=None, theta=None, xi=None, v0=None, rho=None)` | not an option pricer | a model expectation |
+
+## 13. Reference replications & research labs: Bachelier, Markowitz, Heston (1993), statarb, identification, Greeks labs, distribution graph, P-scenario VaR [in force since P8]
+
+Modules: `dlab.models.bachelier` (`price_forward`, `price`, `normal_scenario_grid`), `dlab.vol.implied.
+implied_normal_vol`, the `dlab.price(..., model="bachelier")` route, the research package `dlab.bachelier`
+(`primes`, `first_passage`, `strategies`, `estimation`, `carry`, `bridge`, `replication`), `dlab.meanvar`
+(`types`, `estimators`, `portfolio`, `solvers`, `frontier`, `analytic`, `geometry`), the Heston (1993) utilities
+appended to `dlab.models.heston` (`HESTON93_TABLE1`, `HESTON93_MARKET`, `log_return_cumulants`,
+`log_return_density`), `dlab.statarb.factors` and `dlab.statarb.cointegration` (plus the EC7 re-route of
+`statarb.hedge_ratios` and `econometrics.regression.ols_multi`), `dlab.attribution.panel` / `identification` /
+`synthetic`, `dlab.greeks.regimes` and the shadow-surface functions appended to `dlab.greeks.surfaces`,
+`dlab.distributions.catalog` / `relationships` / `sampling`, `dlab.exposure.p_scenarios`, and the figure modules
+`dlab.viz.{bachelier, meanvar, heston93, mc_lab, statarb, identification, greeks, dgraph, volforecast, risk}`. The rules
+are the lead defaults BA1–BA12, MV1–MV7, H93-1–H93-5, VR1–VR8, SA1–SA7, ID1–ID8, GR1–GR4, DG1–DG5 and FG1–FG2 of the
+Phase 8 contract (`docs/contracts/phase8_contract.md` §0.3 and §0.5, with the "Amendments after review" at its end);
+the open owner questions and the defaults in force are listed in `CHANGELOG.md` (v0.9.0). R1 shapes, D-inf (bools
+included, §5; no new named exemption in P8), D-measure, R3 seeds, opt-in raw Greeks, the single-or-mixed measure rule
+of §9 and the Phase 7 rule "never add a keyword to an existing public function" apply to every new function.
+
+- **R1 kernels.** `bachelier.price_forward`, `bachelier.price`, `implied_normal_vol` (and its info arrays),
+  `bachelier.first_passage.{touch_prob, fp_density, fp_cdf, fp_mode, fp_median, truncated_mean, absorbed_density,
+  no_touch_mass}`, `bachelier.primes.prime_value`, `bachelier.bridge.{normal_from_lognormal, lognormal_from_normal}`,
+  `bachelier.carry.{directional_probability, buyer_advantage}`, `bachelier.estimation.{sigma_n_from_k,
+  k_from_sigma_n}`, `heston.log_return_density` (over x, inside its result), `statarb.factors.{marchenko_pastur_edges,
+  marchenko_pastur_pdf, marchenko_pastur_atom}`, `greeks.regimes.{flip_ratio, flip_tau, sigma_sigma_from_d}` and
+  `attribution.identification.bonferroni_power`. Everything else returns a result object with read-only arrays and
+  Python-float scalars (fits, solvers, builders, simulations, reports, plot data). Result types are frozen keyword-only
+  dataclasses with `eq=False`; `NodeSpec`, `EdgeSpec` and `PrimeQuote` are value types with `eq=True`. Mapping fields
+  are read-only. RuntimeWarnings are never emitted (VF4 pattern; optimizer messages recorded in diagnostics).
+- **Units.**
+  - Prices, strikes, spots, forwards: currency per share. Rates and lognormal vols: decimal annualized, ACT/365F.
+  - Bachelier σ_N (`sigma_n`): **price units per √year** (ACT/365F); σ_T = σ_N√T and first-passage times in years.
+    The 1900 paper's units (calendar days, the 365/307 trading-day factor `TRADING_DAYS_1900 = 307`, centimes, coupon
+    300 c/yr, b = 0.264, k = 5) appear only in `bachelier.{carry, estimation, replication}` through named constants
+    and converters built from `core.daycount`.
+  - Markowitz: μ and E decimal per **input period**, V decimal² per period, weights fractions; no implicit
+    annualization (`annualize(mu, sigma, k, *, method)` with `method="linear"` or `"compound"` and no default; the
+    compound form is cancellation-free, ERRATA MK-10 review-round clarification).
+  - Heston (1993): x = ln(S_T/S_0) decimal; the density per unit x; cumulants in powers of x.
+  - statarb: returns decimal per bar; κ per bar and per year (`dt` explicit, default 1/`SESSIONS_PER_YEAR`);
+    half-life in bars and years.
+  - Greeks labs: raw calculus; display only through `greeks.units` (D5); sessions are counts,
+    `sessions_per_year` from `core.daycount.SESSIONS_PER_YEAR`; d (vol points per session) is converted with the
+    `ConventionSet` vol point, never a 0.01 literal.
+  - VaR: currency for the whole position; horizon in sessions **and** in ACT/365F years, both explicit.
+  - No unit literals: tokenize scans forbid the number tokens 365 / 360 / 252 / 1e4 / 10000 and `*100`, `*0.01`,
+    `/365`, `/252` in every Phase 8 library module (only the named paper-constant assignment lines are exempt).
+- **Measure labels.** P8 adds no new vocabulary; it adds labels and sanctioned mixed tuples.
+
+  | Quantity | Label |
+  |---|---|
+  | `bachelier.price_forward` | `"Q-model:bachelier"`, model_id `"bachelier:forward"` |
+  | `bachelier.price`, `dlab.price(..., model="bachelier")` | `"Q-model:bachelier"`, model_id `"bachelier"` |
+  | `implied_normal_vol` | no label (the IV inherits the label of the price it inverts) |
+  | first passage, primes, calls-of-more, take-profit, bridge | `"Q-model:bachelier"` (driftless ABM, the paper's fair game) |
+  | `bachelier.estimation.*`, `bachelier.carry` probabilities with drift, `hedging_illustration` | `"P"` |
+  | `reproduce_1900()` rows | the per-row label above plus `tag="calculated"` (a tag, not a measure) |
+  | `NormalScenarioGrid` | no measure (a deterministic scenario specification; named exemption) |
+  | `MeanVarInputs`, `PortfolioStats`, `FrontierPoint`, `FrontierResult`, `AnalyticFrontier`, `TwoAssetResult`, `GeometryResult` | `"P"` (estimates from returns) or the caller's `"P-forecast:<m>"`; a Q label raises naming `measure` |
+  | `annualize` tuple | plain arrays (outside the label rule) |
+  | `HESTON93_TABLE1`, `log_return_cumulants`, `log_return_density`, `h93_*` plot data | `"Q-model:heston"` |
+  | `mc_se_ladder_data` / `mc_merton_smile_data` | `"Q"` / `"Q-model:merton"` |
+  | statarb `CorrPCA`, `FactorCount`, `Eigenportfolios`, `Alignment`, `FactorResiduals`, `OUFit`, `RollingSScore`, `BandSignals`, `GateResult`, `sa_hedge_tracking_data` | `"P"` |
+  | `AttributionPanel`, `PairSet` (mixed) | `measures` field → labels: observed S, V, bid, ask, iv `("traded",)`; synthetic S `("P",)`, V and iv `(pricing label,)`; pair Greeks `("Q",)`; moves dS, dσ, dV and y carry their source fields' labels (y mixed) |
+  | `IdentificationReport` (mixed) | loadings, bucket Γ̂, correlations, p-values `("Q", "P")`; design diagnostics `("P",)` |
+  | synthetic worlds | `"P"` paths; the Heston world repriced under `"Q-model:heston"` (mixed); `planted_exposure_panel` `"P"` |
+  | `RegimeMap`, G3 data (mixed) | R, flip line, dominance `("Q", "P")` (Q Greeks with the declared σ_σ as a P assumption) |
+  | `RegimeTimeline` | `"Q"` (no P input enters it) |
+  | shadow surfaces (mixed) | `measures["values"]` = (greeks measure(s), β label): β float `"P"`, `SpotVolBeta` its label, `SkewBeta` `"Q-model:smile_dynamics:<rule>"` |
+  | `RelationshipGraph`, `EdgeVerdict`, `DgGraphData` | no measure (probability-law facts; exempt by name) |
+  | D5 data | `"Q"` |
+  | V1–V3 data / V4 (mixed) | `"P-forecast:<model_id>"` / `("P-forecast:<model_id>", "Q")` |
+  | `dg_dashboard_data`, `vf_dashboard_data` | `measures` per panel (the component builders' labels) |
+  | `PShockSample` | its generator's P label in `distribution_measure` (with a `measure` property) |
+  | `VaRResult` (mixed) | VaR, ES, CI `(distribution P label, *pricing measures)` |
+
+  The new sanctioned mixed tuples are the identification loadings, the regimes, the shadow surfaces (including the
+  SkewBeta form), V4, VaR and the panel / pair maps. P and Q fields are still never summed, and σ-derivatives of
+  different `vega_kind` / `vol_basis` are never summed (L11). Every `to_record()` (`VaRResult`, `FrontierResult`,
+  `IdentificationReport`) is plain JSON with a valid `measure` / `measures` entry.
+- **Bachelier spaces and Greeks (BA1–BA9).** Research API in **undiscounted forward space** (`price_forward(F, K, T,
+  sigma_n, ...)`, no DF, no S; F and K any finite real); the functional / `api` route in **discounted spot space**
+  (`price(S, K, T, r, sigma_n, q=0.0, ...)` with `sigma_n` in the σ slot, F = S·e^{(r−q)T}, DF = e^{−rT}, V = DF·c(F);
+  K ≤ 0 raises naming K unless `allow_nonpositive_strike=True`). `_util.validate.check_lognormal_inputs` is never used
+  in Bachelier code. Greeks are raw and opt-in with `vega_kind="normal_sigma"` (vega = ∂V/∂σ_N per 1.00 price unit of
+  σ_N; the display vol point is 0.01 σ_N in price units, §3); forward space: Δ = ∂C/∂F, Γ = ∂²C/∂F², θ = ∂V/∂t per
+  calendar year at F fixed, ρ = ε = 0, `dual_delta`; spot space: Δ = ∂V/∂S, ρ at q fixed, ε = ∂V/∂q, `dual_delta`,
+  `rho_b` = −τV; `higher_order=True` adds vanna and volga; `diagnostics["greek_space"]` ∈ {"forward", "spot"} and
+  `diagnostics["discounted"]`. The strike-curvature = Γ identity holds in forward space only (ERRATA BA-27).
+  Degenerate branch (BA-28, R2): Γ NaN plus a warning at F = K when σ_T = 0; Θ NaN at T = 0, F = K. Tail: per-cell code
+  `"price_underflow"` exactly where φ(d) < 1e-300 (BA-12). The `api` route is K > 0, S ≥ 0 and refuses `Market.sigma`
+  (a lognormal decimal vol) naming `market.sigma`; books take Bachelier rows only through a callable `PricerSpec` with
+  `vega_kind="normal_sigma"` (no `exposure.pricing.MODELS` entry). `implied_normal_vol` is R1 and D-inf from day one;
+  `vol.implied_vol` stays as it is (owner question q24 default; owner-gated, pending). `normal_scenario_grid` shifts are
+  absolute in price units and never floored.
+- **meanvar (MV1–MV7).** Inputs are a (T, N) panel of simple decimal returns (`kind="log"` converted with expm1 and
+  recorded) or supplied moments; `data.ReturnSeries` is refused; a percent-looking panel (max abs(r) > 1) raises
+  unless `allow_large=True`. Covariance only through `econometrics.covariance`; supplied Σ: `psd_policy="raise"` by
+  default (`"clip_warn"` opt-in with the `PSDRepair` record; warnings live in diagnostics). Solver: normalized SLSQP
+  (`ftol=1e-12`, analytic jacobians), active-set polish, KKT residuals always recorded (net of the rounding bound
+  8(N + 2)·eps·max(abs(Σ)·abs(x))); a point whose relative stationarity exceeds 1e-4 after the retries is `"failed"`
+  with NaN weights (never a success that fails KKT); `STATUSES = ("converged", "polished", "retried", "failed",
+  "endpoint")`. The endpoint E = max μ is the GMV restricted to argmax μ, never a target-equality solve (ERRATA
+  MK-25). Exact enumeration for N ≤ 12; `method="cvxpy"` through `require_extra("opt")`. Long-only only. The analytic
+  frontier and two-asset forms are labelled "standard extension, not in the 1952 paper" and use Cholesky solves only.
+  `effective_n_holdings` = 1/Σx² (MK-11); the diversification ratio and the PCA effective number of bets are labelled
+  post-1952 extensions.
+- **Heston (1993) (H93-1–H93-5).** Table 1 with **S = 100 assumed** (not printed); no public `cf()`; the caption
+  anchors are sd(ln S_T/S_0) over the six-month life and BS prices at the matched vol (ERRATA HP-05, HP-06); densities
+  are computed on raw x and plotted standardized (z ∈ [−4.5, 4.5], HP-07); mass and moment checks on a wide grid or by
+  quadrature, never on the plotting grid (HP-34); IV symmetry in k at ρ = 0 instead of a density-symmetry assertion.
+- **statarb (SA1–SA7).** The Marchenko-Pastur edge states σ² and q = N/T explicitly (default σ² = 1; ERRATA MS-40);
+  κ = −ln b/dt; Avellaneda-Lee specifics are **unverified presets** (`"al2010_unverified"`; bands 1.25 / 1.25 / 0.75 /
+  0.50, κ > `SESSIONS_PER_YEAR`/30, 60-session window), never golden replications; short-window κ̂ is biased up
+  (MS-39; the Kendall adjustment is opt-in). **Point in time:** rolling outputs use trailing windows (t − W, t]
+  computed on fixed-shape slices (a future perturbation leaves earlier rows bit-identical; outputs before the first
+  full window are NaN); weights formed at t act at t + 1 (documented `signal_note`); the Engle-Granger gate is a static
+  in-sample screen (`point_in_time=False`); signals are positions only (no P&L, costs or borrow).
+  `ols_hedge_ratio` / `rolling_ols` delegate to `econometrics` (not bit-identical with the legacy lstsq; NaN / inf and a
+  constant x now raise); `half_life` keeps +inf for b_AR ≥ 1 and gives NaN for b_AR ≤ 0.
+- **Identification (ID1–ID8).** Timestamps `datetime64[ns]` UTC plus a tz string; pairs never forward-fill (dropped
+  rows counted per reason); Greeks at t0 only. **Clock:** declared on the pair build, `clock="trading"` (default; one
+  session = 1/`SESSIONS_PER_YEAR` for both the diffusion and the τ decrement, session coordinates `trading_time` /
+  `trading_tau` supplied on the panel) or `"calendar"` (ACT/365F); "overnight" needs a declared variance fraction.
+  R1 in the constant-σ BS world drops the vega column explicitly and records it; tolerances are per horizon. R2 / R5 /
+  R6 regress the unfinanced residual ΔV − ΔΔS − νΔσ − ΘΔt (ERRATA GV-35; equal to the spec form at r = 0). Multiple
+  testing across buckets: `"bonferroni"` (default), `"holm"`, `"bh"`, with m, α, z_B, raw and adjusted p recorded.
+  Every S6-derived item is labelled "approximation of S6; estimator unknown (U4)". Heston-world results are reported,
+  never asserted. R5 exposure-ratio deciles use trailing estimates only.
+- **Greeks labs (GR1–GR4).** The flip heuristic is labelled [HEUR] (`basis="mean_vs_sd"` or `"sd_vs_sd"`, GV-04);
+  `regime_map` / `regime_timeline` drop the T slot (the sessions axis replaces it; the frozen relative order of S, K, r,
+  σ, q, right is kept). G4 normalizes each curve over a declared session range with a declared floor (default 1
+  session); the "months volga, weeks vanna" narrative is reported, not asserted (GV-34). Shadow surfaces are new
+  functions; one β per underlying; a `SkewBeta` is duck-typed, unwrapped to a float and relabelled (never passed to
+  `shadow_greeks` as an object, never left `"P"`); display keys `<key>_shadow` only through `greeks.units`; surfaces
+  stay sticky strike (sticky-moneyness, smile-aware surfaces are owner-gated, pending).
+- **Distribution graph (DG1–DG5).** SciPy loc / scale conventions; Geometric in trials (support 1, 2, …), NegBinomial
+  in failures (support 0, 1, …); edge 39 in the corrected scale form e^{−X/λ} (GV-31). A10 (GV-32): KS only for
+  continuous targets (Bonferroni over 28 statements, α 1e-3), exact pmf / convolution identities for discrete edges,
+  exact sup-CDF distances for limit edges along k = 10, 100, 1000. `sample_node` draws only through numpy `Generator`
+  methods (never scipy `rvs`). D5 orders are tested on the envelope max_{n∈[N,2N]} abs(err), never a doubling-grid
+  slope (GV-33).
+- **P-scenario VaR (VR1–VR8).** Losses are positive: VaR_α = −Q_α(PnL) (order statistic, `inverted_cdf`), ES_α the
+  Acerbi-Tasche tail mean; a distribution-free CI for VaR and an MC SE for ES; NaN P&L cells excluded and counted
+  (default) or propagated. The **distribution is P** (`"P"` or `"P-forecast:<model>"`; a Q or deterministic shock
+  source raises) and the **revaluation is Q** (the pricers' measures) through `exposure.scenarios.revalue_scenarios`;
+  spot shocks only (sticky-strike: IV, r and q held; transaction costs declared 0). **Drift:** the convention is
+  recorded per generator (`DRIFT_CONVENTIONS`: GARCH log-return mean per session, RFSV simple Euler drift per
+  session, Heston continuous annual). **Clock:** `horizon_sessions` (the generator's clock) and `horizon_years` (the
+  τ roll) are both required and never derived from each other. **Financing** is a required keyword: `"none"` (flagged
+  `financing_booked=False`) or `"premium"` (a separate −base·(e^{r·horizon_years} − 1) component). **Point in time:**
+  GARCH samples are point-in-time only with `fit=` and a matching model, burn 0, start "given" and σ²_0 =
+  `fit.sigma2_next`; a fit whose origin is after `snapshot.as_of` gives `"fit_after_asof"`; RFSV samples never are
+  (`"non_markov_no_history"`); Heston samples are `"origin_state_unverified"`; the fit's own `lookahead` propagates.
+  Taylor VaR uses the exposure engine's levels A (Δ dS + ½Γ dS² + Θh) and B (A + charm·dS·h); there is no delta-only
+  VaR. One underlying per sample; any non-`bs_iv` book row (Heston and other model-parameter bases) raises naming
+  `book`.
+- **Figures and notebooks (FG1, FG2).** `*_data` builders are pure numpy frozen dataclasses with labels, units, a
+  caption and a source / assumption footer; `plot_*` load matplotlib inside the function. Name prefixes are unique
+  across `dlab.viz`: `ba_`, `mv_`, `h93_`, `mc_`, `sa_`, `id_`, `gk_`, `dg_`, `vf_`, `risk_` (classes with the
+  capitalized prefix). Notebooks are headless `# %%` scripts that honour `DLAB_FIGURE_DIR` (default
+  `docs/figures/<dir>/`), never import `dlab.tests`, and have a `*_QUICK=1` mode for the non-slow smoke test (the full
+  run is `slow`). Figure directories: `bachelier1900/`, `markowitz1952/`, `heston1993/`, `mc_lab/`, `statarb/`,
+  `identification/`, `greeks/`, `distributions/`, `volforecast/`, `risk/`. **Shared directories:** `distributions/` and
+  `volforecast/` also hold the Phase 6 notebooks' files; every Phase 8 file written there starts with `dg_` / `vf_` and
+  differs from every Phase 6 name, no notebook clears or deletes a figure directory, and regeneration runs the P6 and
+  P8 notebooks of a shared directory one after the other.
+- **Point in time and simulations.** Every simulation takes an explicit drift and label and records its seed (R3);
+  `hedging_illustration` takes explicit drift, financing and `transaction_cost` (`costs_booked=False` flagged at 0);
+  Bachelier estimators use only the supplied history (data ≤ origin); `CorrPCA`, `MeanVarInputs.from_returns` and
+  `AttributionPanel` record `diagnostics["survivorship"]` = "universe as supplied; survivorship not checked". No
+  backtest is built in P8 (statarb and VaR backtests are deferred or data-gated).
+- **Signature departures from the functional head** `(S, K, T, r, sigma, q=0.0, right="call", [style], <kwargs>,
+  greeks=False)`.
+
+  | Function | Departure | Reason |
+  |---|---|---|
+  | `bachelier.price_forward(F, K, T, sigma_n, right="call", greeks=False, *, higher_order=False)` | F in the S slot; no r, q; σ_N for σ | the paper's undiscounted forward space (BA1) |
+  | `bachelier.price(S, K, T, r, sigma_n, q=0.0, right="call", greeks=False, *, higher_order=False, allow_nonpositive_strike=False)` | `sigma_n` (price units) in the σ slot | the normal model (BA1, BA2) |
+  | `vol.implied.implied_normal_vol(price, F, K, T, right="call", *, discount_factor=1.0, return_info=False, tol=1e-12, max_iter=100)` | an inversion | the `implied_vol` precedent in forward space |
+  | `greeks.regimes.regime_map(S_grid, K, r, sigma, q=0.0, right="call", *, sessions_grid, d, ...)`, `regime_timeline(S, K, r, sigma, q=0.0, right="call", *, sessions, ...)` | no T slot | the sessions axis replaces it (plan deviation (18)) |
+  | `greeks.surfaces.option_shadow_surface(S_grid, K, T, r, sigma, q=0.0, right="call", *, spot_vol_beta, y_axis="tau", y_grid, ...)` | returns surfaces | the `option_surface` precedent |
+  | `heston.log_return_density(x, T, *, params, ...)`, `log_return_cumulants(T, *, params, ...)` | not pricers | law utilities on `HestonParams` |
+  | `exposure.p_scenarios.var_report(book, snapshot, sample, *, financing, ...)` | a book report | the `revalue_scenarios` precedent |

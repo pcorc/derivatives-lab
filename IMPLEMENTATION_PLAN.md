@@ -2,7 +2,7 @@
 
 > **Status:** APPROVED 2026-11-22 (owner decisions D1–D8 below). Living document: update the phase tracker,
 > and amend sections in place when a decision changes (record the change in CHANGELOG.md).
-> **Companion registers:** `specs/ERRATA.md` (309 verified corrections to the specs, as of Phase 7) ·
+> **Companion registers:** `specs/ERRATA.md` (321 verified corrections to the specs, as of Phase 8) ·
 > `specs/COMPONENT_CATALOG.md` (229 spec components with purpose / inputs / outputs / equations / dependencies /
 > acceptance) · `docs/TRACEABILITY.md` (spec → equation → function → test → output) · `AGENTS.md` (working rules).
 
@@ -16,8 +16,14 @@
 | 4 | Defined-outcome structures engine | **complete** — committed b47adc6 (2026-11-24, v0.5.0; 7345 passed / 23 skipped on numpy 2.5.5, 7267 passed / 27 skipped on 1.26.4; deviations in §4 Phase 4) |
 | 5 | Model-free variance, Merton-73, BS-73 corporate | **complete** — committed 2cc035c (2026-11-24, v0.6.0; 10293 passed / 25 skipped on numpy 2.5.5, 10161 passed / 35 skipped on 1.26.4; deviations in §4 Phase 5) |
 | 6 | P-measure volatility | **complete** — committed 38b665b (2026-11-26, v0.7.0; 15465 passed / 1 flaky timing guard / 7 skipped on numpy 2.5.5, 15116 passed / 43 skipped on 1.26.4; deviations in §4 Phase 6) |
-| 7 | Q calibration & rates | **complete** (2026-11-30, branch `spec-integration/auto`, v0.8.0; 18618 passed / 6 skipped / 0 failed on numpy 2.5.5, 18237 passed / 45 skipped / 0 failed on 1.26.4; deviations in §4 Phase 7) |
-| 8 | Reference replications & research labs | not started |
+| 7 | Q calibration & rates | **complete** — committed 15e29e9 (2026-11-30, v0.8.0; 18618 passed / 6 skipped / 0 failed on numpy 2.5.5, 18237 passed / 45 skipped / 0 failed on 1.26.4; deviations in §4 Phase 7) |
+| 8 | Reference replications & research labs | **complete** (2026-11-30, branch `spec-integration/auto`, v0.9.0; 22077 passed / 7 skipped / 0 failed on numpy 2.5.5, 21573 passed / 70 skipped / 0 failed on 1.26.4; deviations in §4 Phase 8; q22 / q24 owner-pending) |
+
+**Plan status (2026-11-30): complete.** All nine phases (0–8) are delivered. Two owner questions stay open and do not
+block the mark: q22 (the Phase 7 owner-gated items; default in force: none built in P8, status "owner-gated,
+pending") and q24 (the `vol.implied_vol` R1 / D-inf conversion; default in force: not converted). What remains is the
+post-plan backlog: the Deferred list in §4 (contract §14 of each phase, archived in `docs/contracts/`) and the
+data-gated work described in `docs/runbooks/` (Phases 5–8).
 
 ## Context
 
@@ -118,7 +124,7 @@ ValueError naming the argument) and D-measure (`PricingResult.measure` / `model_
 
 ### 1.4 Spec errata
 `specs/ERRATA.md` is authoritative: 34 claims verified **incorrect**, 89 correct only with a **caveat**,
-12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 169 **additional** errors found by the
+12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 181 **additional** errors found by the
 adversarial reviewers. Its *Headline errata* table lists the 28 corrections with the largest effect on what gets
 built (e.g. DO-01 Heston cap 23.62% → 13.81%; GP-04 avg-mode double counting; RV-02 E10 exponent; BS-02 warrant
 factor; MS-03 Merton truncation). The same file records, per spec, stale claims about the repository and
@@ -633,13 +639,135 @@ Every component follows the same loop: tests first → implement → run → fix
 - statarb `factors` (corr-PCA, Marchenko-Pastur) and `cointegration` (OU s-score).
 - Track A synthetic identification lab (Bonferroni or FDR across buckets); Track D 21-node relationship graph; GREEKS figures G1 and V1–V4.
 - From Phase 6 (contract §14, deviation 25): the G2 Helvia-trio rendering (GV.C04's acceptance) alongside G1 and V1–V4; regimes (GV.C05, G3 / G4 flip map); D5 (CRR → BS); shadow Greeks inside surfaces and the R6 shadow-gamma test; the HP.C15 P-scenario / VaR pipeline (P-shocks from `SimulatedGarch` / `RFSVPaths`); moving statarb's private OLS onto `econometrics.regression`.
-- From Phase 7 (contract §14, deviation 18): the MASTER Phase 4 charts (variance-reduction SE-ladder chart, Merton IV-smile generation figure); the HP Phase 4 report templates (box deviation by tenor, VRP history); Heston (1993) Table 1 and Figures 1–4 with the CF → density inversion and CF cumulants (HP.C03, HP.C17). Owner-gated, default P8: sticky-delta / sticky-moneyness wiring into `attribution`, `exposure` and `structures`; smile-aware Greek surfaces along the spot axis; multi-expiry (K, T) quote ladders; mixed price / Greek labels at the PackagePricer seam (QL5); the three-bucket recalibration; capped-swap mid-life MTM (VS.C13) and swap vega into `exposure` (VS.C14); the `vol.implied_vol` R1 / D-inf conversion; the MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY; `BSMarksPricer` forwarding `strike_range` to `solve_plug`; SABR registration in `dlab.api._MODELS` / `exposure.pricing.MODELS`; a `FellerWarning` from `heston.price`.
+- From Phase 7 (contract §14, deviation 18): the MASTER Phase 4 charts (variance-reduction SE-ladder chart, Merton IV-smile generation figure); the HP Phase 4 report templates (box deviation by tenor, VRP history); Heston (1993) Table 1 and Figures 1–4 with the CF → density inversion and CF cumulants (HP.C03, HP.C17). Owner-gated, default P8 (at Phase 8 G0 the documented defaults of owner questions q22 / q24 took effect: none of these is built in P8; status "owner-gated, pending"; post-plan backlog): sticky-delta / sticky-moneyness wiring into `attribution`, `exposure` and `structures`; smile-aware Greek surfaces along the spot axis; multi-expiry (K, T) quote ladders; mixed price / Greek labels at the PackagePricer seam (QL5); the three-bucket recalibration; capped-swap mid-life MTM (VS.C13) and swap vega into `exposure` (VS.C14); the `vol.implied_vol` R1 / D-inf conversion; the MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY; `BSMarksPricer` forwarding `strike_range` to `solve_plug`; SABR registration in `dlab.api._MODELS` / `exposure.pricing.MODELS`; a `FellerWarning` from `heston.price`.
+- **Done (2026-11-30, v0.9.0; the last plan phase).** Build contract archived as `docs/contracts/phase8_contract.md`;
+  rows TR-P8-* in `docs/TRACEABILITY.md` (with the Phase 8 errata-coverage paragraph); conventions in
+  `docs/conventions.md` §13; data-gated runbook `docs/runbooks/phase8_data_gated.md` (the G0 id map, the closure list,
+  the q22 / q24 record, the PDFs needed); the GREEKS Phase 4 living docs `docs/higher-order-greeks.md`,
+  `docs/distributions-lab.md`, `docs/volatility-forecasting.md` and `docs/greek-pnl-identification.md`; figures in
+  `docs/figures/{bachelier1900, markowitz1952, heston1993, mc_lab, statarb, identification, greeks, risk}/` plus the
+  `dg_*` / `vf_*` files in `distributions/` and `volforecast/`; open owner questions in the CHANGELOG v0.9.0 entry.
+  Representative results (independent oracle package `tests/_p8_oracle/`: bachelier, meanvar, heston93, statarb,
+  ident, greeks, dgraph, risk):
+  - Bachelier (1900): every replicable "calculated" number reproduced to 6 dp (BA-26 baseline); the OTM tail is
+    within 1e-12 relative of quadrature down to d = −37; the 1056-cell normal-IV lattice inverts in ≤ 7 Newton steps;
+  - Markowitz (1952): on 40 seeded universes the SLSQP + polish corners and supports equal the exact enumeration
+    (worst corner E error 1.2e-14·ptp μ); the E = max μ endpoint is analytic, (.5, .5, 0) on the tie universe (MK-25);
+  - Heston (1993): Table 1 prices match the Lewis oracle; the densities integrate to 1 on a wide grid (HP-34); the
+    caption anchors are sd(ln S_T/S_0) and BS prices at matched vol (HP-05 / HP-06);
+  - statarb: the plain Marchenko-Pastur edge counts k = 3 on the planted N 100 / T 500 panel; Kalman β tracking RMSE
+    0.0197 < rolling OLS 0.1043 < static 0.2314 on the synthetic drifting-β pair;
+  - identification: in the linear spot-vol world (s = −0.8) the bucket gamma tracks the shadow gamma (corr 0.9994)
+    rather than the BS gamma (0.8647), the R6 hypothesis in its exact setting (GV-05); Bonferroni power 0.857 at
+    m = 15, δ = 4;
+  - Track D graph: 21 nodes, 44 edges; all 28 continuous KS statements pass at Bonferroni m = 28, the limit edges
+    decrease along k = 10 / 100 / 1000, and edge 39 is corrected to e^{−X/λ} (GV-31, GV-32).
+- **Deviations recorded at close-out** (contract §12.2; "q n" is the Phase 8 contract's owner question n, listed in
+  the CHANGELOG v0.9.0 entry):
+  1. **Bachelier has two APIs:** `models.bachelier.price_forward` (undiscounted forward space, research) and `price`
+     (discounted spot space, the frozen functional order with `sigma_n` in the σ slot) replace spec §5's
+     `price(option, mkt, *, discounted)` (BA1).
+  2. **The research package is `dlab.bachelier`,** and its estimator module is `estimation`, not `calibration` (no
+     collision with `dlab.calibration`; q4).
+  3. **The api route is K > 0, S ≥ 0 and refuses `Market.sigma`** (BA9; q2, q3). Negative strikes and forwards go
+     through `models.bachelier` (`allow_nonpositive_strike=True` or forward space).
+  4. **`meanvar` works on numpy arrays** (no pandas types); plots live in `viz/meanvar.py` (MV1).
+  5. **The frontier endpoint E = max μ is analytic** (the GMV restricted to argmax μ, MK-25), and corners are located
+     exactly from the affine piece x_S(E) = a + bE, not by D5 bisection (MV4).
+  6. **No shrinkage:** MK.C04 stays deferred; a precomputed Σ enters through `MeanVarInputs.from_moments` (q10).
+  7. **The Heston-93 utilities are appended to `models/heston.py`** with no public `cf()` (H93-1; q15).
+  8. **statarb's OLS moved onto `econometrics`** and is not bit-identical; `econometrics.ols_multi` is added (SA1, SA2;
+     q6, q7). The contract's "≤ 1e-12 relative drift" statement was corrected in the fix round (deviation 35).
+  9. **Avellaneda-Lee specifics are labelled unverified presets** (`"al2010_unverified"`), never golden replications
+     (SA3; q8).
+  10. **Shadow Greek surfaces are new functions** (`option_shadow_surface`, `book_shadow_surface`), not keywords on
+      the frozen surface functions (GR2).
+  11. **D5 and the graph are in `viz/dgraph.py`, V1–V4 in `viz/volforecast.py`,** with new notebooks
+      (`relationship_graph.py`, `volforecast_figures.py`) rather than edits of the Phase 6 ones (DG3, DG4).
+  12. **Rendering is matplotlib only** (3-D axes for the Helvia trio, a hand-specified graph layout; no plotly or
+      networkx; q20).
+  13. **The VaR pipeline lives in `exposure/p_scenarios.py`,** with spot-only sticky-strike shocks and a required
+      `financing` keyword (VR1, VR5, VR7; q17, q18).
+  14. **The MASTER Phase 4 charts are in `viz/mc_lab.py`;** the HP box-deviation template is Phase 7's
+      `cal_box_curve_data` (only the VRP-history template is new, in `viz/risk.py`).
+  15. **No Phase 7 owner-gated item is built** (Phase 7 contract §14, recorded there as "Owner-gated, default P8").
+      Under the owner's standing instruction the documented defaults of q22 and q24 took effect at G0 on 2026-11-30.
+      The items stay "owner-gated, pending" in the post-plan backlog; they do not block the plan-complete mark.
+  16. **`meanvar` refuses `data.ReturnSeries`** although §2.4 lists meanvar as a consumer; callers stack a (T, N)
+      array of simple returns with `kind=` (MV2; q14).
+  17. **`psd_policy="raise"` is the default for a supplied Σ,** not spec §7's proposed D3 `"clip_warn"` (which is
+      opt-in with the `PSDRepair` record).
+  18. **`regime_map` / `regime_timeline` drop the T slot** (a sessions axis), keeping the frozen relative order of the
+      other arguments (q35).
+  19. **VaR Taylor levels are the exposure engine's A and B.** Engine level A already includes ½Γ·dS² (it is Δ·dS +
+      ½Γ·dS² + Θ·h with vol shocks at zero), and B adds charm·dS·h; there is no delta-only Taylor VaR. The contract's
+      reading of A as "delta + theta" (§10.1, VR-G3) was wrong, and VR-G3 is tested as |A − full|, |B − full| ≤ 5e-3.
+      Heston and other model-parameter rows are refused (joint (S, v) revaluation deferred; q32).
+  20. **`n_factors` takes `n_assets` explicitly.**
+
+  The build and the integration (G10) add nine:
+
+  21. **`dlab.bachelier.first_passage` stays the submodule.** §12.1 listed the function among the package exports,
+      but exporting it would rebind the submodule name (the §11 no-reexport rule); the function is
+      `dlab.bachelier.first_passage.first_passage` (pinned in `infra/test_p8_imports.py`).
+  22. **`PShockSample` carries its label as `distribution_measure`** plus a `measure` property, not a `measure` /
+      `measures` field (accepted by name in `infra/test_p8_labels.py`).
+  23. **`AttributionPanel.from_arrays` gains keyword-only `trading_time` / `trading_tau`** (sessions): a trading
+      clock cannot be read from UTC timestamps without an exchange calendar; `build_pairs(clock="trading")` raises
+      naming `clock` without them. `attribution/panel.py` `_PAIR_UNITS` gained three entries at G10 (units rule).
+  24. **ID-G3 bands are set from the seed distribution** (2.5e-3 / 8e-3 / 2e-2 at 5 min / 1 h / 1 d, plus a
+      higher-order-design check), because the contract's single-seed bands were low draws (ERRATA GV-12 review-round
+      clarification). ID-G5 asserts the correlation thresholds and a median bucket error ≤ 5%, not a per-bucket 10%
+      band.
+  25. **`implied_normal_vol` brackets analytically** on σ_T ∈ [v√(2π), (v + |x|/2)√(2π)] (no geometric expansion, no
+      upper cap) and adds the per-cell codes `"nan_input"` and `"overflow"`; the Jäckel (2017) initial guess is not
+      used.
+  26. **`RegimeTimeline` is labelled `"Q"`,** not the mixed ("Q", "P") of §0.5: no P input enters the timeline.
+  27. **The edge-7 hypergeometric ladder uses N = 10·k** (100, 1000, 10000), as the contract's own DG-G4 table, the
+      oracle and GV-32 do; the DG2 prose "N = 100·k" disagreed with them.
+  28. **Three Heston-93 checks use the oracle's exact values,** not the contract's printed digits: H93-G3 (κ2
+      contour stability < 1e-12, not 1e-15), H93-G8 (exact Gil-Pelaez tails), H93-G10 (sd·p at z = 0, not at the
+      mode).
+  29. **`rolling_s_score` reads the window (t − W, t] as rows t − W + 1 … t,** so the first valid row is W − 1.
+
+  The fix round adds eight:
+
+  30. **Identification R2 / R5 / R6 use the unfinanced residual** ΔV − ΔΔS − νΔσ − ΘΔt, not spec §3.7's
+      y − νΔσ − ΘΔt, which counts the financing twice when r ≠ 0 (new ERRATA GV-35; review R4-IG-01). R3 excludes
+      pairs with V0 ≤ 0 or a non-finite y/V0 (counted) and keeps the contract-literal y (R4-IG-02).
+  31. **`implied_normal_vol` refines BA7:** the ATM closed form also needs |F − K| ≤ 1e-14·v·√(2π) (ERRATA BA-18
+      review-round clarification), and an ITM time value ≤ 4·eps·|p/DF| is `"at_lower_bound"` (R1-BA-01, R1-BA-03).
+  32. **`hedging_illustration` uses exact futures tailing** e^{−r(T − t_{k+1})}·Φ(d_k) (R1-BA-02).
+  33. **`var_report` checks the fit origin against `snapshot.as_of`** (new reason `"fit_after_asof"`) and computes
+      later Taylor levels from a 5-shock probe of the engine's quadratic, with a full-revaluation fallback (R3-HV-01,
+      R3-HV-04).
+  34. **`meanvar` polishes on singular supports** by support reduction and measures KKT residuals net of the rounding
+      bound 8(N + 2)·eps·max(|Σ||x|); the > 12-tie endpoint is KKT-gated (R2-1, R2-2).
+  35. **`ols_hedge_ratio` centres y and x before the QR** and `half_life` uses log1p of the centred slope: both are
+      closer to exact arithmetic than the legacy lstsq; the "≤ 1e-12 relative drift" statement is withdrawn (R2-4).
+  36. **The api Bachelier route whitelists its keywords** (`higher_order`, `allow_nonpositive_strike`); any other
+      raises ValueError naming it (R1-BA-04).
+  37. **The notebook quick runs stay non-slow** (contract FG2) although they take 10–28 s against the §13.4 5 s rule;
+      the reviewer's slow marking (R5-DG-04) was reverted for consistency (owner question O-1 in the CHANGELOG).
+  - **Module additions** (no behaviour deviation): `dlab.meanvar` (`types`, `estimators`, `portfolio`, `solvers`,
+    `frontier`, `analytic`, `geometry`); `dlab.bachelier` (`primes`, `first_passage`, `strategies`, `estimation`,
+    `carry`, `bridge`, `replication`); `models.bachelier`; `statarb` gains `factors`, `cointegration`; `attribution`
+    gains `panel`, `identification`, `synthetic`; `greeks` gains `regimes`; `distributions` gains `catalog`,
+    `relationships`, `sampling`; `exposure` gains `p_scenarios`; `viz` gains `bachelier`, `meanvar`, `heston93`,
+    `mc_lab`, `statarb`, `identification`, `greeks`, `dgraph`, `volforecast`, `risk`.
+
+    Builder interpretations (additive fields, status codes, extra public constants, tolerances) are listed in the
+    CHANGELOG v0.9.0 entry and the module docstrings.
 
 **Deferred / data-gated (documented with skipped tests and runbooks, not built):**
 - Real-data work (Phase 6 items in `docs/runbooks/phase6_data_gated.md`; Phase 7 items in `docs/runbooks/phase7_data_gated.md`): RFSV on real RV, P-ratio tables, GARCH BIC heatmap, attribution A7 / A8 and the historical backtest, VRP history, Ticket-B reconciliation, CBOE VIX strip fixture, real SPX / SPY chain surfaces and calibration, box feeds (quoted spread book, complex order book, box index, dealer runs) and live adapters, Treasury CMT / OIS / SOFR curve loaders, HP-15 magnitudes, Hagan (2002) market figures, the CodeArmo SPX Merton replication.
 - Application layer: SQL/Flask persistence (`calib_params`, `box_rates`: P7 ships `to_record()` and the schema draft in the Phase 7 runbook), nightly batches, live box-feed adapters.
 - Model extensions: BjS-2002, QE, Bates, Kou, LSM, PSOR (+ linearity BC), local-vol FDM (Hagan figures), EGARCH/APARCH/DCC, Duan / Heston-Nandi; from Phase 6: NIG / VG / GED / Kou / asymmetric Laplace innovation laws, the COS pricer and `cf()`, skew-t innovations, ARMA mean MLE, Ledoit-Wolf / factor covariance (unless P8 meanvar adopts one), rough Bergomi / rough Heston / leverage / hybrid scheme / Markovian lifts, discrete-BLUP kernel weights and a Table C.1 bias-corrected Ĥ; from Phase 7: shifted SABR (MS.C27), parametric arbitrage-free surfaces (SVI / SSVI / eSSVI), Dupire local vol, arbitrage-free SABR (Hagan et al. 2014 PDE), Obloj's refinement, normal-vol SABR, the β < 1 SABR SDE Monte Carlo benchmark, Broadie-Kaya exact Heston paths, discrete-dividend Heston carry, de-Americanization of American chains, robust losses (`soft_l1`) with IRLS / robust SEs, the discrete-monitoring Var(σ²_R) term inside `vol_swap_strike` (VS-08 / VS-24), Tikhonov regularization toward a prior parameter set, analytic CF parameter gradients, Heston frozen node sets and a cross-call CF cache.
 - Other: Johansen; statarb backtest harness (costs, borrow, lag, capacity, rolling cointegration gate); Markowitz long/short, costs and rebalancing (outside spec scope); structural (E, σ_E) → (V, σ_V) inversion (Merton-1974 landing zone); second funding curve P′; Merton up/rebate barriers; 0DTE module.
+- From Phase 8 (contract §14; together with the lists above this is the post-plan backlog):
+  - data-gated (`docs/runbooks/phase8_data_gated.md`): the 1894–1898 Rente observed columns and the 16.13 / translator checks (U8), Bachelier proxy calibration data and desk adapters, Markowitz real-data universes, the Avellaneda-Lee equity cross-section and AL result replication, GV.C12 (A8 "challenge a strategy"), V5 VRP by maturity, real-data VaR backtests (Kupiec / Christoffersen) and historical / filtered-historical scenarios, Image 2 exact replication, the S6 tables (U4), clean-paper Heston-93 checks, the CodeArmo Merton example;
+  - extensions: MK.C04 Ledoit-Wolf / factor covariance (not adopted), MK.C14 Markowitz long / short, box bounds and comparison allocators, the Markowitz (1956) CLA, Markowitz optional Figs 4 / 5, a public Heston `cf()` / COS, joint (S_T, v_T) Heston VaR revaluation, a history-conditioned RFSV generator, RFSV leverage, joint multi-asset P generators and multi-underlying VaR, a P-variance → IV `vol_map`, Choi / Le Floc'h normal-IV fast paths, a shared `dlab/barriers` module and Bachelier barrier pricing, Bachelier on stat-arb spreads, Kalman Q / R MLE and the `allow_lookahead` smoother, a 2SLS weak-instrument warning, interactive (plotly) surfaces, a clickable relationship graph and the GREEKS Phase 4 Flask endpoints, MASTER §4 item 2 SV sample-path sketches;
+  - owner-gated, pending (q22 / q24 defaults in force): every Phase 7 owner-gated item in the Phase 8 bullets above, plus the TR-P7-38 display keys for `parallel_var` / `parallel_vol`.
 
 ---
 
@@ -679,9 +807,9 @@ Docstrings carry a `Sources:` line. `tools/trace_check.py` imports every listed 
 | Discrete dividends for SPY | continuous q until a dividend source exists; `DividendSchedule` type ready |
 | GARCH: own QMLE vs `arch` | own QMLE; `arch` as a test oracle; external GARCH repo wrapped as a `PForecastProvider` only if supplied |
 | RFSV kernel truncation vs 500-day burn-in | K = 1000 days, renormalized under short history, documented penalty |
-| Markowitz solver | SLSQP (normalized Σ, ftol 1e-12) + active-set oracle; cvxpy optional |
+| Markowitz solver | SLSQP (normalized Σ, ftol 1e-12) + active-set oracle; cvxpy optional. Adopted at P8: SLSQP with analytic Jacobians, an active-set KKT polish and a KKT gate (relative stationarity 1e-4; never a success that fails KKT); exact enumeration for N ≤ 12 (`method="active_set"`); the E = max μ endpoint analytic (MK-25); `method="cvxpy"` optional and skip-tested |
 | Heston calibration scope / snap times | harness (`calibration.calibrate`): per-slice default, joint optional. Amended at P7: joint default for `fit_heston`; per-slice fits free (ξ, ρ, v0) with κ*, θ* fixed (ERRATA HP-30). Snapshot time recorded in `OptionChainSnapshot.asof` |
-| Bachelier Greek space | research: undiscounted forward space; `api`: discounted spot space; `vega_kind="normal_sigma"` |
+| Bachelier Greek space | research: undiscounted forward space; `api`: discounted spot space; `vega_kind="normal_sigma"`. Adopted at P8 as stated (`models.bachelier.price_forward` / `price`; `dlab.price(..., model="bachelier", sigma_n=...)`; label `"Q-model:bachelier"`) |
 | Real data needed (blocks deferred items only) | first request: SPY/SPX EOD chain with bid/ask, SPY 5-minute RV, Treasury/SOFR curve. Also PDFs for BS-73, Bachelier, Heston-93 and GJR-14 to close the unverifiable items; holiday calendar source |
 
 ## 8. Verification (end-to-end)
@@ -692,3 +820,21 @@ Docstrings carry a `Sources:` line. `tools/trace_check.py` imports every listed 
 - Phase 5 demos: `notebooks/variance_swaps.py` (worked example, F1–F4), `notebooks/merton1973.py` (F1–F4) and `notebooks/bs1973.py` (Figure 1, hedging illustration, convergence study) write `docs/figures/variance_swaps/`, `docs/figures/merton1973/` and `docs/figures/bs1973/`.
 - Phase 6 demos: `notebooks/distributions_lab.py` (D1–D4), `notebooks/volforecast_lab.py` (GARCH / EWMA fits, the rolling-origin evaluation, the bridge and the VRP on synthetic data; text output) and `notebooks/rough_volatility.py` (the synthetic RFSV figure suite and P tables) write `docs/figures/distributions/`, `docs/figures/volforecast/` and `docs/figures/roughvol/`.
 - Phase 7 demos: `notebooks/q_calibration.py` (SABR fit and density, the four SABR deltas, the Merton fit, Heston identifiability per slice vs joint, the bug-#15 SE comparison, the synthetic box curve) writes six figures to `docs/figures/calibration/`; `notebooks/variance_swaps.py` adds VS Figure 5 (`vs_f5_jensen_gap.png`, the Jensen gap under Heston).
+- Phase 8 demos (each honours `DLAB_FIGURE_DIR`; the quick mode is the non-slow smoke run, the full run is the `slow`
+  notebook test):
+  - `notebooks/bachelier1900.py` → `docs/figures/bachelier1900/` (12 figures; `DLAB_BACHELIER1900_QUICK=1`);
+  - `notebooks/markowitz1952.py` → `docs/figures/markowitz1952/` (5; `MARKOWITZ1952_QUICK=1`);
+  - `notebooks/heston1993.py` → `docs/figures/heston1993/` (Figs 1–4; `DLAB_HESTON1993_QUICK=1`);
+  - `notebooks/master_charts.py` → `docs/figures/mc_lab/` (SE ladder, Merton IV smile; `DLAB_MASTER_CHARTS_QUICK=1`);
+  - `notebooks/statarb_lab.py` → `docs/figures/statarb/` (5, with the Kalman-vs-OLS β tracking demo; `STATARB_QUICK=1`);
+  - `notebooks/identification_lab.py` → `docs/figures/identification/` (5; `DLAB_IDENTIFICATION_LAB_QUICK=1`);
+  - `notebooks/greeks_labs.py` → `docs/figures/greeks/` (G1–G4 and shadow, 9; `DLAB_GREEKS_LABS_QUICK=1`);
+  - `notebooks/relationship_graph.py` → `docs/figures/distributions/dg_*.png` (graph, D5, Track D dashboard;
+    `DLAB_RELATIONSHIP_GRAPH_QUICK=1`);
+  - `notebooks/volforecast_figures.py` → `docs/figures/volforecast/vf_*.png` (V1–V4, Track V dashboard;
+    `DLAB_VOLFORECAST_FIGURES_QUICK=1`);
+  - `notebooks/risk_lab.py` → `docs/figures/risk/` (GARCH / RFSV / Heston VaR fans, VRP-history template;
+    `RISK_LAB_QUICK=1`).
+
+  Smoke example (cmd): `set DLAB_BACHELIER1900_QUICK=1 && set DLAB_FIGURE_DIR=<scratch> && .venv\Scripts\python
+  notebooks\bachelier1900.py`.

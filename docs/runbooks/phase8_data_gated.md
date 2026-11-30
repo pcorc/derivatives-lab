@@ -1,9 +1,10 @@
 # Runbook: Phase 8 data-gated checks
 
-**Status:** G0 draft (2026-11-30); the lead finalizes it at the Phase 8 close-out (G10). Phase 8 (reference
-replications and research labs) ships the code paths below and tests them on synthetic data and on the papers' own
-numbers. The runs on real data wait for a human to supply the data (Phase 8 interface contract §1.5 and §14; the
-contract is archived at G10 as `docs/contracts/phase8_contract.md`). This runbook says:
+**Status:** final (2026-11-30, Phase 8 close-out, v0.9.0); G0 draft 2026-11-30. Phase 8 (reference replications
+and research labs) ships the code paths below and tests them on synthetic data and on the papers' own numbers. The
+runs on real data wait for a human to supply the data (Phase 8 interface contract §1.5 and §14; the contract is
+archived as `docs/contracts/phase8_contract.md`; the TRACEABILITY row is TR-P8-46, the post-plan backlog TR-P8-45).
+This runbook says:
 - what to collect, where to put it, how to run each check and how to read the result (sections 1–4 and 9);
 - the ERRATA id map fixed at G0 (section 5);
 - the G0 re-verification record of the upstream APIs Phase 8 relies on, the owner-question record and the G0
@@ -27,7 +28,10 @@ per bar and per year (dt explicit). VaR: currency for the whole position, horizo
 | 9. Track A, V5, VaR backtests | option panels with Greeks at t0 (A7 / A8), a VRP-by-maturity panel, a P&L history for Kupiec / Christoffersen | none committed at G0 | lead / next owner of the data |
 
 A harness added for these checks uses a skip reason that starts with "data-gated" and names this runbook (contract
-§13.4; `infra/test_p8_test_hygiene.py` at G10).
+§13.4; `infra/test_p8_test_hygiene.py` scans every Phase 8 test file for it). At close-out no Phase 8 test is skipped as
+data-gated: the builders wrote no harness that needs real data, so the "none committed" entries of the table above are
+final. The 7 skips of the numpy 2.x suite are the cvxpy backend ("missing extra: cvxpy") and earlier phases'
+data-gated tests.
 
 General rules for all data sections:
 
@@ -164,7 +168,7 @@ numpy-1.26 floor venv has none of them (their tests skip there). Neither venv ha
 authorizes the documented default of every owner question without waiting for an answer. q22 → default: none of the
 Phase 7 "owner-gated, default P8" items is built in Phase 8 (post-plan backlog). q24 → default: `vol.implied_vol` is
 not converted to R1 / D-inf in Phase 8 (the asymmetry with `implied_normal_vol` is documented). Every such item is
-therefore **deferred (owner default q22 / q24, 2026-11-30)** (section 7); no wave 3b builder is needed, and plan
+therefore **owner-gated, pending (q22 / q24 defaults in force, 2026-11-30)** (section 7); no wave 3b builder is needed, and plan
 deviation (15) cites this decision date.
 
 **G0 changes to existing files.**
@@ -196,6 +200,15 @@ Against the Phase 7 close-out (18618 / 6 and 18237 / 45): +12 passed (the hygien
 already have files to read) and +7 skipped (the seven G-gate vacuity skips) on each venv. `tools/trace_check.py` is
 green on both venvs.
 
+**Close-out (2026-11-30, after the review / fix round; same flags, slow tests included).** numpy 2.5.5 / scipy 1.18.1:
+22077 passed, 7 skipped, 0 failed; numpy 1.26.4 / scipy 1.11.4: 21573 passed, 70 skipped, 0 failed; `-m stats_oracle`
+136 passed. The seven G-gate vacuity skips were deleted at G10 (`assert_landed` now fails instead of skipping).
+
+**Owner questions q22 / q24 at close-out.** The defaults stand (nothing owner-gated from Phase 7 is built;
+`vol.implied_vol` is not converted). Because the owner has not answered them, the items are recorded as
+**owner-gated, pending** in `docs/TRACEABILITY.md` (TR-P7-38, with pointers from TR-P5-48 and TR-P6-40) and in
+`CHANGELOG.md` v0.9.0 "Open owner decisions"; the plan is marked complete with that note.
+
 ## 7. TRACEABILITY Phase 8 closure list and G10 pin edits
 
 **Census.** `grep -n "P8" docs/TRACEABILITY.md` on the Phase 7 close-out commit. Every hit is assigned below to a
@@ -204,22 +217,34 @@ list with a reason.
 
 | hit | content | assigned to |
 |---|---|---|
-| TR-P5-48 (partial) | capped-swap mid-life MTM wiring and swap vega into `exposure` (via TR-P7-38) | deferred (owner default q22, 2026-11-30); the row stays `partial` with the pointer |
+| TR-P5-48 (partial) | capped-swap mid-life MTM wiring and swap vega into `exposure` (via TR-P7-38) | owner-gated, pending (q22 default in force, 2026-11-30); the row stays `partial` with the pointer |
 | errata paragraph (P6) | GV-04, GV-13, GV-21 move to P8 (TR-P6-41) | GV-04 → TR-P8 regimes (GV.C05); GV-13, GV-21 → TR-P8 graph + A10 (GV.C16) |
-| errata paragraph (P6) | GV-30 sticky-delta wiring moved to P8 (TR-P7-38) | deferred (owner default q22) |
+| errata paragraph (P6) | GV-30 sticky-delta wiring moved to P8 (TR-P7-38) | owner-gated, pending (q22 default in force) |
 | TR-P6-41 (planned P8) | Track A lab; Track D graph + A10; D5; regimes G3 / G4; G1 / G2 rendering and V1–V4; shadow Greeks in surfaces + R6; HP.C15 VaR; meanvar; statarb factors / cointegration; EC7 OLS move | closed → TR-P8 rows: Track A panel / identification / synthetic (GV.C10–C11; **GV.C12 A8 deferred, data-gated**); graph + A10 (GV.C16); D5; regimes (GV.C05); G1 / G2 rendering (GV.C04); V1–V4; shadow surfaces + R6 (GV.C08); P-scenario VaR (HP.C15); meanvar rows (MK.C01–C16); statarb factors (MS.C31) and cointegration / s-score (MS.C32); EC7 OLS move (MS.C33 part, `ols_multi`) |
-| errata paragraph (P7) | the MS-31 fix in `monte_carlo.price` is P8 (TR-P7-38) | deferred (owner default q22) |
+| errata paragraph (P7) | the MS-31 fix in `monte_carlo.price` is P8 (TR-P7-38) | owner-gated, pending (q22 default in force) |
 | errata paragraph (P7) | HP-05 … HP-08, HP-12 belong to Table 1 / Figs 1–4, moved to P8 (TR-P7-40) | TR-P8 Heston-93 constant + cumulants (HP.C03) and density + Figs 1–4 (HP.C17) |
 | TR-P7-28 (implemented) | "the chart is P8" (SE-ladder chart) | TR-P8 MASTER Phase 4 charts (`viz.mc_lab.mc_se_ladder_data`, B4) |
 | TR-P7-38 (planned P8) — P8 part | the MASTER Phase 4 charts (SE-ladder chart, Merton IV-smile figure); HP.C15 P-scenario VaR; the HP Phase 4 report templates | TR-P8 MASTER charts (B4); TR-P8 P-scenario VaR and HP Phase 4 templates (B9; box deviation by tenor = P7 `viz.calibration.cal_box_curve_data`; VRP history template over P6 `vrp_rows`) |
-| TR-P7-38 — owner-gated part | sticky-delta / sticky-moneyness wiring into `attribution`, `exposure`, `structures`; smile-aware Greek surfaces along the spot axis; multi-expiry (K, T) quote ladders; mixed price / Greek labels at the PackagePricer seam (QL5); the three-bucket recalibration; capped-swap mid-life MTM (VS.C13) and swap vega into `exposure` (VS.C14); `vol.implied_vol` R1 / D-inf (q24); the MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY; `BSMarksPricer` forwarding `strike_range`; SABR registration in `dlab.api` / `exposure.pricing.MODELS`; a `FellerWarning` from pricing; display keys for `parallel_var` / `parallel_vol` (P7 q15; omitted from contract §14's list, added here); the Option K ≤ 0 core change (contract §14) | **deferred (owner default q22 / q24, 2026-11-30)**; post-plan backlog |
+| TR-P7-38 — owner-gated part | sticky-delta / sticky-moneyness wiring into `attribution`, `exposure`, `structures`; smile-aware Greek surfaces along the spot axis; multi-expiry (K, T) quote ladders; mixed price / Greek labels at the PackagePricer seam (QL5); the three-bucket recalibration; capped-swap mid-life MTM (VS.C13) and swap vega into `exposure` (VS.C14); `vol.implied_vol` R1 / D-inf (q24); the MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY; `BSMarksPricer` forwarding `strike_range`; SABR registration in `dlab.api` / `exposure.pricing.MODELS`; a `FellerWarning` from pricing; display keys for `parallel_var` / `parallel_vol` (P7 q15; omitted from contract §14's list, added here); the Option K ≤ 0 core change (contract §14) | **owner-gated, pending (q22 / q24 defaults in force, 2026-11-30)**; post-plan backlog |
 | TR-P7-40 (planned P8) | Heston (1993) Table 1, Figs 1–4, CF → density, CF cumulants | closed → TR-P8 Heston-93 rows (HP.C03, HP.C17) |
-| spec map GREEK_PNL | "sticky-delta → P8 / owner" | deferred (owner default q22) |
-| spec map GREEKS | G1 / G2 rendering and V1–V4 → P8; relationships / A10, A6 identification lab; smile-aware surfaces; shadow Greeks in surfaces; A7 real-data lab; graph, regimes G3 / G4, dashboards | TR-P8 rows (rendering, V1–V4, graph + A10, Track A, shadow surfaces, regimes, dashboards); smile-aware surfaces → deferred (owner default q22); A7 → data-gated (section 9) |
+| spec map GREEK_PNL | "sticky-delta → P8 / owner" | owner-gated, pending (q22 default in force) |
+| spec map GREEKS | G1 / G2 rendering and V1–V4 → P8; relationships / A10, A6 identification lab; smile-aware surfaces; shadow Greeks in surfaces; A7 real-data lab; graph, regimes G3 / G4, dashboards | TR-P8 rows (rendering, V1–V4, graph + A10, Track A, shadow surfaces, regimes, dashboards); smile-aware surfaces → owner-gated, pending (q22 default in force); A7 → data-gated (section 9) |
 | spec map DERIVATIVES_LAB | P8 cells incl. the Phase 4 charts | TR-P8 statarb factors / cointegration, MASTER charts, Kalman-vs-OLS β tracking demo |
 | spec map HESTON_PQ_BOX | P8: Table 1 / Figs 1–4; HP.C15 VaR side; report templates | TR-P8 Heston-93 rows; P-scenario VaR + templates |
 | spec map BACHELIER_1900 | P8 × 4 | TR-P8 Bachelier rows (BA.C01–BA.C19) |
 | spec map MARKOWITZ_1952 | P8 (Phases 1, 2, 4); Phase 3 deferred | TR-P8 meanvar rows; Phase 3 stays deferred |
+
+**Outcome at close-out (row numbers fixed at G10).** Bachelier TR-P8-01 … TR-P8-14; meanvar TR-P8-15 … TR-P8-22;
+Heston-93 TR-P8-23 (Table 1, cumulants) and TR-P8-24 (density, Figs 1–4); MASTER charts TR-P8-25; statarb TR-P8-26
+(factors), TR-P8-27 (cointegration / s-score), TR-P8-28 (EC7 move, `ols_multi`), TR-P8-29 (β tracking demo and
+figures); Track A TR-P8-30 … TR-P8-33; regimes TR-P8-34; G1 / G2 TR-P8-35; shadow surfaces TR-P8-36; graph + A10
+TR-P8-37; D5 TR-P8-38; V1–V4 TR-P8-39; dashboards and living docs TR-P8-40; P-scenario VaR TR-P8-41; HP Phase 4
+templates TR-P8-42; `_p8_oracle` TR-P8-43; imports / labels / contract / hygiene TR-P8-44; post-plan backlog TR-P8-45;
+data-gated TR-P8-46. TR-P6-41 and TR-P7-40 are `implemented` with these pointers; the owner-gated part of TR-P7-38
+(and the pointers in TR-P5-48, TR-P6-40, the P6 / P7 errata paragraphs and the GREEK_PNL / GREEKS spec-map cells) is
+**owner-gated, pending** rather than "deferred (owner default)", because q22 / q24 took their defaults without an owner
+answer. The Phase 8 errata-coverage paragraph in TRACEABILITY was checked by script at close-out
+against the Errata column of every row it names.
 
 **MASTER (SPEC_DERIVATIVES_LAB §8) Phase 4 deliverables, one line each.**
 - Heston Figures 1–4 with Table-1 parameters → TR-P8 Heston-93 density + Figs 1–4 (B4).
@@ -256,7 +281,7 @@ list with a reason.
 | `test_p6_imports.py::test_greeks_appends_surfaces_and_shadow` (`GREEKS_P2 + GREEKS_P6` exact) | greeks gains `regimes` and the P8 names | append a `GREEKS_P8` tuple |
 | `test_p3_imports.py` `INIT_ORDER["attribution"]`, `INIT_ORDER["exposure"]` | new imports `panel, identification, synthetic`; `p_scenarios` after `scenarios` | append |
 | `test_repo_hygiene.py::test_public_facade_exports` | facade list | add `meanvar`, `bachelier` |
-| `tools/trace_check.py` | Phase 8 errata-coverage id sets | add the §12.3 id sets |
+| `tools/trace_check.py` | Phase 8 errata-coverage id sets | not done (deviation, contract amendment 30): `trace_check.py` validates only that every cited id exists; the §12.3 coverage id sets were checked by script at close-out (0 uncovered) |
 
 No other P3–P7 pin is affected: the P6 `test_dlab_exports_the_four_packages_after_structural` checks only the four
 names after "structural"; the viz pins check uniqueness and prefixes, not totals.
@@ -280,8 +305,16 @@ names after "structural"; the viz pins check uniqueness and prefixes, not totals
 
 ## 8. Test-oracle additions during the waves
 
-(Filled during the waves. The per-domain oracle package is `src/dlab/tests/_p8_oracle/`; builder-specific references
-live in `tests/<area>/_oracle_<builder>.py`, numpy / scipy / stdlib only.)
+The per-domain oracle package `src/dlab/tests/_p8_oracle/` has eight modules (`bachelier`, `meanvar`, `heston93`,
+`statarb`, `ident`, `greeks`, `dgraph`, `risk`), each built at its own G0 sub-gate with a self-test
+`infra/test_p8_oracle_<domain>.py` (numpy / scipy / stdlib only, never imports `dlab`; TR-P8-43). No proposal through
+the scratch proposal flow was merged during the waves. Builders added in-test references where a golden needed one
+(a charm finite difference and an oracle BS revaluation of the three-leg risk notebook book, B9; `scipy.linalg.lstsq`,
+`decimal` and `quad` cross-checks, B5). Review round: the MV-G3 golden of `_p8_oracle.meanvar` is now exact
+(`fractions.Fraction`, rounded once: E 0.10603311665110604, V 0.031192247903151126; the old float formula lost about
+three digits) with `test_mk10_compound_is_cancellation_free`, and `_p8_oracle.ident` uses the unfinanced residual of
+ERRATA GV-35 with `test_linear_world_with_carry_uses_the_unfinanced_residual` (no stored golden changed, all use
+r = 0).
 
 ## 9. Track A real-data identification, V5 VRP by maturity, real-data VaR backtests
 

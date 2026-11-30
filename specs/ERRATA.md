@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|---|
 | DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 15 | 2 |
 | GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 15 | 4 |
-| GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 20 | 2 |
+| GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 21 | 2 |
 | BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 13 | 4 |
 | ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 15 | 3 |
 | MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 27 | 2 |
@@ -23,13 +23,13 @@
 | RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 15 | 3 |
 | BA Bachelier 1900 | 3 | 8 | 3 | 0 | 14 | 2 |
 | MK Markowitz 1952 | 2 | 9 | 0 | 0 | 14 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **180** | **29** |
+| **Total** | **34** | **89** | **12** | **5** | **181** | **29** |
 
 Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27),
 "Phase 4 additions" (DO-25 to DO-27), "Phase 5 additions" (BS-24, BS-25; review round ME-27, ME-28, MS-31) and
 "Phase 6 additions" (GV-23 to GV-30, RV-23 to RV-27, MS-32, DO-28), "Phase 7 additions" (HP-30 to HP-33,
-MS-33 to MS-38, VS-24) and "Phase 8 additions" (BA-26 to BA-28, MK-25, HP-34, MS-39, MS-40, GV-31 to GV-34)
-sections below: 320 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
+MS-33 to MS-38, VS-24) and "Phase 8 additions" (BA-26 to BA-28, MK-25, HP-34, MS-39, MS-40, GV-31 to GV-34;
+review round GV-35) sections below: 321 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2629,3 +2629,56 @@ n = 10, 100, 1000")
   Phase 8 contract's design (σ .2, r = q = 0, S0 100, K = S0/U(.9, 1.1), τ ∈ {10, 30, 90}/252, n 20000, seed 12345,
   vega column dropped; max|β − 1| 7.711e-5 / 2.658e-4 / 1.059e-3 at 5 min / 1 h / 1 day). Tolerances are per
   horizon, and the lab records its clock.
+
+### Review-round additions
+
+Found by the Phase 8 independent review (finding R4-IG-01, area R4 identification / Greeks labs) and fixed tests-first
+in the fix round. The reviewer measured the evidence with an own BSM (`scipy.stats.norm`) and the library's synthetic
+BS world; the fixer re-ran it before and after the fix, and the integrator re-ran the probes on the green tree
+(numpy 2.5.5 / scipy 1.18.1). It is the only review finding that is a spec error; the other 25 findings were code or
+test defects.
+
+**GV-35** · ADDITIONAL (M) · GREEKS §3.7 R2 (and R5 / R6, which re-run R2): "y_i = ΔV_i − Δ_iΔS_i (delta-hedged P&L,
+financing-adjusted)" combined with the residual y_i − ν_iΔσ_i − Θ_iΔt_i − ½Γ̂_BΔS_i²
+- *Issue:* The BSM Θ already carries the carry term rV − bSΔ (GP-03: for a self-financed delta hedge that term is
+  offset by the hedge financing). Subtracting ΘΔt from a y that is already financed, y = ΔV − ΔΔS − r(V0 − ΔS0)Δt as
+  the Phase 8 contract writes it, counts the financing twice: the residual is ≈ ½ΓΔS² − r(V0 − ΔS0)Δt, so a
+  through-origin fit on ½ΔS² gives Γ̂ ≈ Γ − (2/3)·r(V − ΔS)/(σ²S²) for Gaussian moves. For a call V − ΔS < 0, so the
+  bias is positive and does not shrink with the horizon. At r = 0 the spec form is exact.
+- *Evidence:*
+  - Deterministic, own BSM: ATM call, σ .18, Δt 1/252, moves ±{.25, .5, 1, 1.5, 2}%, r .05. Γ̂/Γ − 1 is +0.081 /
+    +0.117 / +0.203 at τ 10 / 30 / 90 sessions with the spec residual, and +0.018 / +0.006 / +0.002 with the
+    unfinanced residual, equal to the r = 0 values +0.017 / +0.006 / +0.002 (the Taylor remainder).
+  - BS-world Monte Carlo (n 20000, σ .2, μ 0, S0 100, K/S0 ∈ (.9, 1.1), τ 10 / 30 / 90 sessions, 78 steps per
+    session, horizons 1 h and 1 d, seed 12345, HAC, 24 bucket tests of H0 Γ̂ = Γ_BS, which is true): with the spec
+    residual the median Γ̂/Γ_BS − 1 is +0.117 (1 h) / +0.114 (1 d), max +0.50, and 18 of 24 tests reject at r .05,
+    q 0 (+0.112 / +0.110, 18 of 24 at r .05, q .02); at r = 0 it is −0.0001 / +0.004 with 0 of 24. With the
+    unfinanced residual the median error is about 0, the maximum 0.073 and 0 of 24 reject at (r, q) = (0, 0),
+    (.05, 0) and (.05, .02).
+- *Correction:* Use the unfinanced residual ΔV − ΔΔS − νΔσ − ΘΔt (equivalently y − νΔσ − (Θ − r(V0 − ΔS0))Δt); it
+  equals the spec form at r = 0. Implemented in `dlab.attribution.identification` (R2, R5, R6; fix round R4-IG-01);
+  the test oracle `_p8_oracle.ident` uses the same residual. Related note (no separate id): the financed y above omits
+  the short-stock dividend; the fully financed hedge is ΔV − ΔΔS − (rV0 − bΔS0)Δt, which differs by +qΔS0Δt. Only
+  R3 (y/V) uses y, and it keeps the contract-literal y with the pair-dependent offset +qΔS0Δt/V0 documented as a
+  limitation (owner question in CHANGELOG v0.9.0).
+
+### Review-round clarifications (2026-11-30; no new id, counts unchanged)
+
+From the Phase 8 build (builder B6) and the review / fix round. They sharpen evidence or correction text of entries
+above and add no numbered entry.
+
+- **GV-12:** the R1 max|β − 1| in a noiseless constant-σ BS world is a sample statistic of the omitted Taylor
+  remainder, and single-seed values understate it. Over 200 seeds at n 20000 (oracle world, vega column dropped) the
+  median / 99th percentile / maximum are 3.60e-4 / 1.39e-3 / 1.86e-3 at 5 min, 1.18e-3 / 4.90e-3 / 6.36e-3 at 1 h and
+  3.24e-3 / 1.24e-2 / 1.54e-2 at 1 d; the library world at seed 12345 gives 8.4e-5 / 2.82e-3 / 4.74e-3. Tolerances
+  are set from the seed distribution (2.5e-3 / 8e-3 / 2e-2), and a higher-order design (speed, charm and color
+  columns added) brings Δ, Γ and Θ within 1e-4 / 1e-3 / 5e-3 of 1 (oracle maximum over 50 seeds 3.8e-5 / 4.5e-4 /
+  2.8e-3).
+- **BA-18:** the ATM closed form σ_N = (C/DF)·√(2π/T) is exact only at F = K. Choosing it from an absolute moneyness
+  band alone is wrong when σ_T is of the size of the band: such cells returned a vol 6–12% wrong coded "ok" (review
+  R1-BA-01). `vol.implied.implied_normal_vol` takes the closed form only when |F − K| is also ≤ 1e-14·v·√(2π) (v the
+  time value) and solves every other cell by Newton.
+- **MK-10:** the exact i.i.d. compounding formulas cancel in floating point (two powers of about 1.22 are subtracted).
+  Computed as μ_k = expm1(k·log1p(μ)) and Σ_k = G^k·expm1(k·log1p(σ/G)) with G = (1 + μ_i)(1 + μ_j), the m 4e-4,
+  s 0.01, k 252 example is E 0.10603311665110604, V 0.031192247903151126 (exact rational arithmetic, rounded once);
+  the float form loses about three digits (up to 1e-12 relative in V; review R2-5).

@@ -16,7 +16,7 @@ Regressions (spec §3.7; OLS, HAC, VIF, condition numbers and partial R^2 only t
     R2  per horizon and bucket B (moneyness x maturity): through-origin OLS of
         resid = dV - delta dS - vega dsigma - theta dt on x = 1/2 dS^2 -> gamma_hat_B with its SE;
         gamma_bs_B = bucket mean of the pair gammas; Corr_B(gamma_hat, gamma_bs) over the fitted buckets.
-        Corrected spec math (review finding R4-IG-01; ERRATA entry pending): spec §3.7 writes
+        Corrected spec math (review finding R4-IG-01; ERRATA GV-35): spec §3.7 writes
         resid = y - vega dsigma - theta dt with the FINANCED y = dV - delta dS - r0 (V0 - delta S0) dt, but the
         BSM theta already holds the carry, theta = r V - b S delta - 1/2 sigma^2 S^2 gamma (ERRATA GP-03), so
         the spec residual counts the financing twice (resid ~ 1/2 gamma dS^2 - r0 (V0 - delta S0) dt) and
@@ -68,7 +68,7 @@ Units
 
 Sources: SPEC_GREEKS_DISTRIBUTIONS_VOLFORECAST §3.6, §3.7 R1-R6, §6 A5-A7, §7.3 U4, §9.1; catalog GV.C08
     (R6), GV.C09, GV.C10; Phase 8 interface contract §0.3 ID1, ID4-ID8, §7.1, §7.2 (ID-G2 ... ID-G8, ID-G10);
-    ERRATA GP-03, GV-05, GV-12, GV-14, GV-30; review findings R4-IG-01 (R2 residual), R4-IG-02 (R3 zero
+    ERRATA GP-03, GV-05, GV-12, GV-14, GV-30, GV-35; review findings R4-IG-01 (R2 residual), R4-IG-02 (R3 zero
     prices), R4-IG-03 (shared SkewBeta rule). Tag [M] (regressions), [R-exact] (Bonferroni / BH arithmetic).
 
 Limitations
