@@ -25,7 +25,9 @@ import numpy as np
 import pytest
 
 from dlab.econometrics.regression import RollingOLS, rolling_ols
-from dlab.statarb.hedge_ratios import rolling_ols as statarb_rolling_ols
+# Phase 8 G5a-start: statarb.rolling_ols now delegates to this function (EC7), so the wiring cross-check is the
+# frozen legacy loop (7d54a27) of the Phase 8 oracle, otherwise it would be tautological
+from dlab.tests._p8_oracle.statarb import legacy_rolling_ols as statarb_rolling_ols
 from dlab.tests._helpers import assert_close
 from dlab.tests._p6_oracle import econ
 

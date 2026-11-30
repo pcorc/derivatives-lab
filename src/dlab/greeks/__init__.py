@@ -23,10 +23,24 @@ from .units import ConventionSet, DisplayGreeks, from_display, hedge_flow, to_di
 from . import surfaces, shadow  # noqa: E402,I001  (Phase 6 contract §12; after bsm / units)
 from .shadow import ShadowGreeks, SpotVolBeta, shadow_greeks, trailing_spot_vol_beta
 from .surfaces import GreekSurface, book_surface, option_surface, structure_surface
+from . import regimes  # noqa: E402,I001  (Phase 8 §12.1; after surfaces / shadow)
+from .regimes import (  # noqa: E402,I001
+    RegimeMap,
+    RegimeTimeline,
+    flip_ratio,
+    flip_tau,
+    regime_map,
+    regime_timeline,
+    sigma_sigma_from_d,
+)
+from .surfaces import book_shadow_surface, option_shadow_surface  # noqa: E402,I001
 
 __all__ = [
     "bsm", "numerical", "units", "numerical_greeks", "BumpConfig",
     "ConventionSet", "DisplayGreeks", "to_display", "from_display", "hedge_flow",
     "surfaces", "shadow", "GreekSurface", "option_surface", "book_surface", "structure_surface",
     "ShadowGreeks", "shadow_greeks", "SpotVolBeta", "trailing_spot_vol_beta",
+    # Phase 8 (contract §8, §12.1): regimes [HEUR] and the shadow surfaces
+    "regimes", "flip_ratio", "flip_tau", "sigma_sigma_from_d", "regime_map", "RegimeMap",
+    "regime_timeline", "RegimeTimeline", "option_shadow_surface", "book_shadow_surface",
 ]

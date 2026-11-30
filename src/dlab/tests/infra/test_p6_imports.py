@@ -51,7 +51,8 @@ P6_PACKAGES = ("econometrics", "distributions", "volforecast", "roughvol")
 #: contract §11 / §12: package -> submodule names (public ones in __init__ import order)
 SUBMODULES = {
     "econometrics": ("covariance", "regression", "timeseries_tests", "garch_spec"),
-    "distributions": ("laws", "pricing", "smile"),
+    "distributions": ("laws", "pricing", "smile",
+                      "catalog", "relationships", "sampling"),  # Phase 8 G0 (stubs until B8)
     "volforecast": ("base", "innovations", "recursions", "estimation", "garch", "ewma", "evaluation",
                     "bridge", "providers", "vrp"),
     "roughvol": ("fbm", "rfsv", "scaling", "bias", "adapters", "forecast", "benchmarks", "evaluate",
@@ -60,7 +61,8 @@ SUBMODULES = {
 #: contract §11: the submodule names no package may re-export a function under
 SUBMODULE_NAMES = {
     "econometrics": ("regression", "covariance", "timeseries_tests", "garch_spec"),
-    "distributions": ("laws", "pricing", "smile"),
+    "distributions": ("laws", "pricing", "smile",
+                      "catalog", "relationships", "sampling"),  # Phase 8 G0 (stubs until B8)
     "volforecast": ("base", "innovations", "recursions", "garch", "ewma", "estimation", "evaluation",
                     "bridge", "providers", "vrp"),
     "roughvol": ("fbm", "scaling", "rfsv", "forecast", "benchmarks", "evaluate", "longmemory",
@@ -75,13 +77,17 @@ EXPORTS = {
         "ewma_cov", "EWMACov", "psd_repair", "PSDRepair", "StatTestResult", "adf", "kpss",
         "ljung_box", "arch_lm", "engle_granger", "mackinnon_pvalue", "mackinnon_crit", "acf",
         "acovf", "yule_walker", "levinson_durbin", "prefit_ladder", "spec_search",
-        "SpecSearchResult"),
+        "SpecSearchResult",
+        "ols_multi", "MultiOLS"),  # Phase 8 G10 (contract §12.1): appended
     # "laws, the protocol, ..." (the protocol is laws.StandardizedLaw)
     "distributions": (
         "StandardizedLaw", "Normal", "Laplace", "StudentT", "TruncatedStudentT",
         "PoissonNormalMixture", "Cauchy", "std_normal_logpdf", "std_t_logpdf",
         "InadmissibleLawError", "law_price", "law_smile", "smile_from_prices", "LawSmile",
-        "compare_laws", "LawComparison"),
+        "compare_laws", "LawComparison",
+        # Phase 8 G10 (contract §12.1): the Track D graph names, appended
+        "NodeSpec", "NODES", "node", "EdgeSpec", "EDGES", "EDGE_TYPES", "RelationshipGraph",
+        "relationship_graph", "sample_node", "EdgeVerdict", "verify_edge", "verify_graph"),
     "volforecast": (
         "ForecastResult", "FitResult", "FilterResult", "ForecastInput", "VolModel", "Forecaster",
         "PForecastProvider", "session_date", "expected_total_variance", "GarchSpec",
@@ -103,6 +109,9 @@ GREEKS_P2 = ("bsm", "numerical", "units", "numerical_greeks", "BumpConfig", "Con
 GREEKS_P6 = ("surfaces", "shadow", "GreekSurface", "option_surface", "book_surface",
              "structure_surface", "ShadowGreeks", "shadow_greeks", "SpotVolBeta",
              "trailing_spot_vol_beta")
+#: Phase 8 G10 (contract §12.1): appended after the Phase 6 names
+GREEKS_P8 = ("regimes", "flip_ratio", "flip_tau", "sigma_sigma_from_d", "regime_map", "RegimeMap",
+             "regime_timeline", "RegimeTimeline", "option_shadow_surface", "book_shadow_surface")
 LADDER_EXPORTS = ("QuoteLadder", "LadderPricer", "LadderArbitrageError")
 #: the "generic" GARCH functions stay namespaced (§12)
 NAMESPACED_ONLY = {"volforecast": ("fit", "forecast", "simulate", "filter_variance")}
@@ -236,7 +245,7 @@ def test_package_all_is_the_contract_export_list(pkg):
 
 def test_greeks_appends_surfaces_and_shadow():
     import dlab.greeks as G
-    assert tuple(G.__all__) == GREEKS_P2 + GREEKS_P6
+    assert tuple(G.__all__) == GREEKS_P2 + GREEKS_P6 + GREEKS_P8  # Phase 8 G10: GREEKS_P8 appended
     assert isinstance(G.surfaces, types.ModuleType) and G.surfaces.__name__ == "dlab.greeks.surfaces"
     assert isinstance(G.shadow, types.ModuleType) and G.shadow.__name__ == "dlab.greeks.shadow"
     for name in GREEKS_P6[2:]:

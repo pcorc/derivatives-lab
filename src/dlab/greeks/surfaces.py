@@ -939,3 +939,239 @@ def structure_surface(structure, pricer, *, as_of, spot_grid, y_axis, y_grid,
     return MappingProxyType({
         k: dataclasses.replace(s, diagnostics={**s.diagnostics, "pricer": info})
         for k, s in out.items()})
+
+
+# --------------------------------------------------------------------------------------------- #
+# Phase 8 (GR2, [X]): shadow Delta / Gamma surfaces (appended; the functions above are unchanged)
+# --------------------------------------------------------------------------------------------- #
+#: the shadow surface fields (Phase 8 contract §8.1, GR2)
+SHADOW_FIELDS = ("delta_shadow", "gamma_shadow")
+__all__ += ["SHADOW_FIELDS", "option_shadow_surface", "book_shadow_surface"]
+
+_SHADOW_SOURCE = {"delta_shadow": "delta", "gamma_shadow": "gamma"}
+_SHADOW_INPUTS = ("delta", "gamma", "vega", "vanna", "volga")
+_SHADOW_SUFFIX = "_shadow"
+_SHADOW_RAW_UNITS = {
+    "delta_shadow": "dV/dS along sigma(S) = sigma0 + beta (S - S0)/S0 (total derivative at the cell): price "
+                    "units per 1 unit of spot",
+    "gamma_shadow": "d2V/dS2 along sigma(S) = sigma0 + beta (S - S0)/S0 (total derivative at the cell): price "
+                    "units per (1 unit of spot)^2",
+}
+_SHADOW_NOTE = ("shadow Greeks (GV-05): Delta_sh = Delta + (s/S) vega, Gamma_sh = Gamma + 2 (s/S) vanna + "
+                "(s/S)^2 volga with one spot-vol beta s per underlying; each cell is the local total "
+                "derivative along sigma(S) = sigma0 + s (S - S0)/S0 at that cell, while the surface itself "
+                "is priced sticky strike (every cell at its frozen sigma); smile-aware sticky-moneyness "
+                "surfaces along the spot axis are not implied (owner-gated, deferred)")
+
+
+def _shadow_beta(beta: Any) -> tuple[float, str, str, str | None, dict[str, Any]]:
+    """(beta, beta label, beta_source, rule, provenance) of ``spot_vol_beta`` (GR2 / ID5): a real number
+    ("P", "float"), a ``greeks.shadow.SpotVolBeta`` (its latest; "P", "spot_vol_beta") or a duck-typed
+    ``vol.surface.SkewBeta`` (``.rule``, ``.beta``, ``.measures["beta"]``; relabelled with that Q-model
+    smile-dynamics label, "skew"). Anything else raises ValueError naming spot_vol_beta."""
+    from .shadow import SpotVolBeta
+
+    if beta is None:
+        raise ValueError("spot_vol_beta is required for a shadow surface: a real number (labelled 'P'), a "
+                         "SpotVolBeta or a SkewBeta with its smile-dynamics rule (ERRATA GV-30)")
+    if isinstance(beta, SpotVolBeta):
+        v = float(beta.latest)
+        if not np.isfinite(v):
+            raise ValueError("spot_vol_beta: the SpotVolBeta holds no finite estimate (latest is NaN)")
+        return v, validate_measure(beta.measure), "spot_vol_beta", None, {
+            "latest_index": int(beta.latest_index), **dict(beta.provenance)}
+    if isinstance(beta, (str, bytes)) or _is_bool(beta):
+        raise ValueError(f"spot_vol_beta must be a real number, a SpotVolBeta or a SkewBeta, got {_short(beta)}")
+    if isinstance(beta, (int, float, np.integer, np.floating)) or (isinstance(beta, np.ndarray)
+                                                                  and beta.ndim == 0):
+        v = float(as_float_array(beta, "spot_vol_beta"))
+        if not np.isfinite(v):
+            raise ValueError(f"spot_vol_beta must be finite, got {v!r}")
+        return v, "P", "float", None, {"source": "given"}
+    if isinstance(beta, (list, tuple, np.ndarray)):
+        raise ValueError(f"spot_vol_beta must be ONE beta per underlying (a scalar), got {_short(beta)}")
+    rule = getattr(beta, "rule", None)
+    measures = getattr(beta, "measures", None)
+    if not (isinstance(rule, str) and rule.strip()):
+        raise ValueError(f"spot_vol_beta: a skew-implied beta must name its smile-dynamics rule (.rule, a "
+                         f"non-empty string; ERRATA GV-30), got {_short(beta)}")
+    if not (isinstance(measures, Mapping) and "beta" in measures):
+        raise ValueError(f"spot_vol_beta: a skew-implied beta must carry .measures['beta'] (its "
+                         f"'Q-model:smile_dynamics:<rule>' label), got {_short(beta)}")
+    labs = measures["beta"]
+    labs = (labs,) if isinstance(labs, str) else tuple(labs)
+    if len(labs) != 1:
+        raise ValueError(f"spot_vol_beta.measures['beta'] must hold one label, got {_short(labs)}")
+    label = validate_measure(labs[0])
+    raw = getattr(beta, "beta", None)
+    if raw is None or _is_bool(raw) or np.ndim(raw) != 0:
+        raise ValueError(f"spot_vol_beta.beta must be one real number, got {_short(raw)}")
+    v = float(as_float_array(raw, "spot_vol_beta.beta"))
+    if not np.isfinite(v):
+        raise ValueError(f"spot_vol_beta.beta must be finite, got {v!r}")
+    return v, label, "skew", rule, {"rule": rule, "tau": getattr(beta, "tau", None),
+                                    "K": getattr(beta, "K", None), "skew": getattr(beta, "skew", None)}
+
+
+def _shadow_keys(fields: Any, kind: Any, conventions: ConventionSet) -> tuple[str, ...]:
+    """Surface keys: raw -> subset of SHADOW_FIELDS; display -> '<display key>_shadow' for every display key
+    built from delta / gamma (a SHADOW_FIELDS entry expands to all of its keys, in DISPLAY_KEYS order)."""
+    if not (isinstance(kind, str) and kind in KINDS):
+        raise ValueError(f"kind must be one of {KINDS}, got {_short(kind)}")
+    if isinstance(fields, str):
+        seq: tuple = (fields,)
+    else:
+        try:
+            seq = tuple(fields)
+        except TypeError:
+            raise ValueError(f"fields must be a shadow field name or a sequence of names, got "
+                             f"{_short(fields)}") from None
+    if not seq:
+        raise ValueError("fields must name at least one shadow field")
+    active = _units.display_units(conventions, "sigma")
+    allowed = {k + _SHADOW_SUFFIX: k for k in _units.DISPLAY_KEYS
+               if k in active and _units.DISPLAY_SOURCES[k] in ("delta", "gamma")}
+    keys: list[str] = []
+    for f in seq:
+        if not isinstance(f, str):
+            raise ValueError(f"fields entries must be strings, got {_short(f)}")
+        if kind == "raw":
+            if f not in SHADOW_FIELDS:
+                raise ValueError(f"fields: {f!r} is not a shadow field (kind='raw' takes {SHADOW_FIELDS})")
+            add = [f]
+        elif f in SHADOW_FIELDS:
+            add = [k for k, d in allowed.items() if _units.DISPLAY_SOURCES[d] == _SHADOW_SOURCE[f]]
+        elif f in allowed:
+            add = [f]
+        else:
+            raise ValueError(f"fields: unknown shadow display key {f!r} (kind='display' takes {SHADOW_FIELDS} "
+                             f"and {tuple(allowed)})")
+        for k in add:
+            if k not in keys:
+                keys.append(k)
+    return tuple(keys)
+
+
+def _shadow_out(base: Mapping[str, GreekSurface], keys: tuple[str, ...], kind: str, *, beta: float,
+                beta_label: str, source: str, rule: str | None, provenance: dict[str, Any],
+                conventions: ConventionSet) -> Mapping[str, GreekSurface]:
+    """Shadow surfaces from the summed raw (delta, gamma, vega, vanna, volga) surfaces ``base``."""
+    from .shadow import shadow_greeks
+
+    ref = base["gamma"]
+    labels = (ref.measure,) if ref.measure is not None else tuple(ref.measures["values"])
+    q_labels = [lab for lab in labels if lab.startswith("Q")]
+    if not q_labels:
+        raise ValueError(f"shadow Greeks need a pricing (Q) label on the Greeks, got {labels}")
+    shape = ref.values.shape
+    SS = np.broadcast_to(ref.x[:, None], shape)
+    gv = GreekVector(delta=base["delta"].values, gamma=base["gamma"].values, vega=base["vega"].values,
+                     vanna=base["vanna"].values, volga=base["volga"].values, vega_kind="sigma")
+    with np.errstate(all="ignore"):
+        sh = shadow_greeks(gv, spot=SS, beta=beta, greeks_measure=q_labels[0])
+    vals = {"delta_shadow": np.asarray(sh.delta_shadow, dtype=np.float64),
+            "gamma_shadow": np.asarray(sh.gamma_shadow, dtype=np.float64)}
+    measures = {"values": tuple(dict.fromkeys(labels + (beta_label,)))}
+    if kind == "display":
+        disp_keys = tuple(k[: -len(_SHADOW_SUFFIX)] for k in keys)
+        dv = _display({"delta": vals["delta_shadow"], "gamma": vals["gamma_shadow"]}, disp_keys, SS,
+                      conventions, "sigma")
+        values = {k: dv[d] for k, d in zip(keys, disp_keys)}
+        du = _units.display_units(conventions, "sigma")
+        units = {k: f"{du[d]} [shadow, beta = {beta:g} ({source})]" for k, d in zip(keys, disp_keys)}
+        src_field = {k: _units.DISPLAY_SOURCES[d] for k, d in zip(keys, disp_keys)}
+    else:
+        values = {k: vals[k] for k in keys}
+        units = {k: f"{_SHADOW_RAW_UNITS[k]}, times signed units N (summed over positions) [shadow, beta = "
+                    f"{beta:g} ({source})]" for k in keys}
+        src_field = {k: _SHADOW_SOURCE[k] for k in keys}
+    out: dict[str, GreekSurface] = {}
+    for k in keys:
+        b = base[src_field[k]]
+        v = values[k]
+        diag = dict(b.diagnostics)
+        nan_b = int(np.count_nonzero(np.isnan(b.values)))
+        nan_v = int(np.count_nonzero(np.isnan(v)))
+        counts = dict(b.diagnostics.get("nan_cells", {}))
+        if nan_v > nan_b:
+            counts["shadow_input_nan"] = nan_v - nan_b
+        diag.update({
+            "nan_cells": counts, "beta": beta, "beta_label": beta_label, "beta_source": source, "rule": rule,
+            "beta_provenance": provenance, "shadow_note": _SHADOW_NOTE,
+            "eta_note": sh.diagnostics["gv05_note"], "log_path_note": sh.diagnostics["log_path_note"],
+            "greeks_labels": labels,
+        })
+        out[k] = dataclasses.replace(b, greek=k, kind=kind, values=v, units=units[k], measure=None,
+                                     measures=measures, diagnostics=diag)
+    return MappingProxyType(out)
+
+
+def option_shadow_surface(S_grid, K, T, r, sigma, q=0.0, right="call", *, spot_vol_beta, y_axis="tau", y_grid,
+                          quantity=1.0, multiplier=1.0, fields=SHADOW_FIELDS, kind="display",
+                          conventions=ConventionSet(), tau_min_minutes=TAU_MIN_MINUTES_DEFAULT,
+                          sessions_per_year=SESSIONS_PER_YEAR) -> Mapping[str, GreekSurface]:
+    """Shadow Delta / Gamma surfaces of one European option (Phase 8 GR2, [X]; ERRATA GV-05, GV-30).
+
+    The raw delta, gamma, vega, vanna, volga of ``option_surface`` (same inputs, axes, clamp; N = quantity x
+    multiplier) are combined per cell by ``dlab.greeks.shadow.shadow_greeks`` with ONE spot-vol beta:
+    ``spot_vol_beta`` a real number (labelled "P"), a ``SpotVolBeta`` (its latest, "P") or a ``SkewBeta``
+    (duck-typed; unwrapped to its float and relabelled ``SkewBeta.measures["beta"]``, i.e.
+    "Q-model:smile_dynamics:<rule>", never "P"; rule recorded). kind "raw": fields from ``SHADOW_FIELDS``;
+    kind "display": "<display key>_shadow" for every ``units`` display key built from delta / gamma
+    (``units.to_display`` on a GreekVector carrying the shadow delta / gamma: the only display scaling).
+    Labels: ``measures = {"values": (greeks measure, beta label)}``; diagnostics record beta, beta_label,
+    beta_source and rule. Sticky strike along the axes (``vol_move``)."""
+    b, label, source, rule, prov = _shadow_beta(spot_vol_beta)
+    conv = _conventions(conventions)
+    keys = _shadow_keys(fields, kind, conv)
+    base = option_surface(S_grid, K, T, r, sigma, q, right, y_axis=y_axis, y_grid=y_grid, quantity=quantity,
+                          multiplier=multiplier, fields=_SHADOW_INPUTS, kind="raw", conventions=conv,
+                          tau_min_minutes=tau_min_minutes, sessions_per_year=sessions_per_year)
+    return _shadow_out(base, keys, kind, beta=b, beta_label=label, source=source, rule=rule, provenance=prov,
+                       conventions=conv)
+
+
+def book_shadow_surface(book, snapshot, *, spot_vol_beta, spot_grid, y_axis, y_grid, fields=SHADOW_FIELDS,
+                        kind="display", conventions=ConventionSet(), policy=None,
+                        tau_min_minutes=TAU_MIN_MINUTES_DEFAULT, seed=DEFAULT_SEED,
+                        sessions_per_year=SESSIONS_PER_YEAR) -> Mapping[str, GreekSurface]:
+    """Shadow Delta / Gamma surfaces of a ``dlab.exposure`` Book on ONE underlying (Phase 8 GR2, [X]).
+
+    ``book_surface`` (same snapshot, axes, policy, clamp, seed) gives the summed raw delta, gamma, vega, vanna,
+    volga; with one beta per underlying the shadow map is linear, so the book's shadow surface is
+    sum_i N_i shadow(g_i) (GR-G10). Equity rows add their delta (vega 0). A book holding more than one
+    underlying raises naming ``book``; an option row whose vol basis is not "bs_iv" (a Merton diffusion sigma,
+    a Heston sqrt(v0): a BS-IV spot-vol beta does not move it, ERRATA HP-28) raises naming ``book``.
+    ``spot_vol_beta``, fields, kind and labels as ``option_shadow_surface`` (the Greeks' labels, e.g. ("Q",
+    "traded"), followed by the beta label)."""
+    from ..core.snapshot import MarketSnapshot
+    from ..exposure.book import Book
+    from ..exposure.pricing import PricingPolicy, snapshot_states
+
+    b, label, source, rule, prov = _shadow_beta(spot_vol_beta)
+    conv = _conventions(conventions)
+    keys = _shadow_keys(fields, kind, conv)
+    if not isinstance(book, Book):
+        raise ValueError(f"book must be a dlab.exposure.book.Book, got {type(book).__name__}")
+    if not isinstance(snapshot, MarketSnapshot):
+        raise ValueError(f"snapshot must be a dlab.core.MarketSnapshot, got {type(snapshot).__name__}")
+    und = sorted(set(book.underlying_id.tolist()))
+    if len(und) > 1:
+        raise ValueError(f"book holds underlying_ids {', '.join(repr(u) for u in und)}: a shadow surface uses "
+                         "one spot-vol beta per underlying on the spot of ONE underlying (select one "
+                         "underlying's rows with Book.select)")
+    pol = PricingPolicy() if policy is None else policy
+    if not isinstance(pol, PricingPolicy):
+        raise ValueError(f"policy must be a dlab.exposure PricingPolicy or None, got {type(pol).__name__}")
+    st = snapshot_states(book, snapshot, policy=pol, allow_stale_tau=False)
+    vb = np.asarray(st["vol_basis"], dtype=str)
+    bad = book.is_option & (vb != "bs_iv")
+    if bad.any():
+        raise ValueError(f"book: {_ids(book, bad)} have vol_basis {sorted(set(vb[bad].tolist()))}; a spot-vol "
+                         "beta moves the BS implied vol only, not a model parameter (contract L11, ERRATA "
+                         "HP-28): shadow surfaces need bs_iv option rows")
+    base = book_surface(book, snapshot, spot_grid=spot_grid, y_axis=y_axis, y_grid=y_grid, fields=_SHADOW_INPUTS,
+                        kind="raw", conventions=conv, policy=policy, tau_min_minutes=tau_min_minutes,
+                        seed=seed, sessions_per_year=sessions_per_year)
+    return _shadow_out(base, keys, kind, beta=b, beta_label=label, source=source, rule=rule, provenance=prov,
+                       conventions=conv)

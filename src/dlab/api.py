@@ -7,22 +7,37 @@ Purpose
 Validation (plan Phase 1; no silent defaults, no plausible-looking wrong numbers)
     * an unknown ``model`` raises ValueError before anything else;
     * exercise style must match the model: American style on a European-only model
-      (black_scholes, monte_carlo, merton, heston) raises ValueError, and so does European style on
-      an American-only model (baw, bjs; previously a European Option silently received the
-      American price there, e.g. put S = K = 100, r = 8%, sigma = 20%, T = 1: baw 5.2913 vs
-      European 4.4175);
+      (black_scholes, monte_carlo, merton, heston, bachelier) raises ValueError, and so does
+      European style on an American-only model (baw, bjs; previously a European Option
+      silently received the American price there, e.g. put S = K = 100, r = 8%, sigma = 20%,
+      T = 1: baw 5.2913 vs European 4.4175);
     * models that need a Black-Scholes volatility (black_scholes, binomial, monte_carlo,
       finite_difference, baw, bjs, merton) raise ValueError naming the model when
       ``market.sigma is None`` (previously: silent NaN for black_scholes, TypeError elsewhere);
     * model parameters with no market-implied value must be passed explicitly: Heston needs
-      kappa, theta, xi, rho, v0 and Merton needs lam, mu_j, delta. A missing one raises ValueError
-      listing every missing name; the textbook defaults in the functional APIs are never used here;
-    * array inputs: black_scholes, binomial and finite_difference broadcast over every input.
-      monte_carlo, merton, heston, baw and bjs vectorize over the strike only; a non-scalar spot,
-      expiry, rate, div_yield or (except heston, which ignores it) sigma raises ValueError naming
-      the model, the field and the broadcasting models (previously a raw numpy TypeError, or a
+      kappa, theta, xi, rho, v0, Merton needs lam, mu_j, delta and Bachelier needs sigma_n. A
+      missing one raises ValueError listing every missing name; the textbook defaults in the
+      functional APIs are never used here;
+    * array inputs: black_scholes, binomial, finite_difference and bachelier broadcast over every
+      input. monte_carlo, merton, heston, baw and bjs vectorize over the strike only; a
+      non-scalar spot, expiry, rate, div_yield or (except heston, which ignores it) sigma raises
+      ValueError naming the model, the field and the broadcasting models (previously a raw numpy TypeError, or a
       numpy-version-dependent DeprecationWarning for one-element arrays).
     Inputs themselves are validated by ``Option`` / ``Market`` and by each pricer.
+
+Bachelier route (Phase 8 contract BA9)
+    ``model="bachelier"`` prices with ``dlab.models.bachelier.price`` in discounted spot space
+    (F = S e^{(r - q)T}, V = e^{-rT} c(F)); European only. Its volatility is the NORMAL vol
+    ``sigma_n`` (price units per sqrt(year)), a required keyword: ``dlab.price(option, market,
+    model="bachelier", sigma_n=...)``; a missing ``sigma_n`` raises naming it, and a Market with
+    ``sigma`` set raises naming ``market.sigma`` (a lognormal decimal vol is never reinterpreted as
+    a normal vol). It broadcasts like black_scholes (array spot, expiry, rate, div_yield and
+    ``sigma_n``); the R1 rule uses ``sigma_n`` in place of ``market.sigma``. Option refuses K <= 0
+    and Market refuses S < 0, so this route is K > 0, S >= 0; negative strikes or levels use the
+    functional (``bachelier.price(..., allow_nonpositive_strike=True)``) or research
+    (``bachelier.price_forward``) API. Greeks: ``vega_kind="normal_sigma"``; measure
+    "Q-model:bachelier", model_id "bachelier". Other keywords (``higher_order``,
+    ``allow_nonpositive_strike``) pass through to the pricer.
 
 Randomness (owner decision R3, Phase 2)
     ``model="monte_carlo"`` forwards ``seed=`` to ``monte_carlo.price``, whose default is
@@ -44,7 +59,8 @@ Sources: IMPLEMENTATION_PLAN §1.2 (row ``api.py, market.py``: "Market.sigma=Non
     (BS) or TypeError; Heston silently uses default params"); docs/conventions.md §5 (input policy,
     randomness via seed=); Phase 1 review findings r1[0] (European on an American-only model),
     r1[5] (Monte Carlo seed), r7[9] (array inputs on strike-only models); Phase 2 interface
-    contract §0 (R1, R3), §1 (D-measure), §9.
+    contract §0 (R1, R3), §1 (D-measure), §9; Phase 8 interface contract §0.3 BA9 (the Bachelier
+    route), §2.1.
 
 Limitations
     * Heston ignores ``market.sigma`` (its volatility state is v0); a sigma set on the Market is
@@ -64,6 +80,7 @@ from .core.market import Market
 from .core.result import PricingResult
 from .models import (
     approximations,
+    bachelier,
     binomial,
     black_scholes,
     finite_difference,
@@ -73,15 +90,17 @@ from .models import (
 )
 
 _MODELS = ("black_scholes", "binomial", "monte_carlo", "finite_difference", "baw", "bjs",
-           "merton", "heston")
-_EUROPEAN_ONLY = {"black_scholes", "monte_carlo", "merton", "heston"}
+           "merton", "heston", "bachelier")
+_EUROPEAN_ONLY = {"black_scholes", "monte_carlo", "merton", "heston", "bachelier"}
 _AMERICAN_ONLY = {"baw", "bjs"}
-_BROADCASTING = ("black_scholes", "binomial", "finite_difference")  # array S, T, r, q, sigma
+_BROADCASTING = ("black_scholes", "binomial", "finite_difference",
+                 "bachelier")  # array S, T, r, q, sigma (bachelier: sigma_n)
 _NEEDS_SIGMA = {"black_scholes", "binomial", "monte_carlo", "finite_difference", "baw", "bjs",
                 "merton"}
 _REQUIRED_PARAMS = {
     "heston": ("kappa", "theta", "xi", "rho", "v0"),
     "merton": ("lam", "mu_j", "delta"),
+    "bachelier": ("sigma_n",),
 }
 
 
@@ -113,9 +132,10 @@ def price(
     """Price an Option against a Market with the chosen model family.
 
     model in {'black_scholes', 'binomial', 'monte_carlo',
-              'finite_difference', 'baw', 'bjs', 'merton', 'heston'}.
+              'finite_difference', 'baw', 'bjs', 'merton', 'heston', 'bachelier'}.
     Extra **params flow to the model (e.g. steps=, n_paths=, seed=). Heston requires
-    kappa, theta, xi, rho, v0 and Merton requires lam, mu_j, delta explicitly.
+    kappa, theta, xi, rho, v0, Merton requires lam, mu_j, delta and Bachelier requires sigma_n
+    (normal vol, price units per sqrt(year); market.sigma must be None) explicitly.
     American style needs 'binomial', 'finite_difference', 'baw' or 'bjs'; 'baw' and 'bjs' price
     American style only. Monte Carlo is reproducible by default (seed=DEFAULT_SEED = 0);
     seed=None draws fresh entropy recorded in diagnostics["seed"].
@@ -126,7 +146,9 @@ def price(
     """
     res = _dispatch(option, market, model, greeks, params)
     used = [market.spot, option.strike, option.expiry, market.rate, market.div_yield]
-    if model != "heston":       # heston ignores market.sigma
+    if model == "bachelier":    # its vol is params["sigma_n"] (market.sigma is refused, BA9)
+        used.append(params["sigma_n"])
+    elif model != "heston":     # heston ignores market.sigma
         used.append(market.sigma)
     scalar = all_scalar(*used)
     shape = None if scalar else np.broadcast_shapes(*(np.shape(x) for x in used if x is not None))
@@ -151,6 +173,12 @@ def _dispatch(option: Option, market: Market, model: str, greeks: bool,
         )
     if model in _NEEDS_SIGMA and market.sigma is None:
         raise ValueError(f"model '{model}' needs a volatility: market.sigma is None")
+    if model == "bachelier" and market.sigma is not None:
+        raise ValueError(
+            "model 'bachelier' takes its normal vol from sigma_n= (price units per sqrt(year)); "
+            "market.sigma must be None (it is a lognormal decimal vol, never reinterpreted as a "
+            "normal vol)"
+        )
     missing = [p for p in _REQUIRED_PARAMS.get(model, ()) if p not in params]
     if missing:
         raise ValueError(
@@ -177,4 +205,8 @@ def _dispatch(option: Option, market: Market, model: str, greeks: bool,
     if model == "merton":
         return merton.price(S, K, T, r, market.sigma, q, right=right,
                             greeks=greeks, **params)
+    if model == "bachelier":
+        rest = {k: v for k, v in params.items() if k != "sigma_n"}
+        return bachelier.price(S, K, T, r, params["sigma_n"], q, right=right, greeks=greeks,
+                               **rest)
     return heston.price(S, K, T, r, q, right=right, greeks=greeks, **params)

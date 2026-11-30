@@ -116,7 +116,18 @@ Input policy (contract §0.2 D-inf, EC2)
     restriction as (k,), finite real, no zero row, full row rank, 1 ≤ q ≤ k; r (q,) finite real (a scalar
     when q = 1), default 0; each refusal names R or r.
 
+Multi-response OLS (Phase 8 append, builder B5; contract §0.3 SA2, §6.1) [X]
+    ols_multi(Y, X, *, add_constant=True, missing="raise", measure="P") -> MultiOLS: the coefficients
+    B = argmin ‖Y − XB‖_F (k, m), residuals E = Y − XB (n, m) and per-column R² (m,) of m responses on ONE design,
+    by the same pivoted QR on unit-norm columns and the same rank rule as ``ols`` (``_qr_solve_multi``, a
+    multi-column twin of ``_qr_solve``, which is unchanged), so each column equals ``ols(Y[:, j], X)`` to
+    rounding. R² centred with a constant column, uncentred otherwise (NaN where TSS = 0). Point estimates only
+    (no covariance, SE or tests: use ``ols`` per column for inference). ``missing="drop"`` drops every row with a
+    NaN in Y or X (recorded); ±inf raises naming the argument; bools refused. Used by
+    ``statarb.factors.factor_residuals`` (a per-name ``ols`` loop costs about 0.75 ms per name and call).
+
 Sources: Phase 6 interface contract §0.3 EC1–EC4, EC8, GS7, §0.5, §2.1, §2.4, §3.1 (``StatTestResult``);
+    Phase 8 interface contract §0.3 SA2, §6.1, §6.2 SA-G17 (``ols_multi``);
     SPEC_GREEKS §3.7 (Newey-West with the overlapping-observation correction, clustering by date; R4
     multicollinearity diagnostics), §9.1; SPEC_DERIVATIVES_LAB §3.10; catalog GV.C09 (VIF, condition number,
     partial R²); IMPLEMENTATION_PLAN §1.5, §2.2; ERRATA GV-12 (rank deficiency of the BS-world design); Newey
@@ -154,7 +165,7 @@ from .covariance import (
 )
 
 __all__ = ["COV_TYPES", "MISSING_POLICIES", "OLSResult", "ols", "RollingOLS", "rolling_ols", "vif",
-           "condition_number", "partial_r2", "wald_test"]
+           "condition_number", "partial_r2", "wald_test", "MultiOLS", "ols_multi"]
 
 #: covariance types of ``ols``
 COV_TYPES: tuple[str, ...] = ("classical", "HC0", "HC1", "HAC", "cluster")
@@ -868,3 +879,146 @@ def wald_test(result: Any, R: Any, r: Any = None) -> StatTestResult:
     return StatTestResult(name="wald", statistic=W, pvalue=p, lags=None, nobs=res.nobs, regression=None,
                           null_hypothesis=f"R beta = r ({q} linear restriction(s) on {res.names})",
                           measure=res.measure, diagnostics=diagnostics)
+
+
+# --------------------------------------------------------------------------------------------- #
+# ols_multi (Phase 8 append, builder B5; contract §0.3 SA2): m responses on one design
+# --------------------------------------------------------------------------------------------- #
+_MULTI_UNITS: Mapping[str, str] = MappingProxyType({
+    "params": "units of column j of Y per unit of the design column (row = design column named by `names`, "
+              "column = response)",
+    "resid": "units of the matching column of Y",
+    "r2": "dimensionless (per response)",
+    "nobs": "observations",
+    "k": "design columns",
+    "m": "responses",
+})
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class MultiOLS:
+    """Least-squares fit of m responses on one design (module docstring, "Multi-response OLS").
+
+    params (k, m): column j holds the coefficients of response j (row order = ``names``); resid (n, m); r2 (m,)
+    (centred with a constant column, uncentred otherwise; NaN where TSS = 0); nobs, k, m (ints); names (k,);
+    measure; units; diagnostics (rank, condition, has_constant, r2_kind, n_dropped, dropped_rows, missing).
+    Point estimates only. Arrays are read-only copies; eq=False; outside R1.
+    """
+
+    params: np.ndarray
+    resid: np.ndarray
+    r2: np.ndarray
+    nobs: int
+    k: int
+    m: int
+    names: tuple[str, ...]
+    measure: str = "P"
+    units: Mapping[str, str] = _MULTI_UNITS
+    diagnostics: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        put = object.__setattr__
+        for f in ("params", "resid", "r2"):
+            put(self, f, _ro_array(getattr(self, f)))
+        for f in ("nobs", "k", "m"):
+            put(self, f, _int_arg(getattr(self, f), f"MultiOLS.{f}", lo=1))
+        put(self, "names", tuple(str(s) for s in self.names))
+        if (self.params.shape != (self.k, self.m) or self.resid.shape != (self.nobs, self.m)
+                or self.r2.shape != (self.m,) or len(self.names) != self.k):
+            raise ValueError("MultiOLS: params must be (k, m), resid (nobs, m), r2 (m,) and names (k,)")
+        put(self, "measure", validate_measure(self.measure))
+        put(self, "units", MappingProxyType({str(a): str(b) for a, b in self.units.items()}))
+        put(self, "diagnostics", _freeze(dict(self.diagnostics)))
+
+
+def _qr_solve_multi(X: np.ndarray, Y: np.ndarray, names: tuple[str, ...]) -> np.ndarray:
+    """B (k, m) from the pivoted QR of the unit-norm columns of X (the ``_qr_solve`` rule, column by column of
+    Y in one triangular solve); raises on rank deficiency naming the degenerate design column(s)."""
+    n, k = X.shape
+    norms = np.sqrt(np.einsum("ij,ij->j", X, X))
+    scale = np.where(norms > 0.0, norms, 1.0)
+    Q, R, piv = linalg.qr(X / scale, mode="economic", pivoting=True, check_finite=False)
+    d = np.abs(np.diag(R))
+    tol = max(n, k) * np.finfo(np.float64).eps * (d[0] if d.size else 0.0)
+    rank = int(np.count_nonzero(d > tol))
+    if rank < k or not np.all(norms > 0.0):
+        bad = sorted(set(int(j) for j in piv[rank:]) | set(int(j) for j in np.flatnonzero(norms == 0.0)))
+        raise ValueError(
+            f"X is rank-deficient (numerical rank {rank} of {k} columns); degenerate column(s): "
+            f"{[names[j] for j in bad]} (identically zero, constant next to the intercept, or a linear "
+            "combination of the other columns); drop the column")
+    Rinv = linalg.solve_triangular(R, np.eye(k), lower=False, check_finite=False)
+    B_piv = Rinv @ (Q.T @ Y)
+    B = np.empty((k, Y.shape[1]))
+    B[piv] = B_piv
+    return B / scale[:, None]
+
+
+def ols_multi(Y: Any, X: Any, *, add_constant: bool = True, missing: str = "raise",
+              measure: str = "P") -> MultiOLS:
+    """OLS of every column of ``Y`` (n,) or (n, m) on one design ``X`` (n,) or (n, k) (module docstring,
+    "Multi-response OLS"). ``add_constant`` (default True) prepends a "const" column; ``missing`` "raise"
+    (default) or "drop" (rows with a NaN in Y or X, recorded); ``measure`` as for ``ols``. Returns a
+    ``MultiOLS`` with params (k, m), resid (n, m), r2 (m,); a 1-D Y is one response (m = 1)."""
+    if missing not in MISSING_POLICIES:
+        raise ValueError(f"missing must be one of {MISSING_POLICIES}, got {_short(missing)}")
+    add_constant = _bool_arg(add_constant, "add_constant")
+    Y_raw, y_lab = _unwrap_series(Y)
+    X_raw, x_lab = _unwrap_series(X)
+    label = _resolve_measure(measure, [("Y", y_lab), ("X", x_lab)])
+    Yv = _numeric(Y_raw, "Y")
+    if Yv.ndim == 1:
+        Yv = Yv[:, None]
+    if Yv.ndim != 2 or Yv.shape[1] == 0:
+        raise ValueError(f"Y must be (n,) or (n, m) with m >= 1, got shape {np.shape(Y_raw)}")
+    Xv = _numeric(X_raw, "X")
+    if Xv.ndim == 1:
+        Xv = Xv[:, None]
+    if Xv.ndim != 2 or (Xv.shape[1] == 0 and not add_constant):
+        raise ValueError(f"X must be (n,) or (n, k) with k >= 1 (k = 0 only with add_constant), got shape "
+                         f"{np.shape(X_raw)}")
+    if Xv.shape[0] != Yv.shape[0]:
+        raise ValueError(f"X must have one row per row of Y ({Yv.shape[0]}), got {Xv.shape[0]} rows")
+    _refuse_inf(Yv, "Y")
+    _refuse_inf(Xv, "X")
+    col_names = _names(None, Xv.shape[1], add_constant)
+    y_nan = np.isnan(Yv).any(axis=1)
+    x_nan = np.isnan(Xv).any(axis=1)
+    bad = y_nan | x_nan
+    dropped = np.flatnonzero(bad)
+    if dropped.size:
+        if missing == "raise":
+            which = " and ".join(a for a, msk in (("Y", y_nan), ("X", x_nan)) if msk.any())
+            raise ValueError(f"{which} hold NaN in {dropped.size} row(s) (first at row {int(dropped[0])}); "
+                             "pass missing='drop' to drop them (recorded)")
+        Yv, Xv = Yv[~bad], Xv[~bad]
+    if add_constant:
+        Xv = np.column_stack([np.ones(Xv.shape[0]), Xv])
+    n, k = Xv.shape
+    if n <= k:
+        raise ValueError(f"X has {k} columns but only {n} usable rows: OLS needs more rows than columns")
+    B = _qr_solve_multi(Xv, Yv, col_names)
+    E = Yv - Xv @ B
+    ssr = np.einsum("ij,ij->j", E, E)
+    const = _has_constant(Xv)
+    if const:
+        Yc = Yv - Yv.mean(axis=0)
+        tss = np.einsum("ij,ij->j", Yc, Yc)
+    else:
+        tss = np.einsum("ij,ij->j", Yv, Yv)
+    pos = tss > 0.0
+    r2 = np.full(Yv.shape[1], np.nan)
+    r2[pos] = 1.0 - ssr[pos] / tss[pos]
+    sv = np.linalg.svd(Xv, compute_uv=False)
+    diagnostics = {
+        "rank": k,
+        "condition": float(sv[0] / sv[-1]),
+        "has_constant": const,
+        "r2_kind": "centred" if const else "uncentred",
+        "r2_undefined": tuple(int(j) for j in np.flatnonzero(~pos)),
+        "n_dropped": int(dropped.size),
+        "dropped_rows": dropped.astype(np.int64),
+        "missing": missing,
+    }
+    return MultiOLS(params=B, resid=E, r2=r2, nobs=n, k=k, m=Yv.shape[1], names=col_names, measure=label,
+                    units=_MULTI_UNITS, diagnostics=diagnostics)

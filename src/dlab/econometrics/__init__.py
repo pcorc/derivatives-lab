@@ -46,10 +46,12 @@ from .covariance import (
 )
 from .garch_spec import SpecSearchResult, spec_search
 from .regression import (
+    MultiOLS,
     OLSResult,
     RollingOLS,
     condition_number,
     ols,
+    ols_multi,
     partial_r2,
     rolling_ols,
     vif,
@@ -76,4 +78,5 @@ __all__ = [
     "EWMACov", "psd_repair", "PSDRepair", "StatTestResult", "adf", "kpss", "ljung_box", "arch_lm",
     "engle_granger", "mackinnon_pvalue", "mackinnon_crit", "acf", "acovf", "yule_walker",
     "levinson_durbin", "prefit_ladder", "spec_search", "SpecSearchResult",
+    "ols_multi", "MultiOLS",  # Phase 8 §12.1 (SA2, appended)
 ]

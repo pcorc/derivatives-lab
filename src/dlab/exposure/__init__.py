@@ -69,6 +69,16 @@ from .scenarios import (
     revalue_grid,
     revalue_scenarios,
 )
+from .p_scenarios import (  # noqa: E402,I001  (Phase 8 §12.1: after scenarios)
+    DRIFT_CONVENTIONS,
+    PShockSample,
+    VaRResult,
+    shocks_from_garch,
+    shocks_from_heston,
+    shocks_from_rfsv,
+    var_es,
+    var_report,
+)
 
 __all__ = [
     # book (§1.6)
@@ -86,4 +96,7 @@ __all__ = [
     # scenarios (§3)
     "revalue_scenarios", "revalue_grid", "ScenarioResult", "GridResult", "DEFAULT_SPOT_SHOCKS",
     "DEFAULT_VOL_SHOCKS",
+    # p_scenarios (Phase 8 contract §10, §12.1: the HP.C15 P-scenario VaR)
+    "PShockSample", "shocks_from_garch", "shocks_from_rfsv", "shocks_from_heston", "var_es", "VaRResult",
+    "var_report", "DRIFT_CONVENTIONS",
 ]

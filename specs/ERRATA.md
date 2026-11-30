@@ -14,21 +14,22 @@
 |---|---|---|---|---|---|---|
 | DO Defined-Outcome Structures | 4 | 8 | 0 | 1 | 15 | 2 |
 | GP Greek P&L Attribution | 4 | 8 | 0 | 0 | 15 | 4 |
-| GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 16 | 2 |
+| GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 20 | 2 |
 | BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 13 | 4 |
 | ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 15 | 3 |
-| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 25 | 2 |
-| HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 18 | 0 |
+| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 27 | 2 |
+| HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 19 | 0 |
 | VS Variance Swaps | 1 | 10 | 0 | 0 | 13 | 3 |
 | RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 15 | 3 |
-| BA Bachelier 1900 | 3 | 8 | 3 | 0 | 11 | 2 |
-| MK Markowitz 1952 | 2 | 9 | 0 | 0 | 13 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **169** | **29** |
+| BA Bachelier 1900 | 3 | 8 | 3 | 0 | 14 | 2 |
+| MK Markowitz 1952 | 2 | 9 | 0 | 0 | 14 | 4 |
+| **Total** | **34** | **89** | **12** | **5** | **180** | **29** |
 
 Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27),
 "Phase 4 additions" (DO-25 to DO-27), "Phase 5 additions" (BS-24, BS-25; review round ME-27, ME-28, MS-31) and
-"Phase 6 additions" (GV-23 to GV-30, RV-23 to RV-27, MS-32, DO-28) and "Phase 7 additions" (HP-30 to HP-33,
-MS-33 to MS-38, VS-24) sections below: 309 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
+"Phase 6 additions" (GV-23 to GV-30, RV-23 to RV-27, MS-32, DO-28), "Phase 7 additions" (HP-30 to HP-33,
+MS-33 to MS-38, VS-24) and "Phase 8 additions" (BA-26 to BA-28, MK-25, HP-34, MS-39, MS-40, GV-31 to GV-34)
+sections below: 320 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2473,3 +2474,158 @@ The Phase 7 independent review found code defects, not new spec errors, so it ad
   with a negative "branch maximum" (−0.2149). Corrected rule: only a local maximum (g″ < 0) ends the increasing branch;
   take the smallest positive root with g′ > 0 and a positive correction factor, else NaN with a reason
   (`dlab.vol.sabr.alpha_from_atm`, fix round).
+
+## Phase 8 additions (2026-11-30)
+
+Found while designing plan Phase 8 (reference replications and research labs: the Bachelier 1900 pricer and lab,
+Markowitz 1952 mean-variance, the Heston 1993 replication and the P-scenario VaR pipeline, the statarb factor and
+cointegration lab, the Track A identification lab, the Greeks regimes and shadow surfaces, the Track D relationship
+graph). Each item was first measured by the Phase 8 interface contract's readers and critics with their own
+numpy/scipy scripts. At wave 0 (gate G0) the lead **re-measured every number below** on numpy 2.5.5 / scipy 1.18.1
+and on numpy 1.26.4 / scipy 1.11.4, with independent numpy/scipy re-computations that import no `dlab` code:
+- own Bachelier formulas with a Brent h(m) inversion checked by quadrature;
+- an own SLSQP probe with an exact long-only support enumeration;
+- an own Heston characteristic function (the Albrecher form of Heston's Eq. 17), a composite Gauss-Legendre density
+  checked against `scipy.integrate.quad`, and cumulants by a Cauchy-contour FFT;
+- the readers' seeded designs for the AR(1), Marchenko-Pastur and identification checks;
+- exact CDF distances from `scipy.stats`, an own CRR lattice and own generalized BSM Greeks.
+
+Every value reproduced on both stacks, except where an entry says otherwise: MK-25 is version-dependent by nature,
+and MS-40 and GV-31 state their corrected numbers.
+
+The same reference computations are ported into the independent Phase 8 test oracle package
+`src/dlab/tests/_p8_oracle/` (one module per domain, self-tested in `tests/infra/test_p8_oracle_<domain>.py`; it
+imports no `dlab` code beyond the repository's earlier test oracles). The tests take their goldens from that package.
+
+Id map at kickoff, re-derived from the `**XX-NN**` entry headings at line start at the Phase 7 close-out commit
+(309 numbered entries; highest headings GV-30, RV-27, MS-38, DO-28, HP-33, VS-24, ME-28, BS-25, GP-27, MK-24,
+BA-25; next free ids BA-26, MK-25, HP-34, MS-39, GV-31, RV-28, DO-29, VS-25, ME-29, BS-26, GP-28): BA-26 … BA-28 →
+BA-26 … BA-28, MK-25 → MK-25, HP-34 → HP-34, MS-39 … MS-40 → MS-39 … MS-40, GV-31 … GV-34 → GV-31 … GV-34 (the
+Phase 7 close-out consumed no id after the drafting-time register).
+
+Notation: Bachelier σ_T = σ_N√T (a = k√t = σ_T/√(2π) in the paper's units, t in days), d = (F − K)/σ_T, φ / Φ the
+standard normal pdf / cdf. Markowitz: Σ̃ = Σ/(trace Σ/N), μ̃ = (μ − mean μ)/ptp μ (the normalized problem). Heston: κ,
+θ, ξ (vol-of-vol), ρ, v0; κ_n the n-th cumulant of x = ln(S_T/S_0). statarb: q = N/T, λ+ = σ²(1 + √q)², b the AR(1)
+slope. Relationship-graph edge numbers are those of SPEC_GREEKS_DISTRIBUTIONS_VOLFORECAST §4.1.
+
+### New entries
+
+**BA-26** · ADDITIONAL (M) · ERRATA BA-08 (the "store exact computed values … as the regression baseline" list)
+- *Issue:* BA-08's 4-dp prime baseline (0.7071, 0.4710, 0.2460 / 0.4270, 0.3322, 0.2021) does not reproduce.
+- *Evidence:* k = 5, t = 30: σ_T = 5√30·√(2π) = 68.646842. Brent root of h(m) = σ_Tφ(m/σ_T) − m(1 − Φ(m/σ_T)),
+  checked by quadrature of E[(X − m)+] (≤ 7.1e-15):
+  - h = 50 → m −37.325083, P_ex 0.706685, P_profit 0.426756;
+  - h = 25 → m 4.912440, P_ex 0.471476, P_profit 0.331511;
+  - h = 10 → m 47.266017, P_ex 0.245557, P_profit 0.202081.
+
+  Exact minus the BA-08 list: −4.15e-4, +4.76e-4, −4.43e-4 / −2.44e-4, −6.89e-4, −1.92e-5. BA-08's own 3-dp
+  evidence (0.707, 0.471, 0.246 / 0.427, 0.332, 0.202) is consistent; its "spread 12.68" is m + h = 12.674917.
+- *Correction:* Use the 6-dp values recomputed by an independent closed form inside the test; never the BA-08 4-dp
+  list.
+
+**BA-27** · ADDITIONAL (L) · BACHELIER §3.5 / §9.2 ("∂²C/∂K² = Gamma"; the density equals Gamma)
+- *Issue:* The identity holds only in undiscounted forward space.
+- *Evidence:* In discounted spot space Γ_S = e^{(r−2q)T}φ(d)/σ_T while ∂²V/∂K² = e^{−rT}φ(d)/σ_T, a ratio
+  e^{2(r−q)T} = (∂F/∂S)². At S 100, K 102, T 0.5, r 0.05, q 0.02, σ_N 12: central differences give Γ_S 0.0471732 and
+  ∂²V/∂K² 0.0457790, ratio 1.0304545 = e^{0.03}.
+- *Correction:* Apply the identity to the forward-space price, or test e^{rT}∂²V/∂K² = forward-space Γ.
+
+**BA-28** · ADDITIONAL (L) · catalog BA.C02 degenerate branch ("Γ = Vega = Θ = 0 at σ_T = 0")
+- *Issue:* At F = K the σ_T → 0 limit of Γ = φ(0)/σ_T is a Dirac mass, and vega = √Tφ(0) ≠ 0 at σ_N = 0, T > 0.
+- *Evidence:* Γ(σ_N = 10^{−k}, F = K, T = 1) = 0.39894·10^k (k = 1, 2, 4, 6); vega(σ_N → 0, F = K, T = 1) →
+  √Tφ(0) = 0.3989422804.
+- *Correction:* Off the money Γ = Θ = 0 and vega = 0. At F = K, Γ is NaN plus a warning (owner decision R2),
+  vega = √Tφ(0), and Θ = 0 for T > 0 (NaN at T = 0).
+
+**MK-25** · ADDITIONAL (M) · ERRATA MK-13 ("SLSQP at E = max μ also returns (.5, .5, 0)") and MARKOWITZ Alg C endpoint
+- *Issue:* At E = max μ the target equality plus the active bounds violate LICQ. SLSQP's answer there is
+  scipy-version dependent and can be a false success.
+- *Evidence:* μ = (.10, .10, .05), Σ = [[.04, .002, .001], [.002, .04, .001], [.001, .001, .02]]; exact endpoint
+  (.5, .5, 0), V 0.021.
+  - Normalized SLSQP (analytic jacobians, ftol 1e-12 and 1e-15, equal-weight start): numpy 2.5.5 / scipy 1.18.1
+    returns (0.414934847063, 0.585065152937, 0), success=True, V 0.0215499 (+2.62%); numpy 1.26.4 / scipy 1.11.4
+    returns (0.5, 0.5, 0) to 4e-10.
+  - Unnormalized, default ftol: (0.146447, 0.853553, 0), V 0.0305, "Inequality constraints incompatible" on scipy
+    1.18.1; (0.953596, 0.046404, 0), V 0.0366, success=True on scipy 1.11.4.
+  - Relative KKT stationarity max|((Σx) − ν1 − γμ)_S|/V of the false success: 0.150. Over 920 healthy points
+    (40 random 6-asset daily universes × 23 interior targets, warm-started normalized SLSQP) the worst is 2.32e-5,
+    on both stacks.
+- *Correction:* Compute the endpoint as the GMV restricted to argmax μ, never with the target equality. KKT-verify
+  every SLSQP point with a 1e-4 relative stationarity threshold.
+
+**HP-34** · ADDITIONAL (L) · HESTON §4.1 / §4.3 and catalog HP.C17 ("density integrates to 1")
+- *Issue:* On the plotting grid the check fails for the Fig 3 ξ = 0.4 density (exponential Heston tails).
+- *Evidence:* Table 1 (κ 2, θ = v0 0.01, τ 0.5, r = q = 0) with ξ 0.4, ρ 0; cumulants κ1 −0.0025, κ2 5.0084046e-3
+  (contour FFT; κ1 equals the closed form −E[∫v]/2). Trapezoid over 4001 points:
+  - on [−0.6, 0.6]: mass 0.999980, variance short by 0.17% (pdf(−0.6) 2.2e-4, pdf(0.6) 1.2e-4);
+  - on [−2.5, 2.5]: mass 1.000000000000, mean and variance equal κ1 / κ2 to 1e-13 relative.
+- *Correction:* Run mass and moment checks on a wide grid or by quadrature; never on the plotting grid.
+
+**MS-39** · ADDITIONAL (M) · MASTER §3.11 s-score ("κ = −ln b/dt … discard names with half-life above a threshold")
+- *Issue:* Over short windows b̂ is biased down, so κ̂ is biased up and a half-life filter admits slow names.
+- *Evidence:* Stationary AR(1) windows of 61 points (60 regressions), dt 1/252, 4000 reps, seed 7:
+  - mean b̂ − b = −0.0757 / −0.0697 / −0.0591 at κ 8.4 / 25.2 / 63 per year (Kendall −(1 + 3b)/n: −0.0650 /
+    −0.0619 / −0.0556);
+  - median κ̂ 25.1 / 40.7 / 78.5;
+  - P(b̂ ∈ (0, 1)) 0.9895 / 0.9995 / 1.0.
+- *Correction:* Document the bias and validate filters by simulation. A Kendall-adjusted b is an opt-in flag only.
+
+**MS-40** · ADDITIONAL (L) · MASTER §3.11 ("k by … Marchenko-Pastur noise edge", "T/N")
+- *Issue:* The edge is under-specified, and the spec's T/N is the inverse of q = N/T in (1 ± √q)².
+- *Evidence:* N 100, T 500, plain edge λ+ = (1 + √0.2)² = 2.094427191.
+  - Pure noise (400 seeds): k ≥ 1 in 34 of 400 (8.5%).
+  - Planted 3-factor model (loading sd 0.6, unit idiosyncratic variance, 200 seeds): plain edge k = 3 in 200 of 200.
+  - The same model with the bulk-mean rescaled edge (60 seeds): k ∈ {6, 7, 8, 9} in 60 of 60 (4 / 17 / 26 / 13).
+  - q = N/(T − 1) gives λ+ 2.0957 (the drafting contract printed 2.0953).
+- *Correction:* State σ² and q explicitly (default σ² = 1, q = N/T) and report the margins.
+
+**GV-31** · ADDITIONAL (L) · GREEKS §4.1 relationship table, edge 39 (the e^{−λX} label)
+- *Issue:* The label is wrong under the scale convention that §4.1 adopts.
+- *Evidence:* X ~ Exponential(scale λ), λ = 2: P(e^{−λX} ≤ u) = u^{1/λ²}, so sup|u^{1/λ²} − u| = 0.4724704 at
+  u = 4^{−4/3}. One-sample KS, n 1e5, seed 20261129: printed form D 0.4728; corrected e^{−X/λ} D 0.0019, p 0.87 (the
+  drafting run, on another stream: D 0.0025, p 0.56). At λ = 1 the printed form passes (D 0.0023), so a λ = 1 test
+  cannot see the error.
+- *Correction:* Use e^{−X/λ}; tests use λ ≠ 1.
+
+**GV-32** · ADDITIONAL (M) · GREEKS §6 A10 and catalog GV.C16 ("limit edges: KS distance monotone decreasing along
+n = 10, 100, 1000")
+- *Issue:* A sampled KS distance cannot see O(1/k) limit errors, and KS p-values are invalid for discrete targets.
+- *Evidence:* Exact sup-CDF distances at k = 1000: 1.08e-3 (edge 4), 1.32e-4 (edge 7 with N = 10k), 2.71e-4 (8),
+  6.88e-5 (20), 1.58e-4 (24), 7.39e-4 (29). All are below the n = 1e5 KS noise ≈ 0.87/√n = 2.75e-3. Every limit
+  edge's exact distance is strictly decreasing along k = 10, 100, 1000 (edge 7 with N = 100k: 1.33e-3, 1.32e-4,
+  1.32e-5). A hypergeometric with N = 10 and 10 draws takes the whole urn (degenerate).
+- *Correction:* Use exact CDF distances for limit edges (N ≥ 10K for the hypergeometric), exact pmf / convolution
+  identities for discrete edges, and KS only for continuous targets.
+
+**GV-33** · ADDITIONAL (L) · GREEKS §4.5 D5 and plan §5.2 ("convergence tested as order (log-log slope)")
+- *Issue:* Off the money the CRR error on a doubling n-grid is non-monotone, so its fitted slope is misleading.
+- *Evidence:* BS(100, 110, .5, .03, .01, .25) = 3.723010045183269.
+  - n·err = −0.07, −0.68, +0.96, +0.18, +1.26, +1.23, +0.39 at n 25 … 1600; fitted slope −0.669.
+  - Envelope max_{n∈[N,2N]}|err| = 2.908325e-2, 1.450682e-2, 8.194120e-3, 4.220683e-3 at N 50 / 100 / 200 / 400
+    (slope −0.92).
+  - At the money (S = K = 100, T 1, r .05, σ .2), even n: n·err → −2.000 (−1.9972 at n 100, −1.9997 at 6400).
+- *Correction:* Test the envelope, or even n at the money.
+
+**GV-34** · ADDITIONAL (L) · GREEKS §4.5 G4 ("normalize each to its own max") and the S5 narrative
+- *Issue:* (a) The band-max |charm| grows like 1/τ (GV-03), so its own-max normalization is set by the session floor.
+  (b) Under flat-σ single-option BSM, |volga| and |vanna| peak at essentially the same sessions-to-expiry.
+- *Evidence:* K 7500, σ .18, r = b = 0, quantity −1000, m_o 100, m_f 50, A 252, sessions geomspace(0.1, 252):
+  - argmax sessions at S/K .95: volga 20.40, vanna 21.59, charm 6.86; at S/K 1.05: 18.46 / 17.67 / 6.14;
+  - volga / vanna argmax ratio 0.94–1.04 over S/K ∈ {.95, .98, .99, 1.01, 1.02, 1.05};
+  - the band-max |charm| over S/K ∈ [.95, 1.05] peaks at the 0.1-session floor.
+- *Correction:* Declare the floor and the range. Report the "months volga, weeks vanna" narrative as not reproduced
+  by single-option BSM; "charm last" is reproduced.
+
+### Clarifications to existing entries (no new id)
+
+- **MK-04 / MK-17:** the printed eigenvalues [.0063, .2537] and [0, .2] are those of the Hessian 2H of V(X₁, X₂),
+  not of the footnote-8 matrix H (eig 0.0031534156, 0.1268465844; 2H: 0.0063068312, 0.2536931688; the duplicate-asset
+  case 2H: 0, 0.2). The positive-definiteness conclusion is unchanged.
+- **GV-04(c):** for flat-σ, common-expiry multi-leg positions ν = ΓS²στ is linear in the legs, so the flip is still a
+  plane (7400 / 7600 call spread at 4 sessions: R = 1.000000 at every S in 7200–7800). It is not a plane with per-leg
+  σ (.20 / .16: R 0.86 / 0.49 / 1.83 / 1.25 at S 7300 / 7450 / 7550 / 7700) or with mixed expiries (7500 calendar,
+  4 vs 24 sessions: 0.077 / 0.375 / 0.375 / 0.086).
+- **GV-12:** the daily R1 deviation depends on the design: 7.3e-3 in GV-12's unrecorded design, 1.059e-3 in the
+  Phase 8 contract's design (σ .2, r = q = 0, S0 100, K = S0/U(.9, 1.1), τ ∈ {10, 30, 90}/252, n 20000, seed 12345,
+  vega column dropped; max|β − 1| 7.711e-5 / 2.658e-4 / 1.059e-3 at 5 min / 1 h / 1 day). Tolerances are per
+  horizon, and the lab records its clock.

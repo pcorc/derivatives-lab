@@ -42,10 +42,12 @@ PACKAGES = ("dlab.exposure", "dlab.attribution", "dlab.viz")
 
 #: contract §12.1: the order in which each package __init__ imports its submodules
 INIT_ORDER = {
-    "exposure": ("book", "pricing", "aggregation", "translate", "quality", "scenarios"),
+    "exposure": ("book", "pricing", "aggregation", "translate", "quality", "scenarios",
+                 "p_scenarios"),            # Phase 8 contract §12.1 (G10): after scenarios
     "attribution": ("_schema", "taylor", "variance", "infographic", "states", "revaluation",
                     "result", "events", "report",
-                    "recalibration"),          # Phase 7 contract §12 (G10): imported last
+                    "recalibration",           # Phase 7 contract §12 (G10)
+                    "panel", "identification", "synthetic"),  # Phase 8 contract §12.1 (G10): last
 }
 
 

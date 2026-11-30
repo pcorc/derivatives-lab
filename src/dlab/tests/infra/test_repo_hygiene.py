@@ -80,7 +80,7 @@ def test_public_facade_exports():
     for name in ("price", "implied_vol", "measures", "diagnostics", "models", "statarb",
                  "scenario_grid", "__version__", "exposure", "attribution", "structures",
                  "varswaps", "structural", "econometrics", "distributions", "volforecast",
-                 "roughvol", "calibration", "rates"):
+                 "roughvol", "calibration", "rates", "meanvar", "bachelier"):
         assert hasattr(dlab, name), name
     assert dlab.__version__.count(".") == 2
     # Phase 3 (contract §12.1): the subpackages, never the exposure() function; viz stays optional
@@ -88,9 +88,11 @@ def test_public_facade_exports():
     # Phase 5 (contract §11): the varswaps and structural subpackages join the facade
     # Phase 6 (contract §12): econometrics, distributions, volforecast and roughvol join the facade
     # Phase 7 (contract §12): calibration and rates join the facade
+    # Phase 8 (contract §12.1): meanvar and bachelier join the facade
     import types
     for name in ("exposure", "attribution", "structures", "varswaps", "structural",
-                 "econometrics", "distributions", "volforecast", "roughvol", "calibration", "rates"):
+                 "econometrics", "distributions", "volforecast", "roughvol", "calibration", "rates",
+                 "meanvar", "bachelier"):
         assert isinstance(getattr(dlab, name), types.ModuleType), name
         assert name in dlab.__all__, name
     assert "viz" not in dlab.__all__

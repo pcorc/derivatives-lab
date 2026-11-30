@@ -151,6 +151,11 @@ Limitations:
   200-set random grid (tau to 30y, xi to 2, |rho| to 0.95). Cost grows with the head depth
   (~0.4 s with Greeks at |kappa - rho xi| tau ~ 250). The Monte Carlo cross-check is not
   adapted to that regime.
+
+Phase 8 appends (Heston 1993 replication; contract §5.1, rules H93-1 ... H93-5): the Table 1 constant
+``HESTON93_TABLE1`` with its market ``HESTON93_MARKET`` (S = 100 assumed, not printed), the log-return
+cumulants ``log_return_cumulants`` (Cauchy contour FFT) and density ``log_return_density`` (Fourier
+inversion), both built on ``_log_cf_x``; see their docstrings. No public CF or COS pricer (Deferred).
 """
 from __future__ import annotations
 
@@ -2354,3 +2359,350 @@ def price_mc_vr(S, K, T, r, q=0.0, right="call", *, params, estimator="condition
                              "streams": "make_rng(seed).spawn(4)[2:4]"}
         diag["step_bias_coupling"] = "coupled"
     return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)
+
+
+
+# ---------------------------------------------------------------------------
+# Heston (1993) replication: Table 1, log-return cumulants and density (Phase 8, contract §5.1)
+# ---------------------------------------------------------------------------
+
+#: Heston (1993) Table 1 (kappa 2, theta 0.01, xi 0.1, rho 0, v0 0.01), Q-labelled (contract H93-2). Figure cases
+#: override it through ``HESTON93_TABLE1.replace(rho=..., xi=...)``.
+HESTON93_TABLE1 = HestonParams(kappa=2.0, theta=0.01, xi=0.1, rho=0.0, v0=0.01)
+#: Table 1 market: tau 0.5, r = q = 0, K 100 and S = 100 assumed (not printed in the paper; implied by the ATM
+#: anchors and the Fig 2 / Fig 4 spot axis).
+HESTON93_MARKET = MappingProxyType({"S": 100.0, "K": 100.0, "T": 0.5, "r": 0.0, "q": 0.0})
+
+_H93_TAIL_REL = 1e-8        # FFT coefficients k >= n_fft/4 above this x max|c_1..c_m| -> not analytic
+_H93_PANEL_PHASE = 8.0      # initial max (phase rate x panel width) per 16-node panel, radians
+_H93_MIN_PANELS = 4
+_H93_CUM_UNITS = MappingProxyType({
+    "kappa": "kappa_n in units of x^n, x = ln(S_T/S_0) (dimensionless log return over the life)",
+    "mean": "decimal log return over the life (kappa_1)",
+    "variance": "squared decimal log return over the life (kappa_2; not annualized)",
+    "skewness": "dimensionless (kappa_3 / kappa_2^1.5)",
+    "excess_kurtosis": "dimensionless (kappa_4 / kappa_2^2)",
+    "T": "years (ACT/365F)",
+})
+_H93_PDF_UNITS = MappingProxyType({
+    "x": "decimal log return ln(S_T/S_0) over the life",
+    "pdf": "probability density per unit of x",
+    "T": "years (ACT/365F)",
+    "error_estimate": "absolute, probability density per unit of x",
+})
+
+
+def _h93_scalar(name: str, x, *, positive: bool = False) -> float:
+    """A finite real scalar contract term (bools, strings, arrays, NaN and +/-inf raise naming ``name``)."""
+    a = as_real_array(x, name)
+    if a.ndim != 0:
+        raise ValueError(f"{name} must be a scalar, got shape {a.shape}")
+    v = float(a)
+    if not math.isfinite(v):
+        raise ValueError(f"{name} must be finite (NaN and +/-inf are refused), got {v!r}")
+    if positive and not v > 0.0:
+        raise ValueError(f"{name} must be > 0, got {v!r}")
+    return v
+
+
+def _h93_count(name: str, x, minimum: int) -> int:
+    if isinstance(x, (bool, np.bool_)) or not isinstance(x, (int, np.integer)):
+        raise ValueError(f"{name} must be an integer >= {minimum}, got {x!r}")
+    if int(x) < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}, got {int(x)}")
+    return int(x)
+
+
+def _log_cf_return(z, T, p: HestonParams, r: float, q: float) -> np.ndarray:
+    """log E[exp(i z x)] for x = ln(S_T/S_0) = (r - q)T + ln(S_T/F) (complex z array)."""
+    z = np.atleast_1d(np.asarray(z, dtype=complex))
+    return 1j * z * ((r - q) * T) + _log_cf_x(z, T, p.kappa, p.theta, p.xi, p.rho, p.v0)
+
+
+def _contour_cumulants(T, p, r, q, m, radius, n_fft):
+    """kappa_1 .. kappa_m from the Cauchy FFT of K(s) = log phi(-i s) on |s| = radius, or None when K is not
+    analytic (and free of log branch jumps) on the circle: non-finite values, a non-real value on the real axis,
+    or FFT coefficients that do not decay (a jump or a nearby singularity)."""
+    s = radius * np.exp(2j * np.pi * np.arange(n_fft) / n_fft)
+    with np.errstate(all="ignore"):
+        Ks = _log_cf_return(-1j * s, T, p, r, q)
+    if not np.all(np.isfinite(Ks)):
+        return None
+    c = np.fft.fft(Ks) / n_fft                       # c_k = a_k radius^k, K(s) = sum a_k s^k
+    head = float(np.max(np.abs(c[1:m + 1])))
+    tail = float(np.max(np.abs(c[n_fft // 4:])))
+    big = float(np.max(np.abs(Ks)))
+    floor = 64.0 * np.finfo(float).eps * big
+    real_axis = max(abs(Ks[0].imag), abs(Ks[n_fft // 2].imag))
+    if tail > _H93_TAIL_REL * head + floor or real_axis > 1e-12 * (1.0 + big):
+        return None
+    out = np.empty(m)
+    fact = 1.0
+    for k in range(1, m + 1):
+        fact *= k
+        out[k - 1] = c[k].real / radius**k * fact
+    return out
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class LogReturnCumulants:
+    """Cumulants of the Heston log return x = ln(S_T/S_0) (contract §5.1; ``log_return_cumulants``).
+
+    ``kappa`` read-only (n,) array kappa_1 .. kappa_n; ``mean`` = kappa_1, ``variance`` = kappa_2, ``skewness`` =
+    kappa_3 / kappa_2^1.5, ``excess_kurtosis`` = kappa_4 / kappa_2^2 (Python floats, always from kappa_1 .. kappa_4
+    whatever n); ``T``; ``params`` (the Q-labelled HestonParams used); ``centered_on`` "log_spot_return";
+    ``measure`` "Q-model:heston"; ``units``; ``diagnostics`` (radius, n_fft, radius_doubling_error, code, r, q,
+    n). Outside R1 (T and the parameters are scalars)."""
+
+    kappa: np.ndarray
+    mean: float
+    variance: float
+    skewness: float
+    excess_kurtosis: float
+    T: float
+    params: HestonParams
+    centered_on: str = "log_spot_return"
+    measure: str = _MEASURE
+    units: Mapping[str, str] = _H93_CUM_UNITS
+    diagnostics: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        put = object.__setattr__
+        put(self, "kappa", _ro_array(self.kappa))
+        for name in ("mean", "variance", "skewness", "excess_kurtosis", "T"):
+            put(self, name, float(getattr(self, name)))
+        put(self, "measure", validate_measure(self.measure))
+        put(self, "units", MappingProxyType(dict(self.units)))
+        put(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
+
+
+def log_return_cumulants(T, *, params, r=0.0, q=0.0, n=4, radius=0.5, n_fft=256) -> LogReturnCumulants:
+    """Cumulants kappa_1 .. kappa_n of the Heston log return x = ln(S_T/S_0) over a life T (contract §5.1).
+
+    Equations: K(s) = ln M(s) = ln phi_x(-i s), phi_x(z) = e^{i z (r - q) T} phi(z) with phi the CF of ln(S_T/F)
+    (``_log_cf_x``, trap-free and cancellation-free); K(s) = sum_n kappa_n s^n / n!, so by Cauchy's formula on
+    |s| = radius, kappa_n = n! (1/(2 pi i)) closed-integral K(s) / s^{n+1} ds = n! FFT_M[K(radius e^{2 pi i j/M})]_n
+    / radius^n (trapezoid rule on the circle, spectrally accurate for analytic K; M = ``n_fft``). Moments: mean
+    kappa_1, variance kappa_2 (= E int v + Var(int v)/4 - rho Cov(int v, int sqrt(v) dW_v), ERRATA HP-05), skewness
+    kappa_3 / kappa_2^1.5, excess kurtosis kappa_4 / kappa_2^2 (to leading order 3 Var(int v)/(E int v)^2, i.e. ~
+    xi^2 at rho = 0, HP-12). xi == 0 is the exact Gaussian branch (HP-24): kappa_1 = (r - q)T - vbar T/2, kappa_2 =
+    vbar T = E int_0^T v dt, higher cumulants 0 (code "exact_gaussian").
+
+    Accuracy check: the cumulants are recomputed at radius/2 and ``diagnostics["radius_doubling_error"]`` =
+    max_k |kappa_k(radius) - kappa_k(radius/2)| / kappa_2^{k/2} (k = 1 .. max(n, 4); standardized units). When
+    K is not analytic on the circle (moment explosion or a zero of M inside it: non-finite K, a non-real K on the
+    real axis, or FFT coefficients of order >= n_fft/4 above 1e-8 of the leading ones) every cumulant and moment
+    is NaN with code "mgf_not_analytic" (never a plausible wrong number).
+
+    Units: kappa_n in units of x^n (x a decimal log return over the life, not annualized; the matched annual BS vol
+    of the caption anchors is sqrt(kappa_2 / T), HP-05); T in years. Inputs: T > 0, r, q finite scalars; params a
+    Q-labelled HestonParams (a "P" label raises naming params; duck-typed objects as ``price_grid``); n >= 1,
+    n_fft >= 8 integers with max(n, 4) < n_fft / 2; radius > 0. Outside R1 (scalar result object). Table 1 of
+    Heston (1993) is ``HESTON93_TABLE1`` with ``HESTON93_MARKET`` (T 0.5, r = q = 0, K 100, S = 100 assumed).
+
+    Tag [M] (contour FFT) / [R-exact] (Table 1 values). Sources: Phase 8 contract §0.3 H93-1, H93-2, §5.1, §5.2
+    H93-G2, H93-G3; SPEC_heston_pq_box_rates §4.0-§4.2; catalog HP.C03; Heston (1993) Eq. 17, Table 1; ERRATA
+    HP-05, HP-11, HP-12, HP-24.
+    Limitations: needs M(s) analytic and zero-free on |s| <= radius (true for Table 1 up to radius ~ 1; moment
+    explosion bounds the usable radius for large xi or T); the n-th cumulant loses about log10(n! / radius^n)
+    digits to rounding, so orders above ~8 need a larger radius; contour radii below ~0.25 lose digits on kappa_2
+    (about 1e-13 relative at 0.25).
+    """
+    p = _grid_params(params)
+    T = _h93_scalar("T", T, positive=True)
+    r = _h93_scalar("r", r)
+    q = _h93_scalar("q", q)
+    n = _h93_count("n", n, 1)
+    n_fft = _h93_count("n_fft", n_fft, 8)
+    m = max(n, 4)
+    if not m < n_fft // 2:
+        raise ValueError(f"n_fft must exceed 2 max(n, 4) = {2 * m}, got {n_fft}")
+    radius = _h93_scalar("radius", radius, positive=True)
+    diag: dict[str, Any] = {"radius": radius, "n_fft": n_fft, "n": n, "r": r, "q": q}
+    if p.xi == 0.0:
+        w = _int_var(p.kappa, p.theta, p.v0, T)
+        kap = np.zeros(m)
+        kap[0] = (r - q) * T - 0.5 * w
+        kap[1] = w
+        diag.update(code="exact_gaussian", radius_doubling_error=0.0)
+    else:
+        kap = _contour_cumulants(T, p, r, q, m, radius, n_fft)
+        half = None if kap is None else _contour_cumulants(T, p, r, q, m, 0.5 * radius, n_fft)
+        if kap is None or half is None:
+            kap = np.full(m, np.nan)
+            diag.update(code="mgf_not_analytic", radius_doubling_error=math.nan)
+        else:
+            scale = kap[1] ** (0.5 * np.arange(1, m + 1))
+            diag.update(code="ok", radius_doubling_error=float(np.max(np.abs(kap - half) / scale)))
+    k2 = kap[1]
+    with np.errstate(all="ignore"):
+        skew = kap[2] / k2**1.5
+        exk = kap[3] / k2**2
+    return LogReturnCumulants(kappa=kap[:n], mean=kap[0], variance=k2, skewness=skew, excess_kurtosis=exk,
+                              T=T, params=p, diagnostics=diag)
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class LogReturnDensity:
+    """Density of the Heston log return x = ln(S_T/S_0) (contract §5.1; ``log_return_density``).
+
+    ``x`` and ``pdf`` follow R1 over the input x (Python floats for a 0-d x, read-only arrays of its shape
+    otherwise); ``T``; ``params``; ``measure`` "Q-model:heston"; ``units``; ``diagnostics``: U (upper Fourier
+    limit), n_nodes (largest node set used), n_refinements, tail_estimate, error_estimate (per x, R1),
+    code (per x, R1: "ok", "exact_gaussian", "nan_input", "max_nodes", "cf_tail_unresolved"), min_pdf,
+    n_negative, quad_tol, max_nodes, r, q."""
+
+    x: Any
+    pdf: Any
+    T: float
+    params: HestonParams
+    measure: str = _MEASURE
+    units: Mapping[str, str] = _H93_PDF_UNITS
+    diagnostics: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        put = object.__setattr__
+        put(self, "T", float(self.T))
+        put(self, "measure", validate_measure(self.measure))
+        put(self, "units", MappingProxyType(dict(self.units)))
+        put(self, "diagnostics", MappingProxyType(dict(self.diagnostics)))
+
+
+def _h93_upper_limit(T, p, r, q, tol):
+    """(U, tail) with |phi(u)| <= 0.1 tol and the tail bound (1/pi)|phi(U)|/rate <= 0.1 tol at U and at every
+    ladder point beyond it (geometric ladder from the Gaussian / exponential decay guesses, HP-11 / HP-17), or
+    (None, nan) when the ladder ends unresolved."""
+    log_tol = math.log(0.1 * tol)
+    L = -log_tol
+    u_g = math.sqrt(2.0 * L / _int_var(p.kappa, p.theta, p.v0, T))
+    a_exp = math.sqrt(1.0 - p.rho * p.rho) * (p.v0 + p.kappa * p.theta * T) / p.xi
+    grid = max(u_g, L / a_exp) * 1.25 ** np.arange(-24, 48)
+    with np.errstate(all="ignore"):
+        lg = _log_cf_return(grid, T, p, r, q).real
+        rate = -np.diff(lg) / np.diff(grid)
+        log_tail = np.where(rate > 0, lg[:-1] - np.log(np.pi * np.where(rate > 0, rate, 1.0)), np.inf)
+    ok = (lg[:-1] <= log_tol) & (log_tail <= log_tol)
+    if not ok[-1]:
+        return None, math.nan
+    bad = np.flatnonzero(~ok)
+    j = 0 if bad.size == 0 else int(bad[-1]) + 1
+    return float(grid[j]), float(math.exp(log_tail[j]))
+
+
+def _h93_phase_rate(T, p, r, q, U) -> float:
+    """max |d log phi_x / du| over (0, U] on a 256-point probe grid."""
+    up = np.linspace(0.0, U, 257)
+    with np.errstate(all="ignore"):
+        lc = _log_cf_return(up, T, p, r, q)
+    return float(np.max(np.abs(np.diff(lc)))) / (up[1] - up[0])
+
+
+def _h93_fourier(xs, edges, T, p, r, q) -> np.ndarray:
+    """(1/pi) int Re[e^{-iux} phi_x(u)] du over the composite 16-point Gauss-Legendre panels ``edges``."""
+    u, w = _nodes(edges)
+    with np.errstate(all="ignore"):
+        ph = np.exp(_log_cf_return(u, T, p, r, q))
+    a, b = ph.real * w, ph.imag * w
+    out = np.empty(xs.size)
+    step = max(1, _CHUNK // max(1, u.size))
+    for i in range(0, xs.size, step):
+        ux = np.outer(xs[i:i + step], u)
+        out[i:i + step] = (np.cos(ux) @ a + np.sin(ux) @ b) / math.pi
+    return out
+
+
+def log_return_density(x, T, *, params, r=0.0, q=0.0, quad_tol=1e-12, max_nodes=4096) -> LogReturnDensity:
+    """Density p(x) of the Heston log return x = ln(S_T/S_0) by Fourier inversion (contract §5.1; HP.C17).
+
+    Equation: p(x) = (1/pi) int_0^inf Re[e^{-iux} phi_x(u)] du, phi_x(u) = e^{iu(r - q)T} phi(u) (``_log_cf_x``),
+    truncated at U. U: the first point of a geometric ladder (from the Gaussian decay e^{-vbar T u^2/2} and the
+    large-u exponential decay e^{-a u}, a = sqrt(1 - rho^2)(v0 + kappa theta T)/xi; ERRATA HP-11, HP-17) at and
+    beyond which |phi_x(U)| <= 0.1 quad_tol and the tail bound (1/pi)|phi_x(U)|/rate <= 0.1 quad_tol, checked
+    numerically. Quadrature: composite 16-point Gauss-Legendre panels of equal width on (0, U], the initial width
+    from the phase rate max|x| + max|d log phi_x/du|; per x the error estimate is |I_{h/2} - I_h| + tail (panel
+    halving), and the panels are doubled for the x not yet within ``quad_tol`` while the halved set fits in
+    ``max_nodes``; the finer value is returned. x still above ``quad_tol`` when the budget is spent are NaN with
+    code "max_nodes" (never a plausible wrong number). xi == 0: the exact Gaussian N((r - q)T - vbar T/2, vbar T)
+    (HP-24; code "exact_gaussian"). Tiny negative pdf values from rounding in the far tails (|p| ~ 1e-16) are
+    reported (``min_pdf``, ``n_negative``), never clipped.
+
+    Mass and moment checks belong on a wide grid or by quadrature, never on the plotting grid: at xi 0.4 the
+    density on [-0.6, 0.6] misses about 2e-5 of mass and 0.17% of variance (ERRATA HP-34). Density symmetry at
+    rho = 0 is not asserted (HP-03, HP-25): the log return has kappa_1 < 0 and a small negative skew.
+
+    Units: x a decimal log return over the life; pdf per unit of x; ``quad_tol`` absolute in pdf units. Input
+    policy: x any real array (R1: 0-d gives Python floats; NaN cells propagate with code "nan_input"; +/-inf and
+    bools raise naming x); T > 0, r, q finite scalars; params Q-labelled (a "P" label raises naming params);
+    quad_tol > 0 finite; max_nodes integer >= 1. Measure "Q-model:heston".
+
+    Tag [M]. Sources: Phase 8 contract §0.3 H93-1, H93-4, §5.1, §5.2 H93-G4 ... H93-G6, H93-G13;
+    SPEC_heston_pq_box_rates §4.1, §4.3; catalog HP.C17; Heston (1993) Eq. 17, Fig 1, Fig 3; ERRATA HP-03,
+    HP-11, HP-17, HP-24, HP-25, HP-34.
+    Limitations: the error estimate is a panel-halving estimate plus a tail bound, not a proof; one node set is
+    shared by every x of a call, so far-tail x raise the node count for all (about 2 nodes per radian of
+    U (max|x| + max|d log phi_x/du|)). A slowly decaying CF needs a large U: Table 1 with xi 0.4 has U ~ 750, so
+    the default ``max_nodes`` covers |x| <= 1.3 there (every figure grid) and wider x come back NaN with code
+    "max_nodes" unless a larger budget is passed (|x| = 2.5 needs about 7.7k nodes).
+    """
+    p = _grid_params(params)
+    xa = as_real_array(x, "x")
+    if np.any(np.isinf(xa)):
+        raise ValueError("x must not hold +/-inf (NaN marks a missing cell)")
+    T = _h93_scalar("T", T, positive=True)
+    r = _h93_scalar("r", r)
+    q = _h93_scalar("q", q)
+    quad_tol = _h93_scalar("quad_tol", quad_tol, positive=True)
+    max_nodes = _h93_count("max_nodes", max_nodes, 1)
+    scalar, shape = xa.ndim == 0, xa.shape
+    flat = np.array(xa, dtype=float).ravel()
+    pdf = np.full(flat.size, np.nan)
+    est = np.full(flat.size, np.nan)
+    code = np.full(flat.size, "nan_input", dtype=object)
+    good = ~np.isnan(flat)
+    diag: dict[str, Any] = {"quad_tol": quad_tol, "max_nodes": max_nodes, "r": r, "q": q}
+    if p.xi == 0.0:
+        w = _int_var(p.kappa, p.theta, p.v0, T)
+        m1 = (r - q) * T - 0.5 * w
+        pdf[good] = np.exp(-0.5 * (flat[good] - m1) ** 2 / w) / math.sqrt(2.0 * math.pi * w)
+        est[good] = 0.0
+        code[good] = "exact_gaussian"
+        diag.update(U=math.nan, n_nodes=0, n_refinements=0, tail_estimate=0.0)
+    else:
+        U, tail = _h93_upper_limit(T, p, r, q, quad_tol)
+        diag.update(U=math.nan if U is None else U, tail_estimate=tail, n_nodes=0, n_refinements=0)
+        if U is None:
+            code[good] = "cf_tail_unresolved"
+        elif np.any(good):
+            rate = _h93_phase_rate(T, p, r, q, U) + float(np.max(np.abs(flat[good])))
+            n_pan = max(_H93_MIN_PANELS, int(math.ceil(U * rate / _H93_PANEL_PHASE)))
+            pending = np.flatnonzero(good)
+            coarse = None
+            refinements = 0
+            while pending.size and 2 * n_pan * _N_GL <= max_nodes:
+                edges = np.linspace(0.0, U, n_pan + 1)
+                xs = flat[pending]
+                if coarse is None:
+                    coarse = _h93_fourier(xs, edges, T, p, r, q)
+                fine = _h93_fourier(xs, _split(edges), T, p, r, q)
+                e = np.abs(fine - coarse) + tail
+                diag["n_nodes"] = 2 * n_pan * _N_GL
+                ok = e <= quad_tol
+                done = pending[ok]
+                pdf[done], est[done], code[done] = fine[ok], e[ok], "ok"
+                pending, coarse = pending[~ok], fine[~ok]
+                if pending.size:
+                    n_pan *= 2
+                    refinements += 1
+            diag["n_refinements"] = refinements
+            code[pending] = "max_nodes"
+    finite = pdf[np.isfinite(pdf)]
+    diag["min_pdf"] = float(np.min(finite)) if finite.size else math.nan
+    diag["n_negative"] = int(np.sum(finite < 0.0))
+    if scalar:
+        diag.update(error_estimate=float(est[0]), code=str(code[0]))
+        return LogReturnDensity(x=float(flat[0]), pdf=float(pdf[0]), T=T, params=p, diagnostics=diag)
+    codes = np.array([str(c) for c in code], dtype=str).reshape(shape)
+    codes.setflags(write=False)
+    diag.update(error_estimate=_ro_array(est.reshape(shape)), code=codes)
+    return LogReturnDensity(x=_ro_array(flat.reshape(shape)), pdf=_ro_array(pdf.reshape(shape)), T=T, params=p,
+                            diagnostics=diag)

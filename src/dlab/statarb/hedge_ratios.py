@@ -34,7 +34,8 @@ Key equations:
             rho_tau(u) = u (tau - 1[u < 0]),
             as the LP  min tau 1'u+ + (1-tau) 1'u-  s.t.  alpha + beta x + u+ - u- = y,  u+-, >= 0.
   TLS       beta = (s_yy - s_xx + sqrt((s_yy - s_xx)^2 + 4 s_xy^2)) / (2 s_xy).
-  half-life HL = -ln 2 / ln(1 + b)  from  du_t = a + b u_{t-1} + e_t.
+  half-life HL = -ln 2 / ln b_AR  from  u_t = a + b_AR u_{t-1} + e_t  (b_AR = 1 + b of the legacy
+            du_t = a + b u_{t-1} + e_t); +inf for b_AR >= 1, NaN for b_AR <= 0 (Phase 8 SA1).
 
 Units: inputs are levels (prices or log prices) of y and x on a common bar grid. alpha is in y
 units; beta in y units per x unit (shares of x per share of y when both are prices); R and the
@@ -64,7 +65,8 @@ recursions, filtered-only default); specs/COMPONENT_CATALOG.md MS.C33; specs/ERR
 depends on (Q/R, P0/R)); IMPLEMENTATION_PLAN.md §1.2 (Kalman look-ahead and same-bar leakage; dense
 quantile LP) and Phase 1 (TR-P1-04); Koenker & Bassett (1978) for the quantile LP; Harvey (1989) and
 Durbin & Koopman (2012, ch. 4, including missing observations) for the Kalman recursions;
-MacKinnon (1991) for the EG critical values.
+MacKinnon (1991) for the EG critical values. Phase 8 interface contract §0.3 SA1, §6.1, §6.2
+(SA-G10 - SA-G12) for the EC7 re-routing.
 
 Limitations:
   - Engle-Granger uses MacKinnon asymptotic critical values (N = 2) and a fixed ADF lag.
@@ -85,8 +87,11 @@ Limitations:
     eases the level ridge) or tune q_scale[1] and p0_scale for the units in use.
   - Level ridge: when x's level dwarfs its variation, alpha and beta*x are weakly identified
     pointwise (see KalmanHedgeRatio).
-  - rolling_ols and the other static rungs do not handle NaN (rolling windows containing NaN return
-    NaN; ols/tls/2SLS do not validate finiteness).
+  - rolling_ols windows containing NaN return NaN and +/-inf raises; ols_hedge_ratio raises on NaN / inf
+    (econometrics.ols); tls/2SLS do not validate finiteness.
+  - Phase 8 EC7 (contract SA1): ols_hedge_ratio and rolling_ols delegate to dlab.econometrics.ols /
+    rolling_ols (lazy imports); their values moved by <= 1e-12 relative (pivoted QR vs lstsq), not
+    bit-identical; half_life maps the shared AR(1) slope of statarb.cointegration.
   - Quantile: one tau per call (no default 5-tau profile yet); when tau*n is an integer the optimum
     can be a non-unique face and the returned vertex is solver-dependent.
 
@@ -95,6 +100,7 @@ constraint matrix). Estimation utilities use pandas-free numpy arrays exclusivel
 """
 from __future__ import annotations
 
+import math
 import numbers
 from dataclasses import dataclass, field
 
@@ -125,25 +131,45 @@ class OLSResult:
     engle_granger: dict = field(default_factory=dict)
 
 
+def _pair_arrays(y, x, name_y: str = "y", name_x: str = "x") -> tuple[np.ndarray, np.ndarray]:
+    """y, x as raveled float64 arrays (bools refused with a ValueError naming the argument)."""
+    out = []
+    for v, name in ((y, name_y), (x, name_x)):
+        a = np.asarray(v)
+        if a.dtype.kind == "b":
+            raise ValueError(f"{name} must be numeric: bool input is refused (pass 0.0 / 1.0 floats)")
+        try:
+            out.append(np.asarray(a, dtype=float).ravel())
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be real-numeric, got {type(v).__name__}") from None
+    return out[0], out[1]
+
+
 def ols_hedge_ratio(y, x, cointegration_test: bool = True, adf_lags: int = 1) -> OLSResult:
     """Static OLS of y on x (levels). Under cointegration the beta is
-    super-consistent (converges at rate T); the residual is the spread."""
-    y = np.asarray(y, dtype=float).ravel()
-    x = np.asarray(x, dtype=float).ravel()
+    super-consistent (converges at rate T); the residual is the spread.
+
+    The fit is ``dlab.econometrics.ols(y, x, add_constant=True)`` (Phase 8 EC7, contract SA1: one OLS of the
+    P-measure side; pivoted QR). alpha, beta, residuals, r2 (centred) and beta_se (the classical SE
+    sqrt(s^2 [(X'X)^-1]_11), s^2 = SSR/(n - 2)) agree with the Phase 1-7 SVD least-squares arithmetic to <= 1e-12 relative
+    (not bit-identical; ERRATA-free, contract §6.2 SA-G10). Behaviour changes (CHANGELOG v0.9.0): NaN in y or x
+    raises (the legacy code returned beta = NaN), +/-inf raises, a constant x raises naming x (the legacy code
+    returned a min-norm beta with an inf / NaN beta_se), bools are refused. The length rule (equal lengths,
+    >= 8) and the Engle-Granger delegation (``_engle_granger`` on the residuals) are unchanged."""
+    from ..econometrics import regression as _reg   # statarb -> econometrics (EC7), lazy; never the reverse
+
+    y, x = _pair_arrays(y, x)
     if y.size != x.size or y.size < 8:
         raise ValueError("y and x must be equal-length arrays, length >= 8")
-    X = np.column_stack([np.ones_like(x), x])
-    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
-    alpha, beta = float(coef[0]), float(coef[1])
-    resid = y - X @ coef
-    ss_res = float(resid @ resid)
-    ss_tot = float(((y - y.mean()) ** 2).sum())
-    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else np.nan
-    dof = y.size - 2
-    s2 = ss_res / dof
-    beta_se = float(np.sqrt(s2 / ((x - x.mean()) ** 2).sum()))
+    finite_x = x[np.isfinite(x)]
+    if finite_x.size == x.size and float(np.ptp(x)) == 0.0:
+        raise ValueError("x is constant: the hedge ratio beta is not identified (pass a non-constant x)")
+    fit = _reg.ols(y, x, add_constant=True, names=("x",))
+    alpha, beta = float(fit.params[0]), float(fit.params[1])
+    resid = np.array(fit.resid, dtype=float)              # a plain writable array, as before
+    beta_se = float(fit.bse[1])
     eg = _engle_granger(resid, lags=adf_lags) if cointegration_test else {}
-    return OLSResult(alpha, beta, resid, r2, beta_se, eg)
+    return OLSResult(alpha, beta, resid, float(fit.r2), beta_se, eg)
 
 
 def _engle_granger(resid: np.ndarray, lags: int = 1) -> dict:
@@ -193,23 +219,27 @@ def rolling_ols(y, x, window: int = 60):
     they use only data <= t (point-in-time) and are the hedge to hold from bar t on, but a bar-t
     spread y_t - alpha[t] - beta[t] x_t is in-sample (same-bar leakage, the same caveat as the
     filtered Kalman beta). For a bar-t trading signal use the previous fit, alpha[t-1] and
-    beta[t-1] (window [t - window, t - 1])."""
-    y = np.asarray(y, dtype=float).ravel()
-    x = np.asarray(x, dtype=float).ravel()
+    beta[t-1] (window [t - window, t - 1]).
+
+    The fit is ``dlab.econometrics.rolling_ols(y, x, window=window)`` (Phase 8 EC7, contract SA1): per-window
+    centred moments in a fixed order, so every output depends only on its own window (a future perturbation
+    leaves earlier outputs bit-identical). Values agree with the Phase 1-7 loop to atol 1e-13 (max|y| +
+    |beta| max|x|) + rtol 1e-10 (contract §6.2 SA-G11; not bit-identical). A window containing a NaN, or whose x
+    is constant, gives NaN (as before); +/-inf in y or x now raises ValueError (the legacy loop returned NaN
+    windows). The dict keeps "alpha", "beta", "window" and gains the additive keys "se_beta" (classical slope SE,
+    units of y per unit of x) and "n_obs" (valid pairs per window); all arrays are plain writable copies."""
+    from ..econometrics import regression as _reg   # statarb -> econometrics (EC7), lazy; never the reverse
+
+    y, x = _pair_arrays(y, x)
     n = y.size
     if window < 8 or window > n:
         raise ValueError("need 8 <= window <= len(y)")
-    alphas = np.full(n, np.nan)
-    betas = np.full(n, np.nan)
-    for t in range(window - 1, n):
-        xs = x[t - window + 1 : t + 1]
-        ys = y[t - window + 1 : t + 1]
-        xm, ym = xs.mean(), ys.mean()
-        vx = ((xs - xm) ** 2).sum()
-        b = float(((xs - xm) * (ys - ym)).sum() / vx) if vx > 0 else np.nan
-        betas[t] = b
-        alphas[t] = ym - b * xm
-    return {"alpha": alphas, "beta": betas, "window": window}
+    if x.size != n:
+        raise ValueError(f"y and x must have equal length, got {n} and {x.size}")
+    roll = _reg.rolling_ols(y, x, window=window)
+    return {"alpha": np.array(roll.alpha, dtype=float), "beta": np.array(roll.beta, dtype=float),
+            "window": window, "se_beta": np.array(roll.se_beta, dtype=float),
+            "n_obs": np.array(roll.n_obs, dtype=float)}
 
 
 # ---------------------------------------------------------------------------
@@ -622,16 +652,26 @@ def iv_2sls(y, x, z):
 
 def half_life(spread) -> float:
     """OU/AR(1) half-life of mean reversion, in bars of the input frequency:
-    du_t = a + b u_{t-1} + e  ->  HL = -ln 2 / ln(1 + b). Infinite if b >= 0."""
+    u_t = a + b_AR u_{t-1} + e  ->  HL = -ln 2 / ln b_AR  (b_AR = 1 + b of du_t = a + b u_{t-1} + e).
+
+    Phase 8 SA1 fix: b_AR is the least-squares AR(1) slope computed as ``statarb.cointegration.ou_from_ar1``
+    computes it (the shared ``_ar1_fit``), then mapped here:
+      b_AR >= 1      -> +inf (unchanged: a non-mean-reverting spread has no half-life);
+      b_AR <= 0      -> NaN, no RuntimeWarning (the legacy code warned for b_AR < 0 and returned a plausible
+                        0.0 at b_AR = 0: an oscillating spread has no OU half-life);
+      0 < b_AR < 1   -> -ln 2 / ln b_AR (unchanged up to rounding).
+    A constant spread (slope undefined) gives NaN. The spread must be finite with >= 3 points (ValueError)."""
+    from .cointegration import _ar1_fit           # the one AR(1) fit of statarb (SA1)
+
     u = np.asarray(spread, dtype=float).ravel()
-    du = np.diff(u)
-    ul = u[:-1]
-    X = np.column_stack([np.ones_like(ul), ul])
-    coef, *_ = np.linalg.lstsq(X, du, rcond=None)
-    b = float(coef[1])
-    if b >= 0:
+    if u.size < 3 or not np.all(np.isfinite(u)):
+        raise ValueError("spread must be a finite series of length >= 3")
+    b = float(_ar1_fit(u, 0)["b"][0])
+    if b >= 1.0:
         return float("inf")
-    return float(-np.log(2.0) / np.log1p(b))
+    if not b > 0.0:                                   # b <= 0 or NaN (constant spread)
+        return float("nan")
+    return float(-math.log(2.0) / math.log(b))
 
 
 def hedge_ratio_report(y, x, window: int = 60, tau: float = 0.10,

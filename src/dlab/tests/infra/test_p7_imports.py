@@ -77,14 +77,22 @@ EXPORTS = {
     "vol": (
         "implied_vol", "REASON_CODES", "build_surface", "VolSurface", "SurfaceSlice", "ArbitrageReport",
         "SurfaceArbitrageError", "skew_spot_vol_beta", "smile_dynamics_beta", "snapshot_content_id",
-        "SABRParams", "hagan_vol", "hagan_atm_vol", "alpha_from_atm"),
+        "SABRParams", "hagan_vol", "hagan_atm_vol", "alpha_from_atm",
+        "implied_normal_vol", "NORMAL_REASON_CODES"),  # Phase 8 G10 (contract §12.1): appended
 }
 VARSWAPS_P7 = ("cir_laplace", "integrated_variance_moments", "IVMoments", "vol_swap_strike", "VolSwapStrike",
                "brockhaus_long", "BrockhausLong", "discrete_monitoring_ratio", "capped_variance_expectation",
                "CappedVariance")
 ATTRIBUTION_P7 = ("recalibration_decomposition", "RecalibrationResult", "MarketState", "RecalPositions")
+#: Phase 8 G10 (contract §12.1): the Track A names follow the recalibration block
+ATTRIBUTION_P8 = ("AttributionPanel", "PairSet", "build_pairs", "IdentificationReport", "identify",
+                  "adjust_pvalues", "bonferroni_power", "MULTIPLE_TESTING", "simulate_bs_world",
+                  "simulate_linear_spot_vol_world", "simulate_heston_world", "planted_exposure_panel")
+#: Phase 8 G10 (contract §12.1): the packages exported right after the Phase 7 ones
+P8_PACKAGES = ("meanvar", "bachelier")
 MODELS_ALL = ("black_scholes", "binomial", "monte_carlo", "finite_difference", "approximations", "merton",
-              "heston", "paths", "perpetuals", "barriers", "exercise")
+              "heston", "paths", "perpetuals", "barriers", "exercise",
+              "bachelier")  # Phase 8 G0: bachelier (stub until B1)
 #: names that stay namespaced (§12)
 NAMESPACED_ONLY = {"vol": ("price", "sabr_risks", "density_check", "backbone_beta", "fit_smile")}
 
@@ -186,7 +194,9 @@ def test_dlab_exports_calibration_and_rates_after_roughvol():
     order = dlab.__all__
     i = order.index("roughvol")
     assert tuple(order[i + 1: i + 3]) == P7_PACKAGES, order
-    assert order[i + 3] == "Option", order
+    # Phase 8 G10 (contract §11, §12.1): meanvar and bachelier follow the Phase 7 packages, then "Option"
+    assert tuple(order[i + 3: i + 5]) == P8_PACKAGES, order
+    assert order[i + 5] == "Option", order
     for name in P7_PACKAGES:
         mod = getattr(dlab, name)
         assert isinstance(mod, types.ModuleType) and mod.__name__ == f"dlab.{name}"
@@ -232,13 +242,20 @@ def test_varswaps_appends_the_convexity_names():
 
 
 def test_attribution_appends_the_recalibration_names_and_imports_it_last():
+    """Phase 7 appended the recalibration block last; Phase 8 G10 (contract §11, §12.1) re-wrote this tail
+    pin: the recalibration names stay one contiguous block, followed by the ``ATTRIBUTION_P8`` block, and
+    ``recalibration`` is imported after every Phase 3 module and before ``panel``, ``identification``,
+    ``synthetic`` (in that order, last)."""
     import dlab.attribution as A
     from dlab.attribution import recalibration
-    assert tuple(A.__all__[-len(ATTRIBUTION_P7):]) == ATTRIBUTION_P7
+    names = tuple(A.__all__)
+    k = names.index(ATTRIBUTION_P7[0])
+    assert names[k: k + len(ATTRIBUTION_P7)] == ATTRIBUTION_P7, names
+    assert names[k + len(ATTRIBUTION_P7):] == ATTRIBUTION_P8, names
     for name in ATTRIBUTION_P7:
         assert getattr(A, name) is getattr(recalibration, name), name
     found = _first_level_submodules(PKG_ROOT / "attribution" / "__init__.py", "dlab.attribution")
-    assert found[-1] == "recalibration", found
+    assert tuple(found[-4:]) == ("recalibration", "panel", "identification", "synthetic"), found
 
 
 def test_models_all_is_unchanged():

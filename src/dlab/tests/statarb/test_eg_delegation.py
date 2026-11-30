@@ -19,9 +19,16 @@ rtol 1e-14 (contract §3.2).
 The new keys are checked against the oracle's own MacKinnon transcription (``_p6_oracle.econ``), never against
 the library.
 
+Phase 8 re-pin (contract §6.1 "G5a-start", §0.3 SA1, §6.2 SA-G10): ``ols_hedge_ratio`` now delegates its fit to
+``econometrics.ols`` (pivoted QR), which is not bit-identical to the frozen lstsq arithmetic. The tests that pass a
+GIVEN residual to ``_engle_granger`` keep rtol 1e-14; the tests that go through ``ols_hedge_ratio`` compare with the
+frozen legacy copy ``_p8_oracle.statarb.legacy_ols_hedge_ratio`` at the SA-G10 tolerances (α, β rtol 1e-12 with
+atol 1e-13·max|y|; r², β_se rtol 1e-12; residuals atol 1e-13·max|y|; the EG adf_stat rtol 1e-12).
+
 Sources: Phase 6 interface contract §0.3 EC7, §0.6 (statarb.hedge_ratios, G0 MacKinnon (1991) check), §3.1
-(statarb delegation), §3.2, §12 deviation (21); ERRATA MS stale-claims clarification (MacKinnon 1991, Phase 6
-additions); SPEC_DERIVATIVES_LAB §3.11 (rung 1, residual-based MacKinnon critical values); catalog MS.C32, GV.C22.
+(statarb delegation), §3.2, §12 deviation (21); Phase 8 interface contract §0.3 SA1, §6.1 (G5a-start), §6.2
+SA-G10; ERRATA MS stale-claims clarification (MacKinnon 1991, Phase 6 additions); SPEC_DERIVATIVES_LAB §3.11
+(rung 1, residual-based MacKinnon critical values); catalog MS.C32, MS.C33, GV.C22.
 """
 from __future__ import annotations
 
@@ -34,6 +41,11 @@ import dlab.statarb.hedge_ratios as hr
 from dlab.statarb.hedge_ratios import _EG_CRIT, _engle_granger, ols_hedge_ratio
 from dlab.tests._helpers import assert_close
 from dlab.tests._p6_oracle import econ as O
+from dlab.tests._p8_oracle import statarb as O8
+
+#: SA-G10 (Phase 8 contract §6.2): ols_hedge_ratio vs the frozen legacy arithmetic after the EC7 re-routing
+SA_G10_RTOL = 1e-12
+SA_G10_ATOL_PER_Y = 1e-13
 
 LEGACY_KEYS = ("adf_stat", "critical_values", "cointegrated_5pct", "lags", "note")
 LEGACY_NOTE = "MacKinnon asymptotic approximations, N=2, constant in stage-1"
@@ -132,26 +144,35 @@ def test_statarb_pin_values():
         assert_close(_engle_granger(u, lags=p)["adf_stat"], oracle, rtol=1e-14, label=f"lags {p}")
     y, x = O.fixture_statarb_walks()
     walks = ols_hedge_ratio(y, x).engle_granger["adf_stat"]
-    assert_close(walks, O.engle_granger(y, x, trend="c", lags=1)["stat"], rtol=1e-14, label="walks")
-    assert_close(walks, pin["walks_eg_lags1"], rtol=1e-14, label="walks pin")
+    # through ols_hedge_ratio (econometrics.ols since Phase 8 EC7): SA-G10 rtol 1e-12; on a GIVEN residual the
+    # delegated ADF stays at rtol 1e-14 (test_adf_stat_equals_the_frozen_legacy_copy)
+    assert_close(walks, O.engle_granger(y, x, trend="c", lags=1)["stat"], rtol=SA_G10_RTOL, label="walks")
+    assert_close(walks, pin["walks_eg_lags1"], rtol=SA_G10_RTOL, label="walks pin")
 
 
 def test_ols_hedge_ratio_outputs_unchanged():
+    """SA-G10 re-pin: ``ols_hedge_ratio`` against the frozen legacy copy of the 7d54a27 arithmetic
+    (``_p8_oracle.statarb.legacy_ols_hedge_ratio``, equal to ``FROZEN_LEGACY_OLS``) at the SA-G10 tolerances."""
     y, x = O.fixture_statarb_walks()
     res = ols_hedge_ratio(y, x)
+    leg = O8.legacy_ols_hedge_ratio(y, x)
     a, b, resid, r2, se = FROZEN_LEGACY_OLS(y, x)
-    assert_close([res.alpha, res.beta, res.r2, res.beta_se], [a, b, r2, se], rtol=1e-14, label="ols")
-    assert_close(res.residuals, resid, rtol=1e-14, atol=1e-13, label="residuals")
+    assert_close([leg["alpha"], leg["beta"], leg["r2"], leg["beta_se"]], [a, b, r2, se], rtol=1e-15,
+                 label="the two frozen copies agree")
+    atol = SA_G10_ATOL_PER_Y * float(np.max(np.abs(y)))
+    assert_close([res.alpha, res.beta], [a, b], rtol=SA_G10_RTOL, atol=atol, label="alpha, beta")
+    assert_close([res.r2, res.beta_se], [r2, se], rtol=SA_G10_RTOL, label="r2, beta_se")
+    assert_close(res.residuals, resid, atol=atol, label="residuals")
     ref = FROZEN_LEGACY_ENGLE_GRANGER(resid, lags=1)
     for key in LEGACY_KEYS:
         if key == "adf_stat":
-            assert_close(res.engle_granger[key], ref[key], rtol=1e-14, label="ols eg")
+            assert_close(res.engle_granger[key], ref[key], rtol=SA_G10_RTOL, label="ols eg")
         else:
             assert res.engle_granger[key] == ref[key], key
     assert ols_hedge_ratio(y, x, cointegration_test=False).engle_granger == {}
     res3 = ols_hedge_ratio(y, x, adf_lags=3)
     assert_close(res3.engle_granger["adf_stat"], FROZEN_LEGACY_ENGLE_GRANGER(resid, lags=3)["adf_stat"],
-                 rtol=1e-14, label="adf_lags 3")
+                 rtol=SA_G10_RTOL, label="adf_lags 3")
 
 
 def test_signature_and_constants_unchanged():

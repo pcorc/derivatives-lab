@@ -105,8 +105,54 @@ Limitations
       reproduces returns NaN ``near_upper_bound``. At realistic moneyness that means a price
       within rounding of the upper bound; only for |ln(F/K)| > ~1,250 (S or K at the edge of the
       double range, inflection point s_c > 50) can a price further from the bound get it.
-    * European BSM only: no American, discrete-dividend or normal (Bachelier) inversion
-      (normal IV is plan Phase 8). Each element is an independent inversion; no smile smoothing.
+    * European BSM only: no American or discrete-dividend inversion (the normal / Bachelier
+      inversion is the separate ``implied_normal_vol``, below). Each element is an independent
+      inversion; no smile smoothing.
+
+Normal implied volatility (Phase 8; ``implied_normal_vol``, ``NORMAL_REASON_CODES``)       [M]
+    implied_normal_vol(price, F, K, T, right="call", *, discount_factor=1.0, return_info=False,
+                       tol=1e-12, max_iter=100)
+    Inverts DF times the undiscounted Bachelier forward price c = w (F - K) Phi(w d) + sigma_T phi(d),
+    sigma_T = sigma_n sqrt(T), d = (F - K)/sigma_T, for sigma_n in price units per sqrt(year)
+    (ACT/365F). Forward space: F, K any finite reals, DF = ``discount_factor`` > 0 the only carry
+    input (ERRATA BA-18: the inversion works on price / DF).
+    Reduction (contract BA7): v = price/DF - max(x, 0), x = w (F - K), is the OTM time value for both
+    rights, and v = f(s) = s phi(a) h(a) with s = sigma_T, a = |x|/s, h = 1 - a R(a) (R the Mills
+    ratio; ``dlab.models.bachelier`` evaluates h without cancellation, imported inside the function).
+    * At the money (|F - K| <= 1e-14 max(1, |F|, |K|)): closed form sigma_n = v sqrt(2 pi / T)
+      (BA-18), method "atm".
+    * Otherwise safeguarded Newton on G(s) = ln f(s) - ln v, G' = 1/(s h(a)); ln f never underflows,
+      so time values down to the subnormal range are solved in relative terms. ln f is concave in s
+      (u = s h(a) has u' = 1 - a^2 + a^3 R(a) > 0 by the Mills-ratio bound R > a/(1 + a^2)), so Newton
+      converges monotonically after at most one overshoot. The closed bracket
+      [v sqrt(2 pi), (v + |x|/2) sqrt(2 pi)] in s always holds the root (f(s) <= s phi(0) and
+      f(s) >= s phi(0) - |x|/2), so no geometric expansion and no upper cap are needed (the normal
+      price is unbounded in sigma_n). Initial guess: the deep-OTM asymptote
+      ln v = ln(s^3 / (sqrt(2 pi) x^2)) - x^2/(2 s^2) inverted by three fixed-point passes, clipped
+      into the bracket (else the ATM-scaled lower end v sqrt(2 pi)). A bisection step (geometric when
+      the bracket spans more than a factor 4) replaces a Newton step that leaves the bracket or fails
+      to halve; elements still open after ``max_iter`` iterations go to a scalar Brent fallback on G
+      over the verified bracket (method "brent"). No Jaeckel (2017) rational guess (its coefficients
+      are not transcribed here; no golden depends on the initial guess).
+    Codes (``NORMAL_REASON_CODES``): ok; low_vega (solved, but the round trip is ill-conditioned: the
+    predicted relative sigma error eps |price/DF| / (sigma_T phi(d)) exceeds 1e-6, i.e. deep in the
+    money beyond |d| ~ 6.4 where the time value is below the rounding of the intrinsic value, or the
+    time value is subnormal; the price is still reproduced to its rounding); at_lower_bound (price
+    == DF max(x, 0), allowing 1e-14 max(1, |F|, |K|) below: sigma 0.0); below_lower_bound (further
+    below: NaN); expired (T == 0: NaN); nan_input (NaN input: NaN); no_convergence (NaN; also an
+    |F - K| or price/DF beyond the double range).
+    ``info`` keys as ``implied_vol``: code, iterations (Newton iterations plus Brent evaluations),
+    method ("atm", "newton", "brent", "bound", "none"), vega (dV/dsigma_n = DF sqrt(T) phi(d) at the
+    solution, price per 1.00 of sigma_n), price_residual (DF c(sigma_hat) - price).
+    Return shapes follow owner decision R1 over (price, F, K, T, discount_factor, right) and the info
+    arrays (all-0-d input: Python scalars; any ndim >= 1: arrays, (1,) stays (1,)), unlike
+    ``implied_vol`` (unchanged; owner question 24 default). D-inf: +/-inf raises ValueError naming
+    the argument; bools refused; T < 0 and discount_factor <= 0 raise. No measure label.
+    Limitation: deep in the money (|d| > ~6) sigma is recovered only to the accuracy the time value
+    carries against the intrinsic (relative eps |x| / (sigma_T phi(d))); beyond ~6.4 the code is
+    low_vega.
+    Sources: SPEC_bachelier_1900 §3.4, §6.2, §9.3; catalog BA.C04; Phase 8 interface contract §0.3
+    BA7, §2.1; ERRATA BA-18.
 """
 from __future__ import annotations
 
@@ -118,7 +164,7 @@ from scipy.special import erf, erfcx, erfinv, ndtr
 
 from .._util.validate import check_lognormal_inputs, check_right
 
-__all__ = ["implied_vol", "REASON_CODES"]
+__all__ = ["implied_vol", "REASON_CODES", "implied_normal_vol", "NORMAL_REASON_CODES"]
 
 REASON_CODES: dict[str, str] = {
     "ok": "solved; vega > 1e-6 S so sigma is well determined",
@@ -571,4 +617,220 @@ def implied_vol(price, S, K, T, r, q=0.0, right="call", *, return_info: bool = F
     info = {"code": code.reshape(shape), "iterations": iters.reshape(shape),
             "method": method.reshape(shape), "vega": vega.reshape(shape),
             "price_residual": resid.reshape(shape)}
+    return out, info
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: normal (Bachelier) implied volatility (module docstring, "Normal implied volatility")
+# ---------------------------------------------------------------------------
+
+NORMAL_REASON_CODES: tuple[str, ...] = ("ok", "low_vega", "at_lower_bound", "below_lower_bound", "expired",
+                                        "nan_input", "no_convergence")
+
+_SQRT_2PI = math.sqrt(2.0 * math.pi)
+_N_BOUND_REL = 1e-14      # below / at the lower bound and the ATM band, relative to max(1, |F|, |K|)
+_N_LOW_VEGA = 1e-6        # low_vega: predicted relative sigma error from the rounding of the price
+_N_FP_PASSES = 3          # fixed-point passes of the deep-OTM initial guess
+
+
+def _check_bool_flag(value, name: str) -> bool:
+    if not isinstance(value, (bool, np.bool_)):
+        raise ValueError(f"{name} must be True or False, got {value!r}")
+    return bool(value)
+
+
+def _normal_newton(ax, lnv, s, lo, hi, tol, max_iter, log_tv):
+    """Vectorized safeguarded Newton on G(s) = ln f(s) - ln v inside the finite bracket [lo, hi]."""
+    n = ax.size
+    it = np.zeros(n, dtype=np.int64)
+    conv = np.zeros(n, dtype=bool)
+    dx_old = np.full(n, np.inf)
+    act = np.arange(n)
+    for _ in range(max_iter):
+        if act.size == 0:
+            break
+        sa, la, ha = s[act], lo[act], hi[act]
+        lnf, dlnf, _ = log_tv(ax[act], sa)
+        g = lnf - lnv[act]
+        it[act] += 1
+        neg = g < 0.0
+        la = np.where(neg, sa, la)
+        ha = np.where(~neg & ~np.isnan(g), sa, ha)
+        with np.errstate(all="ignore"):
+            newton = sa - g / dlnf
+            bis = np.where(ha > 4.0 * la, np.sqrt(la * ha), 0.5 * (la + ha))
+            use_bis = (~np.isfinite(newton) | (newton <= la) | (newton >= ha)
+                       | (np.abs(newton - sa) > 0.5 * np.abs(dx_old[act])))
+            s_new = np.where(use_bis, bis, newton)
+            step = s_new - sa
+            small_g = np.abs(g) <= 4.0 * _EPS * np.maximum(1.0, np.abs(lnv[act]))
+            done = small_g | (np.abs(step) <= tol * s_new) | (ha - la <= tol * ha)
+        s[act] = np.where(small_g, sa, s_new)
+        lo[act], hi[act] = la, ha
+        dx_old[act] = step
+        conv[act] = done
+        act = act[~done]
+    return s, lo, hi, it, conv
+
+
+def _normal_brent_one(ax: float, lnv: float, lo: float, hi: float, tol: float, log_tv):
+    """Scalar Brent fallback on G over the bracket [lo, hi]; returns (root or NaN, function evaluations)."""
+    nfev = 0
+    xa = np.array([ax])
+
+    def g(t):
+        nonlocal nfev
+        nfev += 1
+        val = float(log_tv(xa, np.array([t]))[0][0]) - lnv
+        return max(val, -1e300) if not math.isnan(val) else val
+
+    ga, gb = g(lo), g(hi)
+    if not (ga <= 0.0 <= gb):
+        return math.nan, nfev
+    if ga == 0.0:
+        return lo, nfev
+    if gb == 0.0:
+        return hi, nfev
+    try:
+        root = brentq(g, lo, hi, xtol=max(tol * lo, 1e-300), rtol=4.0 * _EPS, maxiter=500)
+    except (RuntimeError, ValueError):
+        return math.nan, nfev
+    return root, nfev
+
+
+def implied_normal_vol(price, F, K, T, right="call", *, discount_factor=1.0, return_info: bool = False,
+                       tol: float = 1e-12, max_iter: int = 100):
+    """Normal (Bachelier) implied volatility sigma_n (price units per sqrt(year)) of a forward-space price.
+
+    ``price`` is DF times the undiscounted Bachelier price on forward F and strike K (any finite reals), expiry T
+    (years, >= 0) and ``right`` ("call" / "put" or an array of them); ``discount_factor`` DF > 0 (keyword;
+    ERRATA BA-18: the inversion works on price / DF). Method, codes and limitations: module docstring, "Normal
+    implied volatility", and ``NORMAL_REASON_CODES``. With ``return_info=True`` returns ``(sigma_n, info)``,
+    ``info`` keys code, iterations, method, vega (dV/dsigma_n at the solution), price_residual (as
+    ``implied_vol``). Return shapes follow owner decision R1 over the inputs and the info arrays (all-0-d input:
+    Python scalars; any ndim >= 1: arrays of the broadcast shape, (1,) stays (1,)). No measure label (the vol
+    inherits the price's). Raises ValueError naming the argument for +/-inf, bools, None or non-numeric input,
+    T < 0, discount_factor <= 0, an unknown right, a tol outside (0, 1e-4], a max_iter that is not an integer
+    >= 1 and a return_info that is not a bool."""
+    from .._util.arrays import all_scalar, as_real_array
+    from .._util.validate import check_finite_or_nan
+    from ..models import bachelier as _bach
+
+    tol = _check_tol(tol)
+    max_iter = _check_max_iter(max_iter)
+    return_info = _check_bool_flag(return_info, "return_info")
+    w0 = _bach._right_sign(right)
+    scalar = all_scalar(price, F, K, T, discount_factor, right)
+    named = {"price": price, "F": F, "K": K, "T": T, "discount_factor": discount_factor}
+    arr = {k: as_real_array(val, k) for k, val in named.items()}
+    check_finite_or_nan(**arr)
+    with np.errstate(invalid="ignore"):
+        if np.any(arr["T"] < 0.0):
+            raise ValueError("T must be >= 0 (time to expiry in years), got a negative value")
+        if np.any(arr["discount_factor"] <= 0.0):
+            raise ValueError("discount_factor must be > 0, got a non-positive value")
+    b = np.broadcast_arrays(arr["price"], arr["F"], arr["K"], arr["T"], arr["discount_factor"], w0)
+    shape = b[0].shape
+    p, Fv, Kv, Tv, DF, w = (np.array(a, dtype=np.float64).ravel() for a in b)
+
+    n = p.size
+    iv = np.full(n, np.nan)
+    code = np.full(n, "nan_input", dtype="<U17")
+    method = np.full(n, "none", dtype="<U6")
+    iters = np.zeros(n, dtype=np.int64)
+    vega = np.full(n, np.nan)
+    resid = np.full(n, np.nan)
+
+    finite = ~(np.isnan(p) | np.isnan(Fv) | np.isnan(Kv) | np.isnan(Tv) | np.isnan(DF))
+    code[finite & (Tv == 0.0)] = "expired"
+    live = finite & (Tv > 0.0)
+    with np.errstate(all="ignore"):
+        diff = Fv - Kv
+        x = w * diff
+        intr = np.maximum(x, 0.0)
+        scale = np.maximum(1.0, np.maximum(np.abs(Fv), np.abs(Kv)))
+        v = p / DF - intr
+    nonrep = live & ~(np.isfinite(v) & np.isfinite(x))      # |F - K| or price / DF beyond the double range
+    code[nonrep] = "no_convergence"
+    live &= ~nonrep
+    below = live & (v < -_N_BOUND_REL * scale)
+    at_lb = live & ~below & (v <= 0.0)
+    code[below] = "below_lower_bound"
+    code[at_lb] = "at_lower_bound"
+    iv[at_lb] = 0.0
+    method[at_lb] = "bound"
+    vega[at_lb] = 0.0
+    with np.errstate(all="ignore"):
+        resid[at_lb] = DF[at_lb] * intr[at_lb] - p[at_lb]
+    pos = live & ~below & ~at_lb
+    atm = pos & (np.abs(diff) <= _N_BOUND_REL * scale)
+    solve = pos & ~atm
+
+    s_all = np.full(n, np.nan)          # the solution sigma_T
+    conv_all = np.zeros(n, dtype=bool)
+    with np.errstate(all="ignore"):
+        s_all[atm] = v[atm] * _SQRT_2PI           # BA-18: sigma_T = (p / DF) sqrt(2 pi) at the money
+    conv_all[atm] = True
+    method[atm] = "atm"
+
+    idx = np.flatnonzero(solve)
+    if idx.size:
+        ax = np.abs(x[idx])
+        vi = v[idx]
+        with np.errstate(all="ignore"):
+            lnv = np.log(vi)
+            lo = vi * _SQRT_2PI                      # f(s) <= s phi(0)
+            hi = (vi + 0.5 * ax) * _SQRT_2PI         # f(s) >= s phi(0) - |x|/2
+            # deep-OTM asymptote f ~ s^3 phi(|x|/s) / x^2, inverted by fixed-point passes on s
+            s_g = ax / np.sqrt(np.maximum(-2.0 * (lnv - np.log(ax)), 1e-300))
+            for _ in range(_N_FP_PASSES):
+                rhs = -2.0 * (lnv - np.log(s_g ** 3 / (_SQRT_2PI * ax * ax)))
+                cand = ax / np.sqrt(rhs)
+                s_g = np.where(np.isfinite(cand) & (cand > 0.0), cand, s_g)
+            s0 = np.where(np.isfinite(s_g) & (s_g > lo) & (s_g < hi), s_g, lo)
+        s, lo, hi, it, conv = _normal_newton(ax, lnv, s0.copy(), lo.copy(), hi.copy(), tol, max_iter,
+                                             _bach._log_time_value)
+        meth = np.where(conv, "newton", "none").astype("<U6")
+        for j in np.flatnonzero(~conv):
+            root, nfev = _normal_brent_one(float(ax[j]), float(lnv[j]), float(lo[j]), float(hi[j]), tol,
+                                           _bach._log_time_value)
+            it[j] += nfev
+            if np.isfinite(root):
+                s[j], conv[j], meth[j] = root, True, "brent"
+        s_all[idx] = s
+        conv_all[idx] = conv
+        method[idx] = meth
+        iters[idx] = it
+
+    done = np.flatnonzero(atm | solve)
+    if done.size:
+        sd = s_all[done]
+        ok = conv_all[done] & np.isfinite(sd) & (sd > 0.0)
+        ss = np.where(ok, sd, 1.0)
+        lnf, _, a = _bach._log_time_value(np.abs(x[done]), ss)
+        with np.errstate(all="ignore"):
+            res_d = DF[done] * (intr[done] + np.exp(lnf)) - p[done]
+            log_phi = -0.5 * a * a - math.log(_SQRT_2PI)
+            sqT = np.sqrt(Tv[done])
+            vg = DF[done] * sqT * np.exp(log_phi)
+            # predicted relative sigma error from the rounding of p / DF: eps |p / DF| / (sigma_T phi(d))
+            log_cond = np.log(_EPS * np.abs(p[done] / DF[done])) - np.log(ss) - log_phi
+            ill = (log_cond > math.log(_N_LOW_VEGA)) | (v[done] < _TINY)
+        code[done] = np.where(ok, np.where(ill, "low_vega", "ok"), "no_convergence")
+        iv[done] = np.where(ok, sd / sqT, np.nan)
+        vega[done] = np.where(ok, vg, np.nan)
+        resid[done] = np.where(ok, res_d, np.nan)
+
+    if scalar:
+        out = float(iv[0])
+        if not return_info:
+            return out
+        info = {"code": str(code[0]), "iterations": int(iters[0]), "method": str(method[0]),
+                "vega": float(vega[0]), "price_residual": float(resid[0])}
+        return out, info
+    out = iv.reshape(shape)
+    if not return_info:
+        return out
+    info = {"code": code.reshape(shape), "iterations": iters.reshape(shape), "method": method.reshape(shape),
+            "vega": vega.reshape(shape), "price_residual": resid.reshape(shape)}
     return out, info

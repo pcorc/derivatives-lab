@@ -47,6 +47,25 @@ calibration   — Q-calibration figures: smile fits, Heston identifiability (joi
                 standard errors and the two-sided box curves with deviations (Phase 7 contract
                 §10.1).
 
+Submodules (Phase 8):
+
+bachelier      — Bachelier (1900) figures (Figs 1-11, density fan, prime curve, first passage, touch rule,
+                 BS comparison, hedging illustration); prefix ``ba_`` / ``Ba``.
+meanvar        — Markowitz (1952) figures (Dirichlet cloud, three-asset geometry, frontier, footnote-12
+                 segment, corner table); prefix ``mv_`` / ``Mv``.
+heston93       — Heston (1993) Figs 1-4 and the caption anchors; prefix ``h93_`` / ``H93``.
+mc_lab         — the MASTER Phase 4 charts (SE ladder, Merton IV-smile generation); prefix ``mc_`` / ``Mc``.
+statarb        — scree, MP histogram, s-score, OU recovery and the Kalman-vs-OLS beta tracking demo;
+                 prefix ``sa_`` / ``Sa``.
+identification — Track A figures A1, A2, A4, the R6 shadow-gamma scatter and power curves; prefix
+                 ``id_`` / ``Id``.
+greeks         — Greeks labs G1 atlas, G2 Helvia trio, G3 flip map, G4 timeline, shadow surfaces; prefix
+                 ``gk_`` / ``Gk``.
+dgraph         — the Track D relationship graph, D5 CRR -> BS and the Track D dashboard; prefix ``dg_`` /
+                 ``Dg``.
+volforecast    — Track V figures V1-V4 and the Track V dashboard; prefix ``vf_`` / ``Vf``.
+risk           — the P-scenario VaR fan and the VRP-history template; prefix ``risk_`` / ``Risk``.
+
 Export names are unique across ``dlab.viz`` (prefixes ``vs_``, ``me73_``, ``bs73_``; Phase 5 contract
 §10; ``law_`` / ``Law`` and ``rough_`` / ``Rough``, Phase 6 contract §12; ``cal_`` / ``Cal``, Phase 7
 contract §12).
@@ -70,7 +89,7 @@ import importlib
 from typing import Any
 
 #: exported name -> defining submodule (Phase 3 contract §11; Phase 4 §12; Phase 5 §10; Phase 6 §12;
-#: Phase 7 §12)
+#: Phase 7 §12; Phase 8 §12.1)
 _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("COMPONENT_COLORS", "SignTable", "SignCell", "sign_table_data", "ValueCurve",
                      "value_curve_data", "Waterfall", "waterfall_data", "plot_sign_table",
@@ -123,6 +142,57 @@ _EXPORTS: dict[str, str] = {
                      "plot_cal_sabr_deltas", "CalBug15Data", "cal_bug15_data", "plot_cal_bug15",
                      "CalBoxCurveData", "cal_box_curve_data", "plot_cal_box_curve"),
                     "calibration"),
+    # Phase 8 (contract §12.1, FG1)
+    **dict.fromkeys(("BaCarryData", "ba_fig1_2_data", "plot_ba_fig1_2", "BaForwardPayoffData", "ba_fig3_data",
+                     "plot_ba_fig3", "BaPrimePayoffData", "ba_fig4_6_data", "plot_ba_fig4_6",
+                     "BaPrimeDensityData", "ba_fig5_data", "plot_ba_fig5", "BaCombinationData", "ba_fig7_10_data",
+                     "plot_ba_fig7_10", "BaAbsorbedData", "ba_fig11_data", "plot_ba_fig11", "BaDensityFanData",
+                     "ba_density_fan_data", "plot_ba_density_fan", "BaPrimeCurveData", "ba_prime_curve_data",
+                     "plot_ba_prime_curve", "BaFirstPassageData", "ba_fp_density_data", "plot_ba_fp_density",
+                     "BaTouchRuleData", "ba_touch_rule_data", "plot_ba_touch_rule", "BaBsComparisonData",
+                     "ba_bs_comparison_data", "plot_ba_bs_comparison", "BaHedgingData", "ba_hedging_data",
+                     "plot_ba_hedging"),
+                    "bachelier"),
+    **dict.fromkeys(("MvCloudData", "mv_cloud_data", "plot_mv_cloud", "MvGeometryData", "mv_geometry_data",
+                     "plot_mv_geometry", "MvFrontierData", "mv_frontier_data", "plot_mv_frontier",
+                     "MvSegmentData", "mv_segment_data", "plot_mv_segment", "MvCornerTableData",
+                     "mv_corner_table_data", "mv_corner_table_text"),
+                    "meanvar"),
+    **dict.fromkeys(("H93_CASES", "H93_CASE_LABELS", "H93AnchorData", "h93_anchor_data", "H93Fig1Data",
+                     "h93_fig1_data", "plot_h93_fig1", "H93DiffCurveData", "h93_fig2_data", "plot_h93_fig2",
+                     "h93_fig4_data", "plot_h93_fig4", "H93Fig3Data", "h93_fig3_data", "plot_h93_fig3"),
+                    "heston93"),
+    **dict.fromkeys(("McSeLadderData", "mc_se_ladder_data", "plot_mc_se_ladder", "McMertonSmileData",
+                     "mc_merton_smile_data", "plot_mc_merton_smile"),
+                    "mc_lab"),
+    **dict.fromkeys(("SaScreeData", "sa_scree_data", "plot_sa_scree", "SaMpHistogramData", "sa_mp_histogram_data",
+                     "plot_sa_mp_histogram", "SaSScoreData", "sa_s_score_data", "plot_sa_s_score",
+                     "SaOuRecoveryData", "sa_ou_recovery_data", "plot_sa_ou_recovery", "SaHedgeTrackingData",
+                     "sa_hedge_tracking_data", "plot_sa_hedge_tracking"),
+                    "statarb"),
+    **dict.fromkeys(("IdA1RecoveryData", "id_a1_recovery_data", "plot_id_a1_recovery", "IdA2DecileData",
+                     "id_a2_decile_data", "plot_id_a2_deciles", "IdA4WorldCompareData",
+                     "id_a4_world_compare_data", "plot_id_a4_world_compare", "IdShadowScatterData",
+                     "id_shadow_scatter_data", "plot_id_shadow_scatter", "IdPowerData", "id_power_data",
+                     "plot_id_power"),
+                    "identification"),
+    **dict.fromkeys(("GK_HELVIA_CONVENTIONS", "GK_ATLAS_FIELDS", "GkAtlasData", "gk_atlas_data", "GkHelviaData",
+                     "gk_helvia_data", "gk_helvia_data_from_surfaces", "GkFlipMapData", "gk_flip_map_data",
+                     "GkTimelineData", "gk_timeline_data", "GkShadowData", "gk_shadow_data", "plot_gk_atlas",
+                     "plot_gk_helvia", "plot_gk_flip_map", "plot_gk_timeline", "plot_gk_shadow"),
+                    "greeks"),
+    **dict.fromkeys(("DG_LAYOUT", "DG_ROLE_ORDER", "DgGraphData", "dg_graph_data", "DgD5Data", "dg_d5_data",
+                     "DgDashboardData", "dg_dashboard_data", "plot_dg_graph", "plot_dg_d5", "plot_dg_dashboard"),
+                    "dgraph"),
+    **dict.fromkeys(("VF_MODEL_IDS", "VF_MODELS", "VF_VALUE_MODELS", "VfPathsData", "vf_paths_data",
+                     "VfTermStructureData", "vf_term_structure_data", "VfNICData", "vf_nic_data",
+                     "VfForecastValueData", "vf_forecast_value_data", "VfDashboardData", "vf_dashboard_data",
+                     "plot_vf_paths", "plot_vf_term_structure", "plot_vf_nic", "plot_vf_forecast_value",
+                     "plot_vf_dashboard"),
+                    "volforecast"),
+    **dict.fromkeys(("RiskVarFanData", "risk_var_fan_data", "plot_risk_var_fan", "RiskVrpHistoryData",
+                     "risk_vrp_records", "risk_vrp_history_data", "plot_risk_vrp_history"),
+                    "risk"),
 }
 
 __all__ = list(_EXPORTS)

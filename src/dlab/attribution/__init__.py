@@ -106,6 +106,20 @@ from .recalibration import (  # noqa: E402,I001  (Phase 7 §12: imported last)
     RecalPositions,
     recalibration_decomposition,
 )
+from .panel import AttributionPanel, PairSet, build_pairs  # noqa: E402,I001  (Phase 8 §12.1: after recalibration)
+from .identification import (  # noqa: E402,I001
+    MULTIPLE_TESTING,
+    IdentificationReport,
+    adjust_pvalues,
+    bonferroni_power,
+    identify,
+)
+from .synthetic import (  # noqa: E402,I001
+    planted_exposure_panel,
+    simulate_bs_world,
+    simulate_heston_world,
+    simulate_linear_spot_vol_world,
+)
 
 __all__ = [
     # _schema (§9.1)
@@ -134,4 +148,8 @@ __all__ = [
     "PROVISIONAL_LABEL",
     # recalibration (Phase 7 contract §7, §12)
     "recalibration_decomposition", "RecalibrationResult", "MarketState", "RecalPositions",
+    # Track A identification lab (Phase 8 contract §7, §12.1)
+    "AttributionPanel", "PairSet", "build_pairs", "IdentificationReport", "identify", "adjust_pvalues",
+    "bonferroni_power", "MULTIPLE_TESTING", "simulate_bs_world", "simulate_linear_spot_vol_world",
+    "simulate_heston_world", "planted_exposure_panel",
 ]
