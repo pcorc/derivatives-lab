@@ -334,15 +334,20 @@ def _resolve(params: Any, kappa: Any, theta: Any, xi: Any, v0: Any, rho: Any) ->
         if missing:
             raise ValueError(f"params must have the attributes kappa, theta, xi, v0; missing {missing}")
         law = {n: getattr(params, n) for n in ("kappa", "theta", "xi", "v0")}
-        rho_v = getattr(params, "rho", None)
-        return law, "params", (None if rho_v is None else float(rho_v))
+        return law, "params", _rho(getattr(params, "rho", None), "params.rho")
     law = {"kappa": kappa, "theta": theta, "xi": xi, "v0": v0}
-    rho_v = None
-    if rho is not None:
-        rho_v = _scalar(rho, "rho")
-        if not -1.0 <= rho_v <= 1.0:
-            raise ValueError(f"rho must be in [-1, 1], got {rho_v!r}")
-    return law, "scalars", rho_v
+    return law, "scalars", _rho(rho, "rho")
+
+
+def _rho(rho: Any, name: str) -> float | None:
+    """The ignored correlation (VC1): None, or a finite real in [-1, 1] on both routes (ValueError naming
+    ``name``)."""
+    if rho is None:
+        return None
+    rho_v = _scalar(rho, name)
+    if not -1.0 <= rho_v <= 1.0:
+        raise ValueError(f"{name} must be in [-1, 1], got {rho_v!r}")
+    return rho_v
 
 
 # --------------------------------------------------------------------------------------------- #

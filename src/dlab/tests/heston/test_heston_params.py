@@ -141,6 +141,25 @@ def test_replace_validates_and_keeps_other_fields():
         p.replace(sigma=0.2)
 
 
+def test_replace_refuses_measure_and_lam():
+    """R3-HMC-02: relabelling a Q set as P (or changing lam) through replace would skip the Eq. 27
+    conversion; simulate_paths(measure='Q') would then convert back with from_p and simulate
+    kappa* = kappa + lam, theta* = kappa theta / (kappa + lam) instead of the original Q set."""
+    p = HestonParams(**BASE)
+    for changes in ({"measure": "P", "lam": 0.5}, {"lam": 0.5}, {"measure": "P"},
+                    {"measure": "Q-model:heston"}, {"lam": None}):
+        with pytest.raises(ValueError, match=r"(?s)(measure|lam).*to_p.*from_p"):
+            p.replace(**changes)
+    pp = p.to_p(0.5, provenance="x")
+    kp, tp = orc.q_to_p(2.0, 0.04, 0.5)                   # Eq. 27 by the oracle: kappa 1.5, theta 0.0533
+    assert_close([pp.kappa, pp.theta], [kp, tp], rtol=1e-14)
+    for changes in ({"lam": 0.25}, {"measure": "Q-model:heston", "lam": None}):
+        with pytest.raises(ValueError, match=r"(?s)(measure|lam).*to_p.*from_p"):
+            pp.replace(**changes)
+    q2 = pp.replace(v0=0.05)                               # other fields still change freely
+    assert q2.measure == "P" and q2.lam == 0.5 and q2.v0 == 0.05 and q2.kappa == pp.kappa
+
+
 def test_he_g12_from_p():
     """HE-G12: kappa_P 3, theta_P .03, lambda -1 -> kappa* 2, theta* .045 (oracle p_to_q)."""
     kq, tq = orc.p_to_q(3.0, 0.03, -1.0)

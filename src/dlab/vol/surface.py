@@ -24,8 +24,11 @@ Equations
       * ``parity_weighting="wls_spread"`` [X]: weights v_i = 1/(h_C^2 + h_P^2), h the half spread; with
         an unknown DF (``discount="parity"``) a weighted LS of y = C - P on centred strikes; with a known
         DF (snapshot or curve) F = sum v_i [(C_i - P_i)/DF + K_i] / sum v_i. With a curve and OLS the
-        known-DF variant uses equal weights. The HP §6 A3 ATM-window regression is not adopted
-        (ERRATA HP-31).
+        known-DF variant uses equal weights. A pair without a finite weight (a locked quote, bid == ask
+        on both legs, or a missing spread) is excluded and counted in ``parity["n_pairs_dropped_spread"]``
+        (fewer than two usable pairs -> ``forward_unavailable``); only a snapshot where no used pair
+        carries a spread raises (naming parity_weighting). The HP §6 A3 ATM-window regression is not
+        adopted (ERRATA HP-31).
       * ``forward="snapshot"``: ``snapshot.forward()`` (F if supplied, else S e^{(r - q) tau}, VS-23);
         a float F is accepted for a single-expiry snapshot only.
       * ``discount="snapshot"``: DF = e^{-r tau}; ``"parity"``: the fit's DF; a ``DiscountCurve``:
@@ -51,7 +54,10 @@ Equations
     market tolerance policy, findings "node:<check_id>"; (b) Durrleman
         g(k) = (1 - k w'/(2w))^2 - (w'^2/4)(1/w + 1/4) + w''/2
     on ``check_points`` points uniform in k (extended by 4 iv_edge sqrt(tau) beyond each edge under flat
-    extrapolation), finding "butterfly_durrleman" where g < -1e-8; (c) the undiscounted Black call on the
+    extrapolation), finding "butterfly_durrleman" where g < -1e-8, and also (detail "non-positive total
+    variance") where the interpolant itself has w <= 0 (a natural-cubic undershoot between steep nodes: g
+    is undefined there, ``min_g`` is NaN, ``diagnostics["n_nonpositive_w"]`` counts the points and
+    ``iv`` returns NaN with info code "nonpositive_total_variance"); (c) the undiscounted Black call on the
     same grid, non-uniform three-point second difference in K < -1e-8/F -> "butterfly_price"; across
     consecutive "ok" slices (d) w_{i+1}(k) - w_i(k) < -tol(k) on the common k range -> "calendar", with
     tol(k) = max(1e-10, b_i(k) + b_{i+1}(k)), b = 2 iv h_iv tau the node w half-band interpolated
@@ -485,7 +491,8 @@ class OTMPrice:
         with np.errstate(divide="ignore", invalid="ignore"):
             k = np.log(Ka / self.F)
         w, _ = sl._w_eval(np.asarray(k, float), 0, name="K", K_scale=self.F)
-        sigma = np.sqrt(w / self.tau)
+        with np.errstate(invalid="ignore"):          # w <= 0 (interpolant undershoot) -> NaN price
+            sigma = np.sqrt(np.where(w > 0.0, w, np.nan) / self.tau)
         r = -math.log(self.DF) / self.tau
         out = np.full(Ka.shape, np.nan)
         for right, m in (("put", Ka < self.F), ("call", Ka >= self.F)):
@@ -676,13 +683,18 @@ class VolSurface:
     def iv(self, K: Any, tau: Any, *, return_info: bool = False) -> Any:
         """Implied vol at (K, tau) (SF9, R1 over the broadcast of K and tau). ±inf raises naming the
         argument; NaN propagates; K <= 0 or tau <= 0 raise. ``return_info=True`` returns ``(iv, info)``
-        with per-cell ``measure``, ``extrapolated`` and the slice indices used (``slice_lo``,
-        ``slice_hi``; -1 for a NaN cell)."""
+        with per-cell ``measure``, ``extrapolated``, the slice indices used (``slice_lo``,
+        ``slice_hi``; -1 for a NaN cell) and ``code``: "ok", "nan_input" or
+        "nonpositive_total_variance" (the interpolated w <= 0, e.g. a natural-cubic undershoot between
+        steep nodes: iv NaN; the arbitrage report flags the region)."""
         if not isinstance(return_info, (bool, np.bool_)):
             raise ValueError(f"return_info must be a bool, got {_short(return_info)}")
         (w, t), info, scalar = self._query(K, tau, strike=True)
         with np.errstate(invalid="ignore"):
-            iv = np.sqrt(w / t)
+            iv = np.sqrt(np.where(w > 0.0, w, np.nan) / t)
+            # per-cell diagnostic (review R1-SS-01): a NaN iv is never silent
+            info["code"] = np.where(np.isnan(w), "nan_input",
+                                    np.where(w > 0.0, "ok", "nonpositive_total_variance"))
         if scalar:
             iv = float(iv)
             info = {k: (v.reshape(-1)[0].item() if hasattr(v.reshape(-1)[0], "item")
@@ -828,6 +840,10 @@ def skew_spot_vol_beta(surface: VolSurface, tau: Any, *, rule: str = None, K: An
     kq = math.log(Kq / s.F)
     w0 = float(s._w_eval(np.array([kq]), 0, name="K", K_scale=s.F)[0][0])
     w1 = float(s._w_eval(np.array([kq]), 1, name="K", K_scale=s.F)[0][0])
+    if not w0 > 0.0:
+        raise ValueError(f"K={Kq!r}: the slice interpolant's total variance there is {w0!r} <= 0 (an "
+                         f"interpolant undershoot at tau={s.tau!r}; see the arbitrage report): the skew is "
+                         "undefined")
     sigma = math.sqrt(w0 / s.tau)
     skew = w1 / (2.0 * sigma * s.tau)
     beta = float(smile_dynamics_beta(skew, rule))
@@ -1007,6 +1023,13 @@ def build_surface(snapshot: OptionChainSnapshot, *, forward: Any = "parity", dis
         fit = snapshot.parity_forward(mask=keep, allow_american=bool(allow_american))
     ci_all, pi_all = snapshot.matched_pairs(keep)
     half = 0.5 * (snapshot.ask - snapshot.bid)
+    if forward == "parity" and parity_weighting == "wls_spread" and ci_all.size:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            v_all = 1.0 / (half[ci_all] ** 2 + half[pi_all] ** 2)
+        if not np.any(np.isfinite(v_all)):
+            raise ValueError("parity_weighting='wls_spread' needs finite positive half spreads: no used "
+                             "call/put pair of the snapshot carries one (zero or missing spreads on both "
+                             "legs); use parity_weighting='ols'")
     S = snapshot.S
     slices: list[SurfaceSlice] = []
     node_inputs: list[dict[str, Any]] = []
@@ -1068,10 +1091,12 @@ def build_surface(snapshot: OptionChainSnapshot, *, forward: Any = "parity", dis
                 fsource = "parity_wls"
                 with np.errstate(divide="ignore", invalid="ignore"):
                     v = 1.0 / (half[ci] ** 2 + half[pi] ** 2)
-                if Kp.size and not np.all(np.isfinite(v)):
-                    raise ValueError("parity_weighting='wls_spread' needs a finite positive half "
-                                     f"spread on every used call/put pair (tau={t!r} has a pair with "
-                                     "zero or missing spreads on both legs)")
+                # a locked pair (zero half spread on both legs) or a missing spread has no finite WLS
+                # weight: it is excluded and counted, never a raise for the whole build (SF2; review
+                # R1-SS-03). A snapshot with no usable spread at all raised above (invalid argument).
+                fin = np.isfinite(v)
+                parity_rec["n_pairs_dropped_spread"] = int(np.count_nonzero(~fin))
+                Kp, C, P, v = Kp[fin], C[fin], P[fin], v[fin]
                 parity_rec["n_pairs"] = int(Kp.size)
                 if Kp.size < 2:
                     parity_rec.update(status="insufficient_pairs", method="wls_spread")
@@ -1278,7 +1303,7 @@ def _arbitrage_report(snapshot: OptionChainSnapshot, slices: list[SurfaceSlice],
     checks: list[str] = []
     min_g: dict[int, float] = {}
     diag: dict[str, Any] = {"node_battery": {}, "g_tol": _G_TOL, "price_tol_times_F": _PRICE_TOL,
-                            "calendar_tol_floor": _CAL_TOL, "check_points": n_check}
+                            "calendar_tol_floor": _CAL_TOL, "check_points": n_check, "n_nonpositive_w": {}}
     ok_idx = [i for i, s in enumerate(slices) if s.status == "ok"]
 
     def mark(c: str) -> None:
@@ -1325,8 +1350,18 @@ def _arbitrage_report(snapshot: OptionChainSnapshot, slices: list[SurfaceSlice],
         tol_g = np.full(kg.size, _G_TOL)
         findings += _run_findings("butterfly_durrleman", (i,), kg, -g, tol_g, g < -_G_TOL,
                                   "Durrleman g, dimensionless")
+        # an interpolant undershoot to w <= 0 (natural cubic between steep nodes): g is undefined there
+        # (NaN), so the comparison above cannot see it; flag it explicitly (review R1-SS-01)
+        with np.errstate(invalid="ignore"):
+            nonpos = np.isfinite(w0) & ~(w0 > 0.0)
+        diag["n_nonpositive_w"][i] = int(np.count_nonzero(nonpos))
+        findings += _run_findings("butterfly_durrleman", (i,), kg, -w0, np.zeros(kg.size), nonpos,
+                                  "non-positive total variance w <= 0 of the interpolant, decimal^2; "
+                                  "Durrleman g undefined")
         Kg = s.F * np.exp(kg)
-        c = _black_undiscounted_call(s.F, Kg, s.tau, np.sqrt(w0 / s.tau))
+        with np.errstate(invalid="ignore"):
+            sig_g = np.sqrt(np.where(nonpos, np.nan, w0) / s.tau)
+        c = _black_undiscounted_call(s.F, Kg, s.tau, sig_g)
         d2 = _second_difference(Kg, c)
         mark("butterfly_price")
         tol_c = np.full(d2.size, _PRICE_TOL / s.F)

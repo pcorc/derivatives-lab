@@ -42,6 +42,10 @@ Limitations
     the seed is a small-time heuristic; ``allow_unidentified`` per-slice parameters are not identified
     (HP-30) and are reported with ``IdentifiabilityWarning``; the "quadrature_not_converged_at_solution"
     check reads the convergence flags of the solution's own pricing pass (cached per parameter vector).
+    ``heston_model`` / ``fit_heston`` refuse bounds outside the HE2 domain, but a generic
+    ``CalibrationProblem(model=heston_model(), bounds=...)`` override is not domain-checked by the harness
+    (ModelSpec has no domain hook): such a box fails inside ``price_slice`` (HestonParams ValueError) only
+    when a parameter reaches the outside value.
 
 Sources: SPEC_heston_pq_box_rates §6 A4, §7 Proposed 2, §8 Phase 2 acceptance, §10; SPEC_DERIVATIVES_LAB
 §3.7, §6.9; catalog HP.C07, MS.C28; IMPLEMENTATION_PLAN §4 Phase 7, §7; Phase 7 interface contract §0.3
@@ -198,6 +202,22 @@ class _QuadFlags:
         return self.data.get(key)
 
 
+def _check_domain(bounds: Mapping[str, tuple[float, float]]) -> None:
+    """The resolved bounds must lie inside the HE2 domain (κ, θ, v0 > 0; ξ ≥ 0; −1 < ρ < 1), else a
+    ValueError naming bounds (review R2-CAL-3: a box reaching outside it failed later, inside
+    ``price_slice``, at the CH5 bound snap or in ``identifiability``)."""
+    bad = []
+    for n in ("kappa", "theta", "v0"):
+        if not bounds[n][0] > 0.0:
+            bad.append(f"{n} lower bound {bounds[n][0]!r} must be > 0")
+    if not bounds["xi"][0] >= 0.0:
+        bad.append(f"xi lower bound {bounds['xi'][0]!r} must be >= 0")
+    if not (bounds["rho"][0] > -1.0 and bounds["rho"][1] < 1.0):
+        bad.append(f"rho bounds {tuple(bounds['rho'])!r} must lie strictly inside (-1, 1)")
+    if bad:
+        raise ValueError("bounds outside the Heston parameter domain: " + "; ".join(bad))
+
+
 def heston_model(*, bounds=HESTON_BOUNDS, quad_tol=1e-12) -> ModelSpec:
     """The harness ``ModelSpec`` of the Heston model (FT4, FT5; CH8).
 
@@ -242,8 +262,10 @@ def heston_model(*, bounds=HESTON_BOUNDS, quad_tol=1e-12) -> ModelSpec:
     def seed(quotes):
         return _seed(quotes, bmap)
 
-    return ModelSpec(model_id=_MODEL_ID, param_names=_NAMES, bounds=bounds, price_slice=price_slice,
+    spec = ModelSpec(model_id=_MODEL_ID, param_names=_NAMES, bounds=bounds, price_slice=price_slice,
                      seed=seed, check=check)
+    _check_domain(spec.bounds)
+    return spec
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -314,8 +336,11 @@ def _slice_fixed(quotes: QuoteSet, fixed: dict, from_joint, allow_unidentified: 
                              "from_joint would fix kappa and theta")
         return fixed
     if from_joint is not None:
-        if not isinstance(from_joint, HestonFit) or from_joint.scope != "joint" or from_joint.params is None:
-            raise ValueError("from_joint must be a successful joint HestonFit")
+        if not isinstance(from_joint, HestonFit) or from_joint.scope != "joint" or from_joint.params is None \
+                or not bool(from_joint.result.success):
+            raise ValueError("from_joint must be a successful joint HestonFit (a converged joint fit; got "
+                             + (f"status {from_joint.result.status!r})" if isinstance(from_joint, HestonFit)
+                                else f"{type(from_joint).__name__})"))
         if "kappa" in fixed or "theta" in fixed:
             raise ValueError("from_joint: kappa / theta are also given in fixed (give one source)")
         ja, qa = from_joint.asof, quotes.asof

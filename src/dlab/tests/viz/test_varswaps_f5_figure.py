@@ -135,3 +135,38 @@ def test_variance_swaps_notebook_writes_f5_and_prints_the_oracle_strikes(tmp_pat
         elif isinstance(node, ast.ImportFrom):
             names.append(node.module or "")
     assert not [n for n in names if n.startswith("dlab.tests")]
+
+
+def _xi_star(*, kappa, theta, v0, T):
+    """ξ at which sd(X)/E(X) = 0.5, by root-finding on the oracle's quadrature Var ∫v (not the code under test)."""
+    from scipy.optimize import brentq
+
+    def f(x):
+        var = O.int_var_var_quad(kappa=kappa, theta=theta, xi=x, v0=v0, T=T)
+        return math.sqrt(var) / O.int_var_mean(kappa=kappa, theta=theta, v0=v0, T=T) - 0.5
+    return brentq(f, 1e-3, 5.0, xtol=1e-14, rtol=1e-14)
+
+
+@pytest.mark.parametrize("xi,cell", [
+    (None, {}),                                                                       # default grid: ξ* ≈ 0.324
+    ((0.1, 0.2, 0.3, 0.32, 0.33, 0.4), {}),                                           # the reviewer's caller grid
+    ((0.05, 0.5, 1.0), {"kappa": 1.0, "theta": 0.04, "v0": 0.09, "T": 0.25}),          # coarse grid, v0 ≠ θ
+])
+def test_taylor_band_starts_at_the_sd_over_mean_threshold(xi, cell):
+    """Review R5-04: the Taylor-unreliable band starts at the ξ where sd(X)/E(X) crosses 0.5 (interpolated
+    between grid nodes; sd(X)/E(X) is linear in ξ for the CIR law, so the interpolation is exact), not at the
+    first flagged node."""
+    d = VV.vs_jensen_gap_data(xi=xi, atm_iv=False, **cell)
+    fig = VV.plot_vs_jensen_gap(d)
+    band = _gid(fig, "band:taylor_unreliable")
+    xs = band.get_path().transformed(band.get_patch_transform()).vertices[:, 0]
+    ref = _xi_star(**{"kappa": 2.0, "theta": 0.04, "v0": 0.04, "T": 1.0, **cell})
+    assert_close(float(np.min(xs)), ref, rtol=1e-9, label="band start")
+    assert_close(float(np.max(xs)), d.xi[-1], rtol=1e-15)
+
+
+def test_taylor_band_covers_the_whole_grid_when_the_first_node_is_flagged():
+    d = VV.vs_jensen_gap_data(xi=(0.6, 0.9), atm_iv=False)
+    band = _gid(VV.plot_vs_jensen_gap(d), "band:taylor_unreliable")
+    xs = band.get_path().transformed(band.get_patch_transform()).vertices[:, 0]
+    assert_close(float(np.min(xs)), 0.6, rtol=1e-15)

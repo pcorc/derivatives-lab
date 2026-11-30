@@ -22,8 +22,10 @@ Equations (Hagan 2002 eq. (2.17a), (2.18); spec SPEC_DERIVATIVES_LAB §3.9; cont
     S3 (K = F):  σ_ATM = (α/F^{1−β})·{1 + [(1−β)²α²/(24F^{2−2β}) + ρβνα/(4F^{1−β}) + (2 − 3ρ²)ν²/24]·T}
     SB5: c3α³ + c2α² + c1α − σ_ATM·F^{1−β} = 0, c3 = (1−β)²T/(24F^{2−2β}), c2 = ρβνT/(4F^{1−β}),
          c1 = 1 + (2 − 3ρ²)ν²T/24 (exactly-zero leading terms dropped: quadratic at β = 1, linear at β = 1
-         and ρν = 0). The root is the smallest positive real root (|Im| ≤ 1e-10·|root|) strictly below
-         α_crit, the smallest positive stationary point of g(α) = c3α³ + c2α² + c1α (∞ if none);
+         and ρν = 0). The root is the smallest positive real root (|Im| ≤ 1e-10·|root|) with g′ > 0
+         strictly below α_crit, the smallest positive local maximum (g″ < 0) of g(α) = c3α³ + c2α² + c1α
+         (∞ if none; with c1 < 0 the one positive stationary point is a minimum, so α_crit = ∞ and the
+         unique positive root on the increasing branch is taken: review R1-SS-04, MS-35 clarification);
          otherwise NaN with ``"sigma_atm_above_branch_max"`` (α_crit finite; the maximum reachable σ_ATM
          g(α_crit)/F^{1−β} is reported) or ``"no_positive_root"`` (MS-35).
     Price: V = e^{−rT}·w·[F N(w d1) − K N(w d2)] at σ = σ_B (``dlab.greeks.bsm.black76``).
@@ -31,7 +33,9 @@ Equations (Hagan 2002 eq. (2.17a), (2.18); spec SPEC_DERIVATIVES_LAB §3.9; cont
 Greeks (SB6–SB8; raw calculus; B the Black-76 price at fixed σ_B, vega_B = ∂B/∂σ_B)
     Δ_sticky = ∂B/∂F;  Δ_α = ∂B/∂F + vega_B·∂σ_B/∂F (default);
     Δ_atm = Δ_α + vega_B·∂σ_B/∂α·(−(∂σ_ATM/∂F)/(∂σ_ATM/∂α));  Δ_bartlett = Δ_α + vega_B·∂σ_B/∂α·ρν/F^β [X];
-    gamma = central difference (h_F = 1e-4·F) of the selected delta (sticky strike: the Black gamma);
+    gamma = central difference of the selected delta, h_F = min(1e-4·F, 1e-3·F·σ_B·√T) (the cap acts
+    only at very short expiries, where 1e-4·F is not small against the smile width; sticky strike: the
+    Black gamma);
     vega = vega_B (``vega_kind="sigma"``); vega_alpha = vega_B·∂σ_B/∂α; vega_hagan = vega_alpha/(∂σ_ATM/∂α);
     vega_proportional = vega_B·σ_B/σ_ATM (approximation, MS-36); theta = Black theta − vega_B·∂σ_B/∂T
     (∂σ_B/∂T analytic: the correction factor is linear in T); rho = −T·V at fixed F;
@@ -79,8 +83,9 @@ Limitations
     (deferred, MS.C27). ``alpha_from_atm`` solves one cubic per cell with ``np.roots`` (documented cost:
     ~0.1-0.2 ms per cell, measured 175 µs under load; a 10 000-cell call takes ~2 s; fits call it once per
     slice per residual evaluation). The Greeks are central differences (relative accuracy ~1e-8 for first
-    derivatives, ~1e-7 for gamma at h_F = 1e-4·F); a cell whose bumped evaluation crosses the SB4 breakdown
-    has NaN Greeks; the Bartlett delta is a project extension [X]. The forward-based signature has no q:
+    derivatives, ~1e-7 for gamma at h_F = 1e-4·F, ~1e-6 at the width-capped step for T ≲ 1e-3,
+    measured at ν = 0); a cell whose bumped evaluation crosses the SB4 breakdown has NaN Greeks; the
+    Bartlett delta is a project extension [X]. The forward-based signature has no q:
     spot delta = e^{(r−q)T}·Δ_F (SB2).
 
 Sources: contract §0.3 SB1–SB12, §0.5, §6.1, §6.2; SPEC_DERIVATIVES_LAB §3.9, §6.8, §9; catalog MS.C26,
@@ -352,7 +357,10 @@ def _solve_alpha_cell(s_atm: float, F: float, T: float, b: float, p: float, n: f
     dpoly = _strip(np.array([3.0 * c3, 2.0 * c2, c1]))
     stat = np.asarray(np.roots(dpoly) if dpoly.size > 1 else np.array([], dtype=complex), dtype=complex)
     stat_real = stat[np.abs(stat.imag) <= _ROOT_IM_TOL * np.abs(stat)].real
-    stat_pos = stat_real[stat_real > 0.0]
+    # only a local maximum (g'' = 6 c3 a + 2 c2 < 0) ends the increasing branch; with c1 < 0 the one
+    # positive stationary point is a minimum and the increasing branch lies beyond it (review R1-SS-04,
+    # MS-35 clarification)
+    stat_pos = stat_real[(stat_real > 0.0) & (6.0 * c3 * stat_real + 2.0 * c2 < 0.0)]
     alpha_crit = float(stat_pos.min()) if stat_pos.size else math.inf
     if math.isfinite(alpha_crit):
         ac = alpha_crit
@@ -360,7 +368,7 @@ def _solve_alpha_cell(s_atm: float, F: float, T: float, b: float, p: float, n: f
     else:
         branch_max = math.inf
     real = roots[np.abs(roots.imag) <= _ROOT_IM_TOL * np.abs(roots)].real
-    ok = real[(real > 0.0) & (real < alpha_crit)]
+    ok = real[(real > 0.0) & (real < alpha_crit) & (3.0 * c3 * real * real + 2.0 * c2 * real + c1 > 0.0)]
     if ok.size:
         return float(ok.min()), "ok", roots, alpha_crit, branch_max
     code = "sigma_atm_above_branch_max" if math.isfinite(alpha_crit) else "no_positive_root"
@@ -371,10 +379,11 @@ def alpha_from_atm(sigma_atm, F, T, beta, rho, nu, *, return_info: bool = False)
     """α such that the S3 ATM vol equals ``sigma_atm`` (SB5; ERRATA MS-09, MS-35) [R-exact].
 
     Solves c3α³ + c2α² + c1α − σ_ATM·F^{1−β} = 0 (module docstring) and takes the smallest positive real
-    root strictly below the first positive stationary point α_crit of the cubic g(α) (the branch on which
-    σ_ATM(α) increases). Otherwise NaN with code ``"sigma_atm_above_branch_max"`` (σ_ATM above the maximum
-    g(α_crit)/F^{1−β} reachable on that branch) or ``"no_positive_root"``. NaN inputs give NaN with
-    ``"nan_input"``. R1 over all inputs; one ``np.roots`` call per cell.
+    root with g′ > 0 strictly below α_crit, the first positive local maximum of the cubic g(α) (the branch
+    on which σ_ATM(α) increases; a stationary minimum, as when c1 < 0, does not end it). Otherwise NaN
+    with code ``"sigma_atm_above_branch_max"`` (σ_ATM above the maximum g(α_crit)/F^{1−β} reachable on that
+    branch) or ``"no_positive_root"``. NaN inputs give NaN with ``"nan_input"``. R1 over all inputs; one
+    ``np.roots`` call per cell.
 
     ``return_info=True`` returns ``(alpha, info)``: ``code``, ``branch_max`` (maximum reachable σ_ATM, inf
     when the branch is unbounded), ``alpha_crit`` (inf when none) per cell, and ``roots`` (the complex root
@@ -414,6 +423,7 @@ def alpha_from_atm(sigma_atm, F, T, beta, rho, nu, *, return_info: bool = False)
 _H_REL = 1e-4                       # h_F = 1e-4 F, h_alpha = 1e-4 alpha (SB3)
 _H_ABS = 1e-4                       # h_rho = h_nu = 1e-4 (SB3)
 _RHO_EDGE = 1e-12                   # rho +/- h kept inside (-1, 1)
+_H_GAMMA_WIDTH = 1e-3               # gamma step cap: h_F <= 1e-3 F sigma_B sqrt(T) (review R1-SS-05)
 
 _UNITS = {
     "delta": "dV/dF per 1.00 of the forward F (forward delta; spot delta = exp((r - q) T) x forward delta), "
@@ -511,7 +521,12 @@ def _sensitivities(F, K, T, r, a, b, p, n, right, conv, *, hold="alpha", want_ga
             if conv == "sticky_strike":
                 gamma = bl["gamma"]
             else:
-                hF = _H_REL * F
+                # h_F = 1e-4 F, capped at _H_GAMMA_WIDTH x the smile width F sigma_B sqrt(T): at very short
+                # expiries 1e-4 F is not small against the width of the Black gamma and the difference
+                # would be low by a plausible-looking amount (review R1-SS-05; 4% at T = 1e-6)
+                width = F * sig * np.sqrt(T)
+                hF = np.where(np.isfinite(width) & (width > 0.0),
+                              np.fmin(_H_REL * F, _H_GAMMA_WIDTH * width), _H_REL * F)
                 up = _deltas(F + hF, K, T, r, a, b, p, n, right)[0][conv]
                 dn = _deltas(F - hF, K, T, r, a, b, p, n, right)[0][conv]
                 gamma = (up - dn) / ((F + hF) - (F - hF))
@@ -558,8 +573,8 @@ def price(F, K, T, r, alpha, beta, rho, nu, right="call", greeks: bool = False, 
     ``greeks=True`` (SB6–SB8; raw calculus, central differences of the stable-form σ_B, SB3):
         delta  the selected ``delta_convention`` (default ``"alpha_fixed"``, Hagan's α-fixed delta
                ∂B/∂F + vega_B·∂σ_B/∂F);
-        gamma  the central difference (h_F = 1e-4·F) of the selected delta (``"sticky_strike"``: the Black
-               gamma at fixed σ_B, the same limit in closed form);
+        gamma  the central difference (h_F = min(1e-4·F, 1e-3·F·σ_B·√T)) of the selected delta
+               (``"sticky_strike"``: the Black gamma at fixed σ_B, the same limit in closed form);
         vega   the Black vega ∂V/∂σ_B at fixed σ_B, per 1.00 of σ_B, ``vega_kind="sigma"``;
         theta  ∂V/∂t per calendar year at fixed F and parameters, σ_B's T-dependence included
                (Black theta − vega_B·∂σ_B/∂T, ∂σ_B/∂T analytic);

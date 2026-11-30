@@ -990,7 +990,15 @@ class HestonParams:
         return {n: getattr(self, n) for n in HESTON_PARAM_NAMES}
 
     def replace(self, **changes) -> HestonParams:
-        """A validated copy with ``changes`` applied (unknown names raise TypeError)."""
+        """A validated copy with ``changes`` applied (unknown names raise TypeError).
+
+        ``measure`` and ``lam`` are refused (ValueError): a P/Q change must go through ``to_p`` /
+        ``from_p`` (Eq. 27), since relabelling alone would leave Q values under a P label (R3-HMC-02)."""
+        locked = [n for n in ("measure", "lam") if n in changes]
+        if locked:
+            raise ValueError(f"replace cannot change {' / '.join(locked)}: the measure label and lam move "
+                             "only through the Eq. 27 conversion; use to_p(lam, provenance=...) for Q -> P "
+                             "and HestonParams.from_p(...) for P -> Q")
         return dataclasses.replace(self, **changes)
 
     def to_p(self, lam, *, provenance) -> HestonParams:
@@ -1225,6 +1233,68 @@ def _grid_adaptive(S, K, T, r, q, v, p4, quad_tol, max_nodes):
     return I, est, info
 
 
+#: v0 clustering of a T group whose shared node set misses quad_tol (review finding R3-HMC-01): a
+#: cluster is bisected (at the geometric mean of its v0 range) only while max v0 > ratio * min v0, and
+#: one T group makes at most ``_MAX_V0_RESOLVES`` extra solves, so the CF-table pass count stays bounded
+#: independently of the number of elements.
+_V0_SPLIT_RATIO = 2.0
+_MAX_V0_RESOLVES = 16
+
+
+def _grid_solve_group(S, K, T, r, q, v, p4, quad_tol, max_nodes):
+    """``_grid_adaptive`` for one T group, re-solving the cells that miss quad_tol on v0-clustered node
+    sets (R3-HMC-01).
+
+    The shared node set takes u_max from the smallest v0 and the panel width from the largest v0, so a
+    wide v0 spread at short tau with a deep strike can exhaust ``max_nodes`` for cells that a node set
+    of their own resolves. Cells that miss quad_tol are re-solved as a sub-group: first all of them
+    together when their v0 range is narrower than the group's, otherwise the two halves of a geometric
+    v0 bisection. A cell takes the re-solved value only when its error estimate is smaller. Returns a
+    list of (local indices, I, est, info) parts covering every cell once (each part with its own nodes
+    and tables for the Greek bumps), the info of the first (shared) solve, and the CF-table pass count.
+    """
+    budget = [_MAX_V0_RESOLVES]
+    passes = [0]
+
+    def solve(idx, depth):
+        I, e, info = _grid_adaptive(S[idx], K[idx], T, r[idx], q[idx], v[idx], p4, quad_tol, max_nodes)
+        passes[0] += info["n_cf_table_passes"]
+        parts = [(idx, I, e, info)]
+        scale = S[idx] * np.exp(-q[idx] * T) + K[idx] * np.exp(-r[idx] * T)
+        bad = ~(e <= quad_tol * scale)
+        if not np.any(bad) or budget[0] <= 0:
+            return parts, info
+        vv = v[idx]
+        vmin, vmax = float(np.min(vv)), float(np.max(vv))
+        vb = vv[bad]
+        if float(np.min(vb)) > vmin or float(np.max(vb)) < vmax:
+            subsets = [bad]                                  # narrower v0 range: one sub-group
+        elif vmax > _V0_SPLIT_RATIO * vmin:
+            cut = math.sqrt(vmin * vmax)
+            subsets = [bad & (vv <= cut), bad & (vv > cut)]
+        else:
+            return parts, info
+        keep = np.ones(idx.size, dtype=bool)
+        new_parts = []
+        for sub in subsets:
+            if not np.any(sub) or budget[0] <= 0:
+                continue
+            budget[0] -= 1
+            pos = np.flatnonzero(sub)
+            sub_parts, _ = solve(idx[pos], depth + 1)
+            for s_idx, s_I, s_e, s_info in sub_parts:
+                old = e[np.searchsorted(idx, s_idx)]
+                better = (s_e < old) | (np.isnan(old) & ~np.isnan(s_e))
+                if np.any(better):
+                    new_parts.append((s_idx[better], s_I[better], s_e[better], s_info))
+                    keep[np.searchsorted(idx, s_idx[better])] = False
+        out = [(idx[keep], I[keep], e[keep], info)] if np.any(keep) else []
+        return out + new_parts, info
+
+    parts, info0 = solve(np.arange(K.size), 0)
+    return parts, info0, passes[0]
+
+
 def _int_var_cells(kappa, theta, v0, T):
     """``_int_var`` per cell (arrays v0, T > 0)."""
     kt = kappa * T
@@ -1255,8 +1325,8 @@ def _grid_right(right):
 _GRID_UNITS = {
     **_UNITS,
     "epsilon": "dV/dq per 1.00 of dividend yield (r held fixed); analytic -tau S delta",
-    "rho_b": "dV/db with r and q shifted together (carry b = r - q fixed): -tau V, per 1.00 of rate "
-             "(ERRATA GV-02)",
+    "rho_b": "dV/dr with the carry b = r - q held fixed (r and q shifted together): -tau V, per 1.00 of "
+             "rate (ERRATA GV-02)",
     "d_sqrt_theta": "dV/d(sqrt theta) per 1.00 of long-run vol sqrt(theta) (= 2 sqrt(theta) dtheta)",
     "parallel_var": "dV per 1.00 of variance added to both v0 and theta (= dv0 + dtheta; raises "
                     "E^Q[Int v dt] by exactly dv tau)",
@@ -1534,38 +1604,49 @@ def _grid_core(S, K, T, r, q, right, params, v0, greeks, quad_tol, max_nodes, *,
             g = rest[T_rest == t]
             t = float(t)
             s_, k_, r_, q_, v_, c_ = Sb[g], Kb[g], rb[g], qb[g], vb[g], cb[g]
-            I, e, info = _grid_adaptive(s_, k_, t, r_, q_, v_, p4, quad_tol, max_nodes)
-            ctr[0] += info["n_cf_table_passes"]
-            diag["n_refinements"][t] = int(info["n_refinements"])
-            diag["u_max"][t] = info["u_max"]
-            diag["n_nodes"][t] = info["n_nodes"]
-            if math.isfinite(info["cf_modulus_excess"]):
-                cf_max = max(cf_max, info["cf_modulus_excess"])
-            scale = s_ * np.exp(-q_ * t) + k_ * np.exp(-r_ * t)
-            bad = ~(e <= _hard_tol(quad_tol) * scale)
-            val = _assemble_cells(s_, k_, t, r_, q_, c_, I)
-            val[bad] = np.nan
-            px[g] = val
-            est[g] = e
-            ok = ~bad & (e <= quad_tol * scale)
-            conv[g] = ok
-            if "failure" in info:
-                failures.append(f"T = {t:.6g}: {info['failure']}")
-            unconverged += int(np.count_nonzero(~ok))
-            fin = np.flatnonzero(~bad)
-            if fin.size and info["nodes"] is not None and (greeks or analytic):
-                gi = g[fin]
-                args = (s_[fin], k_[fin], t, r_[fin], q_[fin], v_[fin])
-                if greeks:
-                    gg = _group_greeks_cf(*args, c_[fin], p4, info["nodes"], info["tables"], I[fin],
-                                          val[fin], ctr)
-                    for key in _GREEK_KEYS:
-                        G[key][gi] = gg[key]
-                if analytic:
-                    an_v[gi], an_t[gi] = _analytic_cf_derivs(*args, info["nodes"], info["tables"], theta)
+            parts, info0, n_pass = _grid_solve_group(s_, k_, t, r_, q_, v_, p4, quad_tol, max_nodes)
+            ctr[0] += n_pass
+            diag["n_refinements"][t] = int(info0["n_refinements"])
+            diag["u_max"][t] = info0["u_max"]
+            diag["n_nodes"][t] = info0["n_nodes"]
+            if len(parts) > 1 or (parts and parts[0][3] is not info0):
+                diag.setdefault("v0_clusters", {})[t] = len(parts)
+            group_failures = {}
+            for loc, I, e, info in parts:
+                if math.isfinite(info["cf_modulus_excess"]):
+                    cf_max = max(cf_max, info["cf_modulus_excess"])
+                gl = g[loc]
+                sl_, kl_, rl_, ql_, vl_, cl_ = s_[loc], k_[loc], r_[loc], q_[loc], v_[loc], c_[loc]
+                scale = sl_ * np.exp(-ql_ * t) + kl_ * np.exp(-rl_ * t)
+                bad = ~(e <= _hard_tol(quad_tol) * scale)
+                val = _assemble_cells(sl_, kl_, t, rl_, ql_, cl_, I)
+                val[bad] = np.nan
+                px[gl] = val
+                est[gl] = e
+                ok = ~bad & (e <= quad_tol * scale)
+                conv[gl] = ok
+                if "failure" in info:
+                    group_failures[info["failure"]] = group_failures.get(info["failure"], 0) + loc.size
+                unconverged += int(np.count_nonzero(~ok))
+                fin = np.flatnonzero(~bad)
+                if fin.size and info["nodes"] is not None and (greeks or analytic):
+                    gi = gl[fin]
+                    args = (sl_[fin], kl_[fin], t, rl_[fin], ql_[fin], vl_[fin])
+                    if greeks:
+                        gg = _group_greeks_cf(*args, cl_[fin], p4, info["nodes"], info["tables"], I[fin],
+                                              val[fin], ctr)
+                        for key in _GREEK_KEYS:
+                            G[key][gi] = gg[key]
+                    if analytic:
+                        an_v[gi], an_t[gi] = _analytic_cf_derivs(*args, info["nodes"], info["tables"],
+                                                                 theta)
+            for msg, cnt in sorted(group_failures.items()):
+                where = ("every cell of that T group is NaN" if cnt == g.size
+                         else f"{cnt} cell(s) of that T group are NaN")
+                failures.append(f"T = {t:.6g}: {msg}: {where}")
         diag["cf_modulus_excess"] = cf_max
         for f in failures:
-            diag["warnings"].append(f"{f}: every cell of that T group is NaN")
+            diag["warnings"].append(f)
         if unconverged:
             diag["warnings"].append(
                 f"quadrature did not reach quad_tol={quad_tol:g} within max_nodes={max_nodes} on "
@@ -1613,7 +1694,11 @@ def price_grid(S, K, T, r, q=0.0, right="call", *, params, v0=None, greeks=False
     over the group, head depth by HP-18); the tables C, D of both integrands are computed once per
     (T, node set) and reused by every S, K, r, q, v0 of the group. Each adaptive doubling is a new node
     set and one more table pass for the whole group: ``diagnostics["n_refinements"][T]``; the pass count
-    never scales with the element count. Per-element error estimate, NaN screening at max(1e-7,
+    never scales with the element count. Cells that miss quad_tol on the shared set (a wide v0 spread at
+    short tau with a deep strike can exhaust ``max_nodes``: u_max follows the smallest v0, the panel width
+    the largest) are re-solved on v0-clustered node sets of their own (at most 16 extra solves per T
+    group; a cell keeps the smaller error estimate; ``diagnostics["v0_clusters"][T]`` counts the final
+    node sets of such a group), so a cell is NaN only where its own node set also fails. Per-element error estimate, NaN screening at max(1e-7,
     quad_tol)(S e^{-qT} + K e^{-rT}), the xi = 0 Black-Scholes branch (average variance per v0), the
     T <= 1e-12 payoff and the S = 0 limits are those of ``heston.price``. No cross-call cache.
 
@@ -1634,7 +1719,8 @@ def price_grid(S, K, T, r, q=0.0, right="call", *, params, v0=None, greeks=False
     Diagnostics: engine "grid", quad_converged (per cell: estimate <= quad_tol x scale; False on NaN
     cells), quad_error_estimate (per cell, currency per share; NaN on NaN-input cells, 0 on closed-form
     cells), n_cf_table_passes (every ``_cf_tables`` evaluation of the call, Greek legs included),
-    n_refinements, u_max and n_nodes (mappings T -> value), nan_cells, feller_2kt_minus_xi2,
+    n_refinements, u_max and n_nodes (mappings T -> value, of the shared node set), v0_clusters (only
+    for T groups that were re-solved), nan_cells, feller_2kt_minus_xi2,
     feller_satisfied, kappa_minus_rho_xi (+ _negative), vega_kind, sensitivity_units, warnings. Pricing
     never emits ``FellerWarning`` (HE3). Measure "Q-model:heston", model_id "heston".
 
@@ -1645,7 +1731,8 @@ def price_grid(S, K, T, r, q=0.0, right="call", *, params, v0=None, greeks=False
     catalog HP.C01, HP.C02 (gaps c, d), HP.C08; Phase 7 contract HE4, HE5; ERRATA HP-11, HP-13, HP-17,
     HP-18, HP-28, HP-33, DO-01, GV-02, MS-27.
     Limitations: the elements of a T group share one node set, so a group mixing very deep and near
-    strikes pays the deepest strike's panel width for all; v0 values are grouped exactly (one phi
+    strikes pays the deepest strike's panel width for all, and v0-cluster re-solves add CF-table passes
+    (each with its own Greek legs) to groups that do not converge on the shared set; v0 values are grouped exactly (one phi
     evaluation per unique v0 per pass, per element beyond 16 unique values); Greeks are finite
     differences on the base nodes and inherit the price accuracy; worthless options can come back
     O(1e-14 S) negative (HP-33).

@@ -28,7 +28,9 @@ Limitations
     Per expiry only (SABR is a per-slice smile model; the harness scope is always ``"per_slice"``). ``sabr_model``
     has no forward argument, so its free-mode α box is [1e-3·min σ_ATM, 10·max σ_ATM] (exact for β = 1); with
     β < 1 a direct user overrides ``bounds={"alpha": ...}`` in the ``CalibrationProblem``, as ``fit_smile`` does
-    with the F-scaled box. The Hagan expansion's own limits (long expiries, large ν√T, negative low-strike
+    with the F-scaled box. When σ_ATM·F^{1−β} falls outside the forward-free box the seed warns
+    (``UserWarning``; it fires even under an override, which the spec cannot see), and an ``x0`` outside the
+    box raises in the harness. The Hagan expansion's own limits (long expiries, large ν√T, negative low-strike
     density) carry over: the density check flags the last one. ``alpha_from_atm`` costs one ``np.roots`` per
     slice per residual evaluation.
 
@@ -128,7 +130,8 @@ def _sig_range(sig) -> tuple[float, float]:
 # --------------------------------------------------------------------------------------------- #
 # model spec
 # --------------------------------------------------------------------------------------------- #
-def _spec(beta: float, mode: str, sig, nu_max: float, alpha_box: tuple[float, float]) -> ModelSpec:
+def _spec(beta: float, mode: str, sig, nu_max: float, alpha_box: tuple[float, float], *,
+          box_has_forward: bool = True) -> ModelSpec:
     hagan = _sabr._hagan
     solve = _sabr._solve_alpha_cell
 
@@ -150,6 +153,20 @@ def _spec(beta: float, mode: str, sig, nu_max: float, alpha_box: tuple[float, fl
         out = {"rho": 0.0, "nu": min(0.5, 0.5 * nu_max)}
         if mode == "free":
             out["alpha"] = s0 * math.exp((1.0 - beta) * math.log(F0))
+            if not box_has_forward:
+                # sabr_model's box was built without the forward (frozen signature): say so loudly when
+                # a slice's sigma_ATM F^(1 - beta) lies outside it (review R1-SS-02)
+                for j, t in enumerate(quotes.taus):
+                    Fj = float(quotes.F[quotes.slice_id == j][0])
+                    cj = _lookup(sig, float(t)) * math.exp((1.0 - beta) * math.log(Fj))
+                    if not alpha_box[0] <= cj <= alpha_box[1]:
+                        warnings.warn(
+                            f"sabr_model(mode='free', beta={beta!r}): the alpha box {alpha_box!r} was built "
+                            f"from sigma_ATM without the forward, but sigma_ATM F^(1 - beta) = {cj:.6g} at "
+                            f"tau {float(t)!r} (F {Fj!r}) lies outside it, so the fit would pin alpha at the "
+                            "bound. Pass CalibrationProblem(bounds={'alpha': ...}) with the F-scaled box "
+                            "[1e-3, 10] x sigma_ATM F^(1 - beta) (contract SB9), or use fit_smile, which "
+                            "builds it", UserWarning, stacklevel=2)
         return out
 
     names = ("rho", "nu") if mode == "atm" else ("alpha", "rho", "nu")
@@ -167,7 +184,9 @@ def sabr_model(*, beta, mode="atm", sigma_atm=None, nu_max=_sabr.NU_MAX) -> Mode
     (a mapping τ → σ_ATM, or a float used for every τ, i.e. one slice; None raises naming sigma_atm, because
     ``iv_slice`` never sees the market IVs). ``mode="free"``: free (α, ρ, ν); ``sigma_atm`` sets the α box
     [1e-3·min σ_ATM, 10·max σ_ATM] (exact for β = 1; for β < 1 override it with the F-scaled box,
-    contract SB9, as ``fit_smile`` does). Bounds ρ [−0.999, 0.999], ν [0, nu_max]. ``beta`` is a required real
+    contract SB9, as ``fit_smile`` does). With β < 1 the spec's seed (which sees the slice forwards) emits a
+    ``UserWarning`` when σ_ATM·F^{1−β} of a slice lies outside that box (it cannot see a
+    ``CalibrationProblem`` bounds override, so the warning also fires then; review R1-SS-02). Bounds ρ [−0.999, 0.999], ν [0, nu_max]. ``beta`` is a required real
     number in [0, 1] (bool / None / non-numbers raise naming beta). A τ the mapping does not cover raises naming
     sigma_atm when evaluated; an unreachable σ_ATM (SB5) gives NaN vols, which the harness penalizes.
 
@@ -177,7 +196,7 @@ def sabr_model(*, beta, mode="atm", sigma_atm=None, nu_max=_sabr.NU_MAX) -> Mode
     nm = _check_nu_max(nu_max)
     sig = _normalize_sigma_atm(sigma_atm)
     lo, hi = _sig_range(sig)
-    return _spec(b, m, sig, nm, (1e-3 * lo, 10.0 * hi))
+    return _spec(b, m, sig, nm, (1e-3 * lo, 10.0 * hi), box_has_forward=(b == 1.0))
 
 
 # --------------------------------------------------------------------------------------------- #

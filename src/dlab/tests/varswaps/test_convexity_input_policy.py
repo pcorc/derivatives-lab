@@ -139,3 +139,20 @@ def test_public_names():
         "capped_variance_expectation", "CappedVariance"}
     assert C.BASIS == "continuous_qv_act365f"
     assert C.TAYLOR_UNRELIABLE_SD_OVER_MEAN == 0.5
+
+
+@pytest.mark.parametrize("rho", [7.0, -1.01, math.inf, math.nan, True, "abc", [0.1]])
+def test_params_rho_gets_the_same_validation_as_the_scalar_route(rho):
+    """Review R5-03: a duck-typed params.rho is validated like the scalar ``rho`` keyword (finite real in
+    [-1, 1]) and the error names params.rho; it is never recorded silently in diagnostics["rho_ignored"]."""
+    p = types.SimpleNamespace(kappa=2.0, theta=0.04, xi=0.4, v0=0.04, rho=rho)
+    with pytest.raises(ValueError, match=r"params\.rho"):
+        C.vol_swap_strike(1.0, params=p)
+    with pytest.raises(ValueError, match=r"params\.rho"):
+        C.capped_variance_expectation(1.0, 0.25, params=p)
+
+
+def test_valid_params_rho_and_missing_rho_are_accepted():
+    for rho, recorded in ((-1.0, -1.0), (0.3, 0.3), (None, None)):
+        p = types.SimpleNamespace(kappa=2.0, theta=0.04, xi=0.4, v0=0.04, rho=rho)
+        assert C.vol_swap_strike(1.0, params=p).diagnostics["rho_ignored"] == recorded

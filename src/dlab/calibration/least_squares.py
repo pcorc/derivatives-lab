@@ -31,7 +31,12 @@ Equations
         bound and with a non-zero column (‖J_j‖ > 1e-14 max‖J‖); classical cov = SSR/(n − p) (JᵀJ)⁻¹;
         sandwich HC1 = n/(n − p) (JᵀJ)⁻¹ Jᵀ diag(r²) J (JᵀJ)⁻¹ with r the weighted residual vector.
         Singular values below 1e-12 s_max, or a non-positive variance from the inverse (numerically
-        singular JᵀJ), give "rank_deficient" and NaN SEs.
+        singular JᵀJ), give "rank_deficient" and NaN SEs. Quotes penalized at the solution (non-finite
+        model value, HP-33) are not observations: their rows leave J, r and n for the SEs, cond_n and the
+        dof (``diagnostics["se_meta"]["n_penalized_at_solution"]``); n ≤ p over the remaining quotes gives
+        NaN SEs and the warning "no_residual_dof". rmse_iv / rmse_weighted run over the quotes with a
+        finite model IV (``diagnostics["rmse_n_quotes"]``); ``jacobian`` keeps every row. A best start
+        with scipy success False gives status "not_converged" and the warning "not_converged".
         ``se="auto"`` picks HC1 for vega weights and classical for unit / spread weights.
     Identifiability (CH6): cond_n = s_max/s_min of J D⁻¹, D = diag(‖J_j‖) over the non-zero columns;
         weakest right-singular direction; correlation from the selected covariance; weakly identified
@@ -386,7 +391,9 @@ class QuoteSet:
     @classmethod
     def from_arrays(cls, *, tau, K, F, DF, right, iv, S, weights="vega", iv_half_spread=None, asof=None,
                     underlying=None, snapshot_id=None) -> "QuoteSet":
-        """Quote set from per-quote arrays (scalars broadcast). One F and one DF per distinct tau (else
+        """Quote set from per-quote arrays. ``tau`` sets the quote count n: tau must be a 1-D array (a
+        scalar tau raises naming tau); K, F, DF, iv, iv_half_spread and right broadcast from scalars to
+        n. One F and one DF per distinct tau (else
         ValueError naming F / DF); NaN IVs are dropped and counted; ±inf raises naming the argument;
         tau, K, F, DF must be finite and > 0. ``weights`` ∈ WEIGHT_KINDS ("spread" needs a finite
         positive ``iv_half_spread`` everywhere). F and DF are labelled "Q" (caller-supplied)."""
@@ -1491,24 +1498,28 @@ def _fit(problem: CalibrationProblem, q: QuoteSet, scope, x0_vec, warm_vec, prio
     for w in rec:
         msg = str(w.message)
         opt_warn[msg] = opt_warn.get(msg, 0) + 1
-    cond, svals, weakest, zero = _ident_core(J, free)
+    # Quotes penalized at the solution (HP-33) are not fitted observations: their residual is the constant
+    # √w·PENALTY_IV, so they leave the SEs, cond_n and the residual dof (review R2-CAL-1).
+    good = ~bad
+    Jg, rg = J[good], r[good]
+    cond, svals, weakest, zero = _ident_core(Jg, free)
     keep = ~at_bound_mask & ~zero
-    n = q.n
+    n = int(good.sum())
+    pk = int(keep.sum())
     cov_c = np.full((p, p), np.nan)
     cov_s = np.full((p, p), np.nan)
     rank_def = False
-    Jk = J[:, keep]
-    if keep.any() and np.isfinite(Jk).all():
+    Jk = Jg[:, keep]
+    if keep.any() and n > 0 and np.isfinite(Jk).all():
         _, s, Vt = np.linalg.svd(Jk, full_matrices=False)
         if s.min() < _RANK_TOL * s.max():
             rank_def = True
         else:
             inv = (Vt.T / s**2) @ Vt
-            pk = int(keep.sum())
             if n > pk:
-                ssr = float(r @ r)
+                ssr = float(rg @ rg)
                 ck = ssr / (n - pk) * inv
-                hc0 = inv @ (Jk.T @ (r[:, None] ** 2 * Jk)) @ inv
+                hc0 = inv @ (Jk.T @ (rg[:, None] ** 2 * Jk)) @ inv
                 sk = hc0 * n / (n - pk)
                 if not (np.all(np.diag(ck) > 0.0) and np.all(np.diag(sk) > 0.0)
                         and np.isfinite(ck).all() and np.isfinite(sk).all()):
@@ -1531,6 +1542,8 @@ def _fit(problem: CalibrationProblem, q: QuoteSet, scope, x0_vec, warm_vec, prio
     weak = (not (math.isfinite(cond) and cond <= COND_WARN)) or bool(rel) or bool(unidentified)
     if rank_def:
         warns.append("rank_deficient")
+    if pk > 0 and n <= pk:
+        warns.append("no_residual_dof")           # CH5: SEs need n > p (review R2-CAL-2)
     if weak:
         warns.append("weakly_identified")
     penalized = bool(bad.any())
@@ -1551,15 +1564,23 @@ def _fit(problem: CalibrationProblem, q: QuoteSet, scope, x0_vec, warm_vec, prio
     if not np.isfinite(model_iv).all():
         diag["model_iv_codes"] = {c: int((codes == c).sum()) for c in np.unique(codes)}
     diag["rank_deficient"] = rank_def
-    diag["singular_values_raw"] = (np.linalg.svd(J[:, ~zero], compute_uv=False).tolist()
-                                   if (~zero).any() and np.isfinite(J).all() else [])
-    diag["se_meta"] = {"classical_dof": int(n - keep.sum()), "keep": [nm for nm, kk in zip(free, keep) if kk]}
+    diag["singular_values_raw"] = (np.linalg.svd(Jg[:, ~zero], compute_uv=False).tolist()
+                                   if (~zero).any() and n > 0 and np.isfinite(Jg).all() else [])
+    diag["se_meta"] = {"classical_dof": int(n - pk), "keep": [nm for nm, kk in zip(free, keep) if kk],
+                       "n_penalized_at_solution": int(bad.sum())}
 
     err = model_iv - q.iv
     w = np.asarray(q.weight, float)
-    rmse = float(np.sqrt(np.mean(err**2)))
-    rmse_w = float(np.sqrt(np.sum(w * err**2) / np.sum(w)))
+    fin = np.isfinite(err)                        # rmse over the quotes with a finite model IV (R2-CAL-1)
+    diag["rmse_n_quotes"] = int(fin.sum())
+    if fin.any():
+        rmse = float(np.sqrt(np.mean(err[fin] ** 2)))
+        rmse_w = float(np.sqrt(np.sum(w[fin] * err[fin] ** 2) / np.sum(w[fin])))
+    else:
+        rmse = rmse_w = float("nan")
     status = "converged" if sol.success else "not_converged"
+    if not sol.success:
+        warns.append("not_converged")             # review R2-CAL-4: visible in every wrapper's warnings
     return CalibrationResult(
         model_id=m.model_id, param_names=m.param_names, free=free, fixed=problem.fixed,
         params=MappingProxyType(params), x=_ro_array(x), status=status, success=bool(sol.success),

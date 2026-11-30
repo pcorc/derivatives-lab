@@ -202,3 +202,18 @@ def test_from_surface_taus_selection_and_validation():
     with pytest.raises(ValueError, match="include_low_vega"):
         QuoteSet.from_surface(surf, include_low_vega=1)
 
+
+
+def test_from_arrays_scalar_rule_matches_the_docstring():
+    """R2-CAL-5: tau sets the quote count and must be 1-D (a scalar tau raises naming tau); K, F, DF, iv,
+    iv_half_spread and right broadcast from scalars. The docstring says exactly that."""
+    K = np.linspace(80.0, 120.0, 11)
+    with pytest.raises(ValueError, match="tau"):
+        QuoteSet.from_arrays(tau=0.5, K=K, F=100.0, DF=0.99, right="call", iv=np.full(11, 0.2), S=100.0,
+                             weights="unit")
+    q = QuoteSet.from_arrays(tau=np.full(11, 0.5), K=K, F=100.0, DF=0.99, right="call", iv=0.2, S=100.0,
+                             weights="unit", iv_half_spread=0.01)
+    assert q.n == 11 and q.F.shape == (11,) and q.iv.shape == (11,) and q.right.shape == (11,)
+    doc = " ".join(QuoteSet.from_arrays.__doc__.split())
+    assert "scalars broadcast)" not in doc
+    assert "tau must be a 1-D array" in doc

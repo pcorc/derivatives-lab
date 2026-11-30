@@ -1191,6 +1191,8 @@ _F5_XI_LO, _F5_XI_HI, _F5_N_XI = 0.05, 1.2, 24        # default ξ grid: linspac
 _F5_S = 100.0                                         # ATM IV cell: S = K = 100, r = q = 0 (VC-G8)
 _F5_MEASURE = "Q-model:heston"
 _F5_PARAMS_NOTE = "chosen: the VC-G1 Heston cell of the Phase 7 contract, owner question §14 #25"
+_F5_CALLER_NOTE = "caller-chosen parameters"
+_F5_DEFAULT_CELL = (2.0, 0.04, 0.04, 1.0)            # (κ, θ, v0, T) of VC-G1 (contract §10.2)
 
 _F5_UNITS: Mapping[str, str] = MappingProxyType({
     "xi": "Heston vol-of-vol ξ, variance-of-variance per sqrt(year) (decimal)",
@@ -1307,6 +1309,7 @@ def vs_jensen_gap_data(*, kappa=2.0, theta=0.04, v0=0.04, T=1.0, xi=None, atm_iv
     if not isinstance(atm_iv, (bool, np.bool_)):
         raise ValueError(f"atm_iv must be True or False, got {atm_iv!r}")
     grid, grid_note = _f5_xi_grid(xi)
+    params_note = _F5_PARAMS_NOTE if (kappa, theta, v0, T) == _F5_DEFAULT_CELL else _F5_CALLER_NOTE
     n = grid.size
     k_vol = np.empty(n)
     k_bl = np.empty(n)
@@ -1339,7 +1342,7 @@ def vs_jensen_gap_data(*, kappa=2.0, theta=0.04, v0=0.04, T=1.0, xi=None, atm_iv
         f"Variance swaps Figure 5 (Jensen gap under Heston): variance-swap strike K_var = 100 sqrt(E X) "
         f"= {k_var:.6f} vol pts against the exact volatility-swap strike K_vol = 100 E sqrt(X) and its "
         f"Brockhaus-Long approximation, for vol-of-vol ξ ∈ [{grid[0]:g}, {grid[-1]:g}] ({n} points), "
-        f"X = (1/T)∫v dt; Heston κ {kappa:g}, θ {theta:g}, v0 {v0:g}, T {_years(T)} y ({_F5_PARAMS_NOTE}); ρ "
+        f"X = (1/T)∫v dt; Heston κ {kappa:g}, θ {theta:g}, v0 {v0:g}, T {_years(T)} y ({params_note}); ρ "
         f"does not enter the strikes; continuous monitoring, ACT/365F; the gap K_var − K_vol is "
         f"{k_var - k_vol[i_max]:.4f} vol pts at ξ {grid[i_max]:g} (Brockhaus-Long "
         f"{k_var - k_bl[i_max]:.4f}); Feller boundary ξ = sqrt(2κθ) = {feller_xi:.4g}"
@@ -1350,7 +1353,7 @@ def vs_jensen_gap_data(*, kappa=2.0, theta=0.04, v0=0.04, T=1.0, xi=None, atm_iv
     diagnostics = {
         "kernels": "dlab.varswaps.convexity.vol_swap_strike (exact K_vol, K_var, Brockhaus-Long with exact "
                    "Var X); dlab.models.heston.price + dlab.vol.implied_vol (ATM IV)",
-        "parameters": _F5_PARAMS_NOTE,
+        "parameters": params_note,
         "xi_grid": grid_note,
         "status": tuple(status),
         "atm_iv_codes": tuple(atm_codes),
@@ -1365,11 +1368,31 @@ def vs_jensen_gap_data(*, kappa=2.0, theta=0.04, v0=0.04, T=1.0, xi=None, atm_iv
         caption=caption, measures=measures, diagnostics=diagnostics)
 
 
+def _f5_band_start(d: VsJensenGapData) -> float | None:
+    """Left edge of the Taylor-unreliable band: the ξ where sd(X)/E(X) crosses
+    TAYLOR_UNRELIABLE_SD_OVER_MEAN, linearly interpolated between the last reliable and the first flagged
+    node (exact for the CIR law, where sd(X)/E(X) is linear in ξ); the first grid node when it is already
+    flagged or its neighbour is not finite; None when no node is flagged."""
+    from ..varswaps.convexity import TAYLOR_UNRELIABLE_SD_OVER_MEAN as cut
+
+    bad = np.flatnonzero(d.taylor_unreliable)
+    if not bad.size:
+        return None
+    j = int(bad[0])
+    if j == 0:
+        return float(d.xi[0])
+    x0, x1 = float(d.xi[j - 1]), float(d.xi[j])
+    r0, r1 = float(d.sd_over_mean[j - 1]), float(d.sd_over_mean[j])
+    if not (math.isfinite(r0) and math.isfinite(r1)) or not r0 < cut <= r1:
+        return x1
+    return x0 + (cut - r0) * (x1 - x0) / (r1 - r0)
+
+
 def plot_vs_jensen_gap(data, *, ax=None, path=None):
     """Draw VS Figure 5: K_var (secondary ink, flat), the exact K_vol (slot 1), the Brockhaus-Long
     K_vol (slot 2, dashed) and the ρ = 0 ATM implied vol (slot 3 dots, when present) against ξ; the
     Feller boundary sqrt(2κθ) as a muted vertical marker and the Taylor-unreliable region (sd(X)/E(X)
-    ≥ 0.5) as a neutral band; the end-of-grid gaps labelled directly. ``path``: also save the figure
+    ≥ 0.5) as a neutral band from the interpolated crossing of 0.5; the end-of-grid gaps labelled directly. ``path``: also save the figure
     there (``viz.attribution.save_figure``; format from the suffix). Returns the Figure."""
     _require_data(data, VsJensenGapData, "vs_jensen_gap_data", "data")
     if path is not None and not isinstance(path, (str, os.PathLike)):
@@ -1379,9 +1402,9 @@ def plot_vs_jensen_gap(data, *, ax=None, path=None):
     with plt.rc_context(dict(RC)):
         fig, ax = _single_axes(plt, figure, ax, 7.6, 4.8, d.caption)
         lo, hi = float(d.xi[0]), float(d.xi[-1])
-        bad = np.flatnonzero(d.taylor_unreliable)
-        if bad.size:
-            span = ax.axvspan(float(d.xi[bad[0]]), hi, color=INK["neutral"], lw=0, zorder=0,
+        start = _f5_band_start(d)
+        if start is not None:
+            span = ax.axvspan(start, hi, color=INK["neutral"], lw=0, zorder=0,
                               label=d.series_labels["taylor_unreliable"])
             span.set_gid("band:taylor_unreliable")
         ax.axhline(d.k_var, color=INK["secondary"], lw=1.4, zorder=2, gid="line:k_var",

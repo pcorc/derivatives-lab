@@ -266,6 +266,7 @@ def test_randomized_sets_match_the_reference_waterfall_and_never_mix_tiers(agg):
                 if not math.isnan(e):
                     assert_close(a, e, rtol=1e-12, atol=1e-15, label=f"trial {trial} {side}")
             assert dict(pt.diagnostics["flag_counts"]) == r["flag_counts"], trial
+            assert pt.diagnostics["excluded_counts"]["crossed_pairs"] == r["crossed_pairs"], trial
             assert pt.diagnostics["n_future_dated"] == ref["n_future_dated"]
             used = [quotes[i] for i in pt.diagnostics["quote_indices"]]
             assert all(u.timestamp <= ASOF for u in used)

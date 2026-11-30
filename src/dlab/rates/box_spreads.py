@@ -32,10 +32,13 @@ QC flags (BX4; ERRATA HP-29), per quote at ``asof``
                     kernels, which follow D-inf and raise on +/-inf)
     missing_leg     NaN price or the quote flag "missing_leg": excluded
     crossed         the quote flag "crossed" (a crossed leg row of a snapshot) or, per strike pair, a
-                    best bid above the best ask: excluded from blending
+                    best bid above the best ask (at different tau: a borrow rate below the lend
+                    rate): excluded from blending. Counted per quote (every quote of a crossed pair);
+                    ``excluded_counts["crossed_pairs"]`` counts the crossed pairs
     nonpositive_rate  B >= D: flagged, kept unless ``positive_rate_regime=True``
     below_r_min     r < r_min (equivalently B > D e^{-r_min tau}): excluded
-    wide            lend-borrow width in rate terms > ``wide_threshold``: flagged only (per pair)
+    wide            lend-borrow width in rate terms > ``wide_threshold``: flagged only (counted per
+                    pair)
     stale           age > ``stale_after_s``: excluded from the firm tier only
     american_early_exercise  an American quote (only with ``allow_american=True``; BX1)
     Quotes with timestamp > asof are ignored and counted (``n_future_dated``; point-in-time). Nothing
@@ -51,8 +54,15 @@ Waterfall (BX5) and pair aggregation (BX6)
     (when both sides exist, else the median of the pair's mid quotes); last_sale -> rate mean with
     weights w = 2^{-age / half_life_s} (bid and ask NaN); box_index -> the latest quote's rate (mid
     only); dealer_run -> median bid price and median ask price (mid as firm). Firm and dealer-run
-    tiers use bid / ask / mid quotes only. Each side's rate uses that quote's own tau (a mid from a
-    bid and an ask with different tau is the mean of the two side rates). Several pairs at one
+    tiers use bid / ask / mid quotes only. Each quote's rate uses its own tau before the tier rule
+    combines rates (contract §8.1): when the quotes on one side carry different tau (different
+    premium settlements at one payoff settlement), the median is the median of their rates, the
+    best bid is the lowest borrow rate and the best ask the highest lend rate (at equal tau these
+    are the price rules above), a pair is crossed when its borrow rate is below its lend rate, and
+    the mid is the mean of the two side rates. A tier whose every strike pair is crossed still wins
+    (it has valid quotes; BX4 excludes crossed pairs from blending only): the point has NaN rates,
+    status "all_pairs_crossed" and ``diagnostics["next_valid_tier"]`` names the lower tier that
+    holds a valid quote (owner-question default; the waterfall does not fall through). Several pairs at one
     settlement: ``pair_aggregation="median"`` (side by side) or ``"tightest"`` (the pair with the
     smallest finite rate width; median when no pair has one).
 
@@ -851,32 +861,45 @@ def _quote_qc(i: int, q: BoxQuote, asof: np.datetime64, cfg: BoxConfig) -> _QC:
     return _QC(i, q, tau, rate, age, tuple(flags), bool(excluded_by), tuple(excluded_by), stale)
 
 
-def _side_rate(items: list[_QC], pick: str) -> tuple[float, float, list[_QC]]:
-    """(price, rate, quotes used) of one side; pick "max" / "min" (best, ties latest) or "median"."""
+def _side_rate(items: list[_QC], pick: str) -> tuple[float, float, list[_QC], float]:
+    """(price, rate, quotes used, common tau) of one side; pick "max" / "min" (best, ties latest) or
+    "median".
+
+    Equal tau on the side: by price (median price; highest / lowest price). Different tau (different
+    premium settlements at one payoff settlement, contract §8.1): each quote's rate uses its own tau
+    and the rule combines rates: the median of the rates; "max" (best bid) = the lowest borrow rate,
+    "min" (best ask) = the highest lend rate. Price order and rate order agree at equal tau. The
+    price and the common tau are NaN for a mixed-tau median.
+    """
     if not items:
-        return math.nan, math.nan, []
+        return math.nan, math.nan, [], math.nan
+    same_tau = len({c.tau for c in items}) == 1
     if pick == "median":
-        price = float(np.median([c.quote.package_price for c in items]))
-        tau = float(np.mean([c.tau for c in items]))
-        return price, box_rate(price, items[0].quote.D, tau), list(items)
+        if same_tau:
+            price = float(np.median([c.quote.package_price for c in items]))
+            return price, box_rate(price, items[0].quote.D, items[0].tau), list(items), items[0].tau
+        return math.nan, float(np.median([c.rate for c in items])), list(items), math.nan
     sign = 1.0 if pick == "max" else -1.0
-    best = max(items, key=lambda c: (sign * c.quote.package_price, c.quote.timestamp))
-    return best.quote.package_price, best.rate, [best]
+    if same_tau:
+        best = max(items, key=lambda c: (sign * c.quote.package_price, c.quote.timestamp))
+    else:
+        best = max(items, key=lambda c: (-sign * c.rate, c.quote.timestamp))
+    return best.quote.package_price, best.rate, [best], best.tau
 
 
 def _pair_two_sided(items: list[_QC], tier: str) -> dict:
     by = {s: [c for c in items if c.quote.side == s] for s in ("bid", "ask", "mid")}
     pick_bid, pick_ask = ("max", "min") if tier == "firm" else ("median", "median")
-    pb, rb, ub = _side_rate(by["bid"], pick_bid)
-    pa, ra, ua = _side_rate(by["ask"], pick_ask)
-    crossed = bool(ub and ua and pb > pa)
+    pb, rb, ub, tb = _side_rate(by["bid"], pick_bid)
+    pa, ra, ua, ta = _side_rate(by["ask"], pick_ask)
+    one_tau = bool(ub and ua and tb == ta)          # NaN (a mixed-tau median side) never compares equal
+    # crossed: bid price above ask price at one tau; across different tau, borrow rate below lend rate
+    crossed = bool(ub and ua and (pb > pa if one_tau else rb < ra))
     used = ub + ua
     if ub and ua:
-        tb = float(np.mean([c.tau for c in ub]))
-        ta = float(np.mean([c.tau for c in ua]))
-        rm = box_rate(0.5 * (pb + pa), items[0].quote.D, tb) if tb == ta else 0.5 * (rb + ra)
+        rm = box_rate(0.5 * (pb + pa), items[0].quote.D, tb) if one_tau else 0.5 * (rb + ra)
     elif by["mid"]:
-        _, rm, um = _side_rate(by["mid"], "median")
+        _, rm, um, _ = _side_rate(by["mid"], "median")
         used = used + um
     else:
         rm = math.nan
@@ -921,18 +944,24 @@ def box_rate_points(quotes: Iterable[BoxQuote], *, asof: Any,
         excluded_counts = {f: sum(f in c.excluded_by for c in qcs) for f in QC_FLAGS}
         excluded_counts["stale_firm"] = sum(c.stale and not c.excluded and _tier_of(c.quote) == "firm"
                                             for c in qcs)
+        excluded_counts["crossed_pairs"] = 0
         n_no_tier = sum(_tier_of(c.quote) == _NO_TIER for c in qcs)
         chosen = None
+        next_valid_tier = None
         n_unusable_side = 0
         for tier in TIERS:
             members = [c for c in qcs if _tier_of(c.quote) == tier]
             valid = [c for c in members if not c.excluded and not (tier == "firm" and c.stale)]
             if tier in ("firm", "dealer_run"):
-                n_unusable_side += sum(c.quote.side == "trade" for c in valid)
+                if chosen is None:
+                    n_unusable_side += sum(c.quote.side == "trade" for c in valid)
                 valid = [c for c in valid if c.quote.side in ("bid", "ask", "mid")]
             if valid:
-                chosen = (tier, valid)
-                break
+                if chosen is None:
+                    chosen = (tier, valid)
+                else:                     # the next tier with a valid quote (diagnostics only)
+                    next_valid_tier = tier
+                    break
         pair_rows = []
         used: list[_QC] = []
         point_flags = {f for c in qcs for f in c.flags}
@@ -946,8 +975,10 @@ def box_rate_points(quotes: Iterable[BoxQuote], *, asof: Any,
                 if tier in ("firm", "dealer_run"):
                     res = _pair_two_sided(items, tier)
                     if res["crossed"]:
-                        flag_counts["crossed"] += 1
-                        excluded_counts["crossed"] += 1
+                        # counts are per quote (every quote of the pair is excluded); pairs separately
+                        flag_counts["crossed"] += len(items)
+                        excluded_counts["crossed"] += len(items)
+                        excluded_counts["crossed_pairs"] += 1
                         point_flags.add("crossed")
                         pair_rows.append({"k1": key[0], "k2": key[1], "rate_bid": math.nan,
                                           "rate_mid": math.nan, "rate_ask": math.nan, "width": math.nan,
@@ -1001,8 +1032,11 @@ def box_rate_points(quotes: Iterable[BoxQuote], *, asof: Any,
             status = "all_pairs_crossed"
         else:
             status = "ok"
+        if status != "all_pairs_crossed":
+            next_valid_tier = None
         diag = {
-            "status": status, "asof": asof_i, "n_quotes_at_settlement": len(qcs),
+            "status": status, "next_valid_tier": next_valid_tier, "asof": asof_i,
+            "n_quotes_at_settlement": len(qcs),
             "n_future_dated": n_future, "flag_counts": flag_counts, "excluded_counts": excluded_counts,
             "n_excluded": sum(c.excluded or (c.stale and _tier_of(c.quote) == "firm") for c in qcs),
             "n_no_tier": n_no_tier, "n_unusable_side": n_unusable_side,

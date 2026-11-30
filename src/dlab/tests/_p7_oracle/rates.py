@@ -64,8 +64,13 @@ silent; B7's hand cases are the binding tests)
       (bid + ask)/2 when both sides exist, else the median of the pair's ``mid`` quotes; last_sale →
       rate_mid = Σ w r / Σ w, w = 2^{−(asof − timestamp)/h}, bid / ask NaN; box_index → the latest
       quote's rate as mid only; dealer_run → the median bid price and the median ask price, mid as for
-      firm; each side's rate uses that quote's own τ (the mid uses the bid's τ when bid and ask τ agree,
-      else the mean of the two side rates);
+      firm. These price rules hold at one common τ; every quote's rate uses its own τ (§8.1), so when
+      the quotes on a side carry different premium settlements the side combines own-τ rates instead
+      (median → the median rate; best bid → the lowest borrow rate; best ask → the highest lend rate),
+      a pair is crossed when its borrow rate is below its lend rate, and the mid is the mean of the two
+      side rates (review round R4-1 / R4-2);
+    * ``crossed`` is counted per quote (every quote of a crossed pair) and ``crossed_pairs`` per pair
+      (review round R4-5);
     * ``wide``: rate_bid − rate_ask > ``wide_threshold`` (flag only);
     * pairs: ``"median"`` takes the median of each side across pairs; ``"tightest"`` the pair with the
       smallest finite rate width (pairs without a width fall back to the median rule).
@@ -495,27 +500,51 @@ def quote_qc(q: Mapping[str, Any], asof: Any, config: Mapping[str, Any] = DEFAUL
 
 
 def _two_sided(bids: list, asks: list, mids: list, D: float, pick: str) -> dict:
-    """Per-pair two-sided rates from (price, timestamp, tau) triples; pick "best" or "median"."""
-    def choose(items: list, best: str) -> tuple[float, float] | None:
+    """Per-pair two-sided rates from (price, timestamp, tau) triples; pick "best" or "median".
+
+    Contract §8.1 (review round R4-1 / R4-2): every quote's rate uses its own τ before the tier rule
+    combines rates. At one common τ on a side the price rules apply (median price; best bid = highest
+    price, best ask = lowest price, ties: latest), which is the same choice as by rate. When the τ on a
+    side differ: median → the median of the own-τ rates; best bid → the lowest borrow rate; best ask →
+    the highest lend rate (ties: latest). Crossed: bid price > ask price at one τ, else borrow rate <
+    lend rate. Mid: the midpoint price at one common τ, else the mean of the two side rates; a mid-only
+    pair takes the median mid by the same median rule."""
+    def choose(items: list, best: str) -> tuple[float, float, float] | None:
+        """(price, tau, rate) of the side; price and tau NaN for a median across different τ."""
         if not items:
             return None
+        taus = {t for _, _, t in items}
+        if len(taus) == 1:
+            t = items[0][2]
+            if pick == "median":
+                b = float(np.median([p for p, _, _ in items]))
+            else:
+                key = (lambda it: (it[0], it[1])) if best == "max" else (lambda it: (-it[0], it[1]))
+                b = max(items, key=key)[0]
+            return b, t, box_rate(b, D, t)
+        rated = [(box_rate(p, D, t), ts, p, t) for p, ts, t in items]
         if pick == "median":
-            return float(np.median([b for b, _, _ in items])), float(np.mean([t for _, _, t in items]))
-        key = (lambda it: (it[0], it[1])) if best == "max" else (lambda it: (-it[0], it[1]))
-        b, _, t = max(items, key=key)
-        return b, t
+            return math.nan, math.nan, float(np.median([x[0] for x in rated]))
+        # best bid = the lowest borrow rate, best ask = the highest lend rate; ties: the latest
+        key = (lambda x: (-x[0], x[1])) if best == "max" else (lambda x: (x[0], x[1]))
+        rr, _, p, t = max(rated, key=key)
+        return p, t, rr
 
     b = choose(bids, "max")
     a = choose(asks, "min")
     out = {"crossed": False}
-    if b is not None and a is not None and b[0] > a[0]:
-        out["crossed"] = True
-    r_bid = box_rate(b[0], D, b[1]) if b else math.nan
-    r_ask = box_rate(a[0], D, a[1]) if a else math.nan
+    one_tau = b is not None and a is not None and b[1] == a[1]
+    if b is not None and a is not None:
+        out["crossed"] = bool(b[0] > a[0]) if one_tau else bool(b[2] < a[2])
+    r_bid = b[2] if b else math.nan
+    r_ask = a[2] if a else math.nan
     if b and a:
-        r_mid = box_rate(0.5 * (b[0] + a[0]), D, b[1]) if b[1] == a[1] else 0.5 * (r_bid + r_ask)
-    elif mids:
-        r_mid = box_rate(float(np.median([m for m, _, _ in mids])), D, float(np.mean([t for _, _, t in mids])))
+        r_mid = box_rate(0.5 * (b[0] + a[0]), D, b[1]) if one_tau else 0.5 * (r_bid + r_ask)
+    elif mids:          # mid-only pair (either tier): the median mid by the median rule
+        if len({t for _, _, t in mids}) == 1:
+            r_mid = box_rate(float(np.median([p for p, _, _ in mids])), D, mids[0][2])
+        else:
+            r_mid = float(np.median([box_rate(p, D, t) for p, _, t in mids]))
     else:
         r_mid = math.nan
     out.update(rate_bid=r_bid, rate_ask=r_ask, rate_mid=r_mid)
@@ -553,9 +582,10 @@ def reference_waterfall(quotes: Sequence[Mapping[str, Any]], asof: Any,
                 break
         if chosen is None:
             points[settle] = {"tier": None, "rate_bid": math.nan, "rate_mid": math.nan, "rate_ask": math.nan,
-                              "pairs": {}, "flag_counts": counts}
+                              "pairs": {}, "flag_counts": counts, "crossed_pairs": 0}
             continue
         tier, valid = chosen
+        crossed_pairs = 0
         pairs: dict = {}
         for q, c in valid:
             pairs.setdefault((q["k1"], q["k2"]), []).append((q, c))
@@ -568,7 +598,8 @@ def reference_waterfall(quotes: Sequence[Mapping[str, Any]], asof: Any,
                 res = _two_sided(trip["bid"], trip["ask"], trip["mid"], D,
                                  "best" if tier == "firm" else "median")
                 if res["crossed"]:
-                    counts["crossed"] += 1
+                    counts["crossed"] += len(items)          # per quote (BX4; review round R4-5)
+                    crossed_pairs += 1
                     continue
             elif tier == "last_sale":
                 ages = np.array([c["age_s"] for _, c in items])
@@ -587,7 +618,7 @@ def reference_waterfall(quotes: Sequence[Mapping[str, Any]], asof: Any,
             per_pair[key] = res
         if not per_pair:
             points[settle] = {"tier": tier, "rate_bid": math.nan, "rate_mid": math.nan, "rate_ask": math.nan,
-                              "pairs": {}, "flag_counts": counts}
+                              "pairs": {}, "flag_counts": counts, "crossed_pairs": crossed_pairs}
             continue
         widths = {k: v["width"] for k, v in per_pair.items() if math.isfinite(v["width"])}
         if cfg["pair_aggregation"] == "tightest" and widths:
@@ -601,6 +632,7 @@ def reference_waterfall(quotes: Sequence[Mapping[str, Any]], asof: Any,
         else:
             raise ValueError(f"pair_aggregation {cfg['pair_aggregation']!r}")
         points[settle] = {"tier": tier, **agg, "pairs": per_pair, "flag_counts": counts,
+                          "crossed_pairs": crossed_pairs,
                           "premium_settlements": tuple(sorted({q["premium_settlement"] for q, _ in valid}))}
     return {"points": points, "n_future_dated": n_future}
 

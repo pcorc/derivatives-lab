@@ -390,7 +390,12 @@ class CalibratedSurfaceAdapter:
         the surface's own SF6 policy applies (``extrapolation=None`` raises ValueError naming K
         outside ``strike_range``; ``"flat"`` holds the edge IV). measure "Q-model-free" for a
         surface built with ``extrapolation=None``, "Q-model:flat_wing" for ``"flat"`` (its marks
-        may be extrapolated values); model_id the surface's.
+        may be extrapolated values) and for a ``tau`` outside the surface's expiries under
+        ``time_extrapolation="flat"`` (every mark is then time-extrapolated; the surface's own
+        per-cell label, read once at construction from ``iv(..., return_info=True)``;
+        ``diagnostics["time_extrapolated"]``, None for a surface without ``return_info``). A tau
+        between expiries is the surface's total-variance interpolation ("Q-model-free"); model_id
+        the surface's.
       * a calibrated model: anything with ``model_smile(K, tau, return_info=...)`` and
         ``forward(tau)`` (CalibrationResult, SliceFits, HestonFit, MertonFit, SABRFit; ``tau`` must
         be a fitted slice, else the source raises naming tau): sigma(K) = ``model_smile(K, tau)``,
@@ -424,6 +429,7 @@ class CalibratedSurfaceAdapter:
                  "diagnostics")
 
     def __init__(self, source: Any, *, tau: Any, name: str = "calibrated_surface") -> None:
+        from collections.abc import Mapping
         from types import MappingProxyType
 
         from ..core.result import validate_measure
@@ -446,6 +452,19 @@ class CalibratedSurfaceAdapter:
             lo, hi = source.strike_range(t)
             srange = (float(lo), float(hi))
             diag["extrapolation"] = extrap
+            # a tau outside the surface's expiries (time_extrapolation="flat") gives extrapolated
+            # marks at every strike: label them as the surface labels its extrapolated values
+            # (contract §0.5; review R4-4). Probed at an in-range strike, so only time counts.
+            time_extrap = None
+            try:
+                _, info = source.iv(0.5 * (srange[0] + srange[1]), t, return_info=True)
+            except TypeError:                    # a duck-typed surface without return_info
+                info = None
+            if isinstance(info, Mapping) and "extrapolated" in info:
+                time_extrap = bool(np.all(np.asarray(info["extrapolated"])))
+                if time_extrap:
+                    measure = "Q-model:flat_wing"
+            diag["time_extrapolated"] = time_extrap
         elif _is_model_source(source):
             kind = "model"
             model_id = getattr(source, "model_id", None)

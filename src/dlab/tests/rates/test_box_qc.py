@@ -74,7 +74,8 @@ def test_crossed_pair_is_excluded_from_blending():
     crossed = [q(B(0.040), "bid"), q(B(0.046), "ask")]              # bid price above ask price
     clean = [q(B(0.0452, d=40.0), "bid", k1=80.0, k2=120.0), q(B(0.0448, d=40.0), "ask", k1=80.0, k2=120.0)]
     (pt,) = bx.box_rate_points(crossed + clean, asof=ASOF)
-    assert "crossed" in pt.qc_flags and pt.diagnostics["flag_counts"]["crossed"] == 1
+    assert "crossed" in pt.qc_flags and pt.diagnostics["flag_counts"]["crossed"] == 2   # per quote (R4-5)
+    assert pt.diagnostics["excluded_counts"]["crossed_pairs"] == 1
     assert_close(pt.rate_bid, 0.0452, rtol=1e-12)
     assert_close(pt.rate_ask, 0.0448, rtol=1e-12)
     assert pt.diagnostics["quote_indices"] == (2, 3)

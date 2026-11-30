@@ -624,7 +624,8 @@ def test_waterfall_qc_flags_each_fire():
     assert O.quote_qc(cases["nonpositive_rate"], ASOF, {**O.DEFAULT_CONFIG, "positive_rate_regime": True})[
         "excluded"]
     crossed = O.reference_waterfall([_q("bid", _price(0.040)), _q("ask", _price(0.045))], ASOF)
-    assert crossed["points"][PAY1]["flag_counts"]["crossed"] == 1
+    assert crossed["points"][PAY1]["flag_counts"]["crossed"] == 2          # per quote (review R4-5)
+    assert crossed["points"][PAY1]["crossed_pairs"] == 1
     assert math.isnan(crossed["points"][PAY1]["rate_mid"])
     wide = O.reference_waterfall([_q("bid", _price(0.050)), _q("ask", _price(0.040))], ASOF)
     assert wide["points"][PAY1]["flag_counts"]["wide"] == 1
@@ -657,6 +658,43 @@ def test_waterfall_own_tau_per_quote_and_two_settlements():
     assert_close(pts[PAY1]["rate_mid"], 0.045, rtol=1e-12, label="each sale with its own tau")
     assert pts[PAY1]["premium_settlements"] == (prem_old, PREM)
     assert pts[PAY2]["tier"] == "firm"
+
+
+def test_waterfall_mixed_premium_settlements_combine_own_tau_rates():
+    """Review round R4-1 / R4-2 / R4-5 (contract §8.1: each quote uses its own τ before the tier rule
+    combines rates). Expected values are the quoted rates themselves (r = -ln(B/D)/τ inverts the price
+    built at that τ), never the median price over a mean τ."""
+    prem_old = PREM - np.timedelta64(1, "D")
+    tau_old = O.tau_between(prem_old, PAY1)
+    old = dict(prem=prem_old)
+
+    def p_old(r):
+        return O.box_price(r, 1000.0, tau_old)
+
+    # dealer_run median across two premium settlements: the median of the own-tau rates
+    runs = [_q("bid", p_old(0.047), source="dealer_run", firmness="indicative", **old),
+            _q("bid", _price(0.049), source="dealer_run", firmness="indicative")]
+    pt = O.reference_waterfall(runs, ASOF)["points"][PAY1]
+    assert_close(pt["rate_bid"], 0.048, rtol=1e-12, label="median of own-tau rates")
+    mids = [_q("mid", p_old(0.047), source="dealer_run", firmness="indicative", **old),
+            _q("mid", _price(0.049), source="dealer_run", firmness="indicative"),
+            _q("mid", _price(0.0485), source="dealer_run", firmness="indicative")]
+    pt = O.reference_waterfall(mids, ASOF)["points"][PAY1]
+    assert_close(pt["rate_mid"], 0.0485, rtol=1e-12, label="mid-only median of own-tau rates")
+    # firm best bid across taus: the lowest borrow rate (here not the highest price); mid = mean of rates
+    assert p_old(0.047) < _price(0.048)
+    firm = [_q("bid", p_old(0.047), **old), _q("bid", _price(0.048)), _q("ask", p_old(0.044), **old),
+            _q("ask", _price(0.0445))]
+    pt = O.reference_waterfall(firm, ASOF)["points"][PAY1]
+    assert_close(pt["rate_bid"], 0.047, rtol=1e-12, label="best bid = lowest own-tau rate")
+    assert_close(pt["rate_ask"], 0.0445, rtol=1e-12, label="best ask = highest own-tau rate")
+    assert_close(pt["rate_mid"], 0.5 * (0.047 + 0.0445), rtol=1e-12, label="mid = mean of side rates")
+    # crossed across taus in rate terms (bid price < ask price here, borrow rate < lend rate)
+    assert p_old(0.044) < _price(0.045)
+    pt = O.reference_waterfall([_q("bid", p_old(0.044), **old), _q("ask", _price(0.045)),
+                                _q("mid", _price(0.0447))], ASOF)["points"][PAY1]
+    assert pt["flag_counts"]["crossed"] == 3 and pt["crossed_pairs"] == 1
+    assert math.isnan(pt["rate_mid"])
 
 
 # --------------------------------------------------------------------------------------------- #

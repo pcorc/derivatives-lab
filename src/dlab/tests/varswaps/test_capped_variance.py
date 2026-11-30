@@ -102,12 +102,25 @@ def test_capped_mean_against_exact_cir_monte_carlo():
         y = np.minimum(X, cap)
         est, se = float(y.mean()), float(y.std(ddof=1)) / math.sqrt(y.size)
         r = C.capped_variance_expectation(1.0, cap, xi=1.2, **BASE)
-        assert_mc_within(est, se, r.e_min, n_tests=2, alpha=0.01, abs_floor=2e-5)
+        # No abs_floor: the 50-step Simpson bias of E min(X, c) is below detection. Measured (review R5-05,
+        # 10^6 oracle paths, xi 1.2): mean(50 steps) - exact = 3.8e-5 +/- 5.5e-5 (c = .25) and 6.8e-6 +/- 1.5e-5
+        # (c = .04); 200 steps gives 4.0e-5 +/- 5.5e-5 and -4.1e-6 +/- 1.5e-5. Any bias is under 0.3 of the
+        # 20,000-path standard errors used here (3.9e-4 and 1.0e-4), so the Bonferroni band alone applies.
+        assert_mc_within(est, se, r.e_min, n_tests=2, alpha=0.01)
 
 
-def test_mark_variance_swap_is_unchanged():
-    """VC6: the mid-life mark of a capped swap stays NaN with CAP_REASON (pinned by the P5 tests)."""
-    assert isinstance(mtm.CAP_REASON, str) and mtm.CAP_REASON
+@pytest.mark.parametrize("n_elapsed", [0, 2])
+def test_mark_variance_swap_is_unchanged(n_elapsed):
+    """VC6 / VC-G9: Phase 7 adds no capped mid-life mark. mark_variance_swap on a capped swap before expiry
+    still returns NaN value and vegas with diagnostics["reason"] == CAP_REASON (as pinned by test_mtm)."""
+    from dlab.varswaps.conventions import VarSwapTerms
+
+    terms = VarSwapTerms(strike_vol_pts=20.0, notional_variance=2500.0, N_exp=4, capped=True)
+    m = mtm.mark_variance_swap(terms, realized_elapsed=500.0, n_elapsed=n_elapsed, fair_var_pts_remaining=324.0,
+                               discount=0.99)
+    for f in ("value", "remaining_leg", "variance_vega", "vol_vega"):
+        assert math.isnan(getattr(m, f)), f
+    assert m.diagnostics["reason"] == mtm.CAP_REASON == "cap_requires_vol_of_vol_model (P7)"
 
 
 def test_result_fields_labels_units_and_params_route():

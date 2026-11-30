@@ -361,3 +361,28 @@ def test_rc_g4_plug_agrees_with_the_heston_pricer(heston_fit):
     y = solve_plug(terms, hep, bracket=BRACKET)
     assert_close(x.plug_strike, y.plug_strike, rtol=1e-8)
     assert_close(x.cap_vs_level, y.cap_vs_level, rtol=1e-8)
+
+
+# --------------------------------------------------------------------------------------------- #
+# review R4-4: a time-extrapolated tau is labelled as an extrapolated mark (contract §0.5, RC3)
+# --------------------------------------------------------------------------------------------- #
+@pytest.fixture(scope="module")
+def time_flat_surface():
+    sk = mock_skew()
+    K = np.linspace(0.5, 1.5, 41) * L
+    ch = bs_chain(S0, R, Q, lambda K_, t: sk(K_), [0.5, T], K)
+    return build_surface(ch, interpolation="pchip", extrapolation=None, time_extrapolation="flat")
+
+
+@pytest.mark.parametrize("tau, expected", [(2.0, "Q-model:flat_wing"), (0.25, "Q-model:flat_wing"),
+                                           (0.75, "Q-model-free"), (T, "Q-model-free")])
+def test_time_extrapolated_tau_is_labelled_flat_wing(time_flat_surface, tau, expected):
+    # §0.5: interpolated surface values "Q-model-free", extrapolated values "Q-model:flat_wing"; a tau
+    # outside the expiries [0.5, T] under time_extrapolation="flat" is an extrapolated value
+    a = CalibratedSurfaceAdapter(time_flat_surface, tau=tau)
+    assert a.measure == expected
+    assert a.iv_info(L)[1]["measure"] == expected
+    assert a.diagnostics["time_extrapolated"] is (expected == "Q-model:flat_wing")
+    # the surface's own per-cell label agrees off the nodes (wiring; a node strike at a slice tau
+    # reads "traded" on the surface)
+    assert time_flat_surface.iv(1.013 * L, tau, return_info=True)[1]["measure"] == expected

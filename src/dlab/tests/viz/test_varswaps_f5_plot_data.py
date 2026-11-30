@@ -172,7 +172,7 @@ def test_import_and_data_build_load_no_matplotlib(tmp_path):
     code = textwrap.dedent("""
         import sys
         import dlab.viz.varswaps as VV
-        d = VV.vs_jensen_gap_data(xi=(0.1, 0.4))
+        d = VV.vs_jensen_gap_data(xi=(0.4,))           # one ξ: keeps the ATM IV import path, < 5 s
         bad = [m for m in sys.modules if m.split(".")[0] in ("matplotlib", "pandas")]
         assert not bad, bad
         print("OK")
@@ -183,3 +183,33 @@ def test_import_and_data_build_load_no_matplotlib(tmp_path):
     res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(tmp_path),
                          timeout=300, env=env)
     assert res.returncode == 0 and res.stdout.strip().endswith("OK"), res.stderr[-2000:]
+
+
+@pytest.mark.parametrize("cell", [
+    {"kappa": 1.25, "theta": 0.0625, "v0": 0.0484, "T": 0.75},
+    {"kappa": 2.0, "theta": 0.04, "v0": 0.04, "T": 0.5},                 # only T off the VC-G1 cell
+    {"kappa": 2.0, "theta": 0.04, "v0": 0.09, "T": 1.0},                 # only v0 off the VC-G1 cell
+])
+def test_caller_parameters_are_not_labelled_as_the_contract_cell(cell):
+    """Review R5-01: the VC-G1 provenance note appears only for the default cell κ 2, θ = v0 .04, T 1."""
+    d = VV.vs_jensen_gap_data(xi=(0.2, 0.6), atm_iv=False, **cell)
+    assert "VC-G1" not in d.caption and "VC-G1" not in d.diagnostics["parameters"]
+    assert "caller" in d.caption and "caller" in d.diagnostics["parameters"]
+
+
+def test_default_cell_carries_the_vc_g1_note():
+    d = VV.vs_jensen_gap_data(xi=(0.2, 0.6), atm_iv=False)
+    assert "VC-G1" in d.caption and "VC-G1" in d.diagnostics["parameters"]
+    assert "caller" not in d.diagnostics["parameters"]
+
+
+@pytest.mark.replication
+def test_atm_iv_at_a_cell_that_separates_kappa_theta_v0_and_t():
+    """Review R5-02: κ 1, θ .04, v0 .09, T .25 (v0 ≠ θ, κ ≠ 2, T ≠ 1) so a mis-wired heston.price call in the
+    ATM IV kernel (θ and v0 swapped, θ = v0, a wrong T or κ) cannot pass; oracle Lewis + bisection, rtol 1e-8."""
+    cell = {"kappa": 1.0, "theta": 0.04, "v0": 0.09, "T": 0.25}
+    xi = (0.4, 0.8)
+    d = VV.vs_jensen_gap_data(xi=xi, atm_iv=True, **cell)
+    ref = np.array([100.0 * O.atm_iv(xi=x, **cell) for x in xi])
+    assert_close(d.atm_iv, ref, rtol=1e-8)
+    assert d.diagnostics["atm_iv_codes"] == ("ok", "ok")
