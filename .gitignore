@@ -11,3 +11,7 @@ data/raw/
 htmlcov/
 .ruff_cache/
 .venv126/
+# M02: build-story working copies are generated; only milestone snapshots under docs/milestones/ are committed
+tools/quant_story/data.js
+tools/quant_story/story_standalone.html
+tools/quant_story/chat_links.local.json

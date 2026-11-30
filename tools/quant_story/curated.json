@@ -1,0 +1,273 @@
+{
+ "_note": "Editorial layer for the storyboard: layer taxonomy and KaTeX formulas. Everything else in data.js is parsed from the repo. A subpackage missing from 'layers' lands in the last layer.",
+ "layers": [
+  {
+   "id": 1,
+   "name": "Foundation",
+   "pkgs": [
+    "_util",
+    "core",
+    "data",
+    "_version",
+    "__init__"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Pricing kernels",
+   "pkgs": [
+    "models",
+    "api",
+    "vol",
+    "distributions"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sensitivities & measures",
+   "pkgs": [
+    "greeks",
+    "measures",
+    "varswaps",
+    "diagnostics"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Portfolio risk",
+   "pkgs": [
+    "exposure"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "P&L explanation",
+   "pkgs": [
+    "attribution"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Structured products",
+   "pkgs": [
+    "structures",
+    "structural"
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Q calibration & rates",
+   "pkgs": [
+    "calibration",
+    "rates"
+   ]
+  },
+  {
+   "id": 8,
+   "name": "P-measure & research labs",
+   "pkgs": [
+    "volforecast",
+    "roughvol",
+    "econometrics",
+    "statarb",
+    "meanvar",
+    "bachelier",
+    "viz"
+   ]
+  }
+ ],
+ "formulas": {
+  "models": [
+   [
+    "Generalized BSM",
+    "C = S e^{-qT} N(d_1) - K e^{-rT} N(d_2),\\quad d_{1,2} = \\frac{\\ln(S/K) + (r - q \\pm \\tfrac12\\sigma^2)T}{\\sigma\\sqrt{T}}"
+   ],
+   [
+    "Heston (1993)",
+    "dS = (r-q)S\\,dt + \\sqrt{v}\\,S\\,dW_1,\\quad dv = \\kappa(\\theta - v)\\,dt + \\xi\\sqrt{v}\\,dW_2,\\quad d\\langle W_1,W_2\\rangle = \\rho\\,dt"
+   ],
+   [
+    "Merton jump-diffusion",
+    "V = \\sum_{k\\ge 0} \\frac{e^{-\\lambda' T}(\\lambda' T)^k}{k!}\\,\\mathrm{BS}(r_k,\\sigma_k)"
+   ]
+  ],
+  "greeks": [
+   [
+    "Second and third order",
+    "\\text{vanna} = \\frac{\\partial^2 V}{\\partial S\\,\\partial\\sigma},\\quad \\text{volga} = \\frac{\\partial^2 V}{\\partial \\sigma^2},\\quad \\text{charm} = \\frac{\\partial^2 V}{\\partial S\\,\\partial t},\\quad \\text{speed} = \\frac{\\partial^3 V}{\\partial S^3}"
+   ]
+  ],
+  "measures": [
+   [
+    "Breeden-Litzenberger",
+    "q(K) = e^{rT}\\,\\frac{\\partial^2 C}{\\partial K^2}"
+   ],
+   [
+    "Model-free implied variance",
+    "\\sigma^2_{\\mathrm{MF}} = \\frac{2e^{rT}}{T}\\left[\\int_0^F \\frac{P(K)}{K^2}\\,dK + \\int_F^\\infty \\frac{C(K)}{K^2}\\,dK\\right]"
+   ]
+  ],
+  "varswaps": [
+   [
+    "Variance notional",
+    "N_{\\mathrm{var}} = \\frac{N_{\\mathrm{vega}}}{2K_{\\mathrm{vol}}}"
+   ]
+  ],
+  "diagnostics": [
+   [
+    "Merton (1973) bounds",
+    "\\max\\!\\left(0,\\; S e^{-qT} - K e^{-rT}\\right) \\le C \\le S e^{-qT}"
+   ]
+  ],
+  "exposure": [
+   [
+    "Elasticity and P-beta",
+    "\\Omega = \\frac{\\Delta\\,S}{V},\\qquad \\beta_V^{\\mathbb{P}} = \\Omega\\,\\beta_S"
+   ]
+  ],
+  "attribution": [
+   [
+    "Taylor (Level B)",
+    "\\Delta V \\approx \\Delta\\,\\delta S + \\tfrac12\\Gamma\\,\\delta S^2 + \\mathcal{V}\\,\\delta\\sigma + \\Theta\\,\\delta t + \\rho\\,\\delta r + \\epsilon\\,\\delta q"
+   ],
+   [
+    "Shapley over factors",
+    "\\phi_i = \\sum_{A \\subseteq N\\setminus\\{i\\}} \\frac{|A|!\\,(n-|A|-1)!}{n!}\\left[v(A\\cup\\{i\\}) - v(A)\\right],\\quad N = \\{S,\\sigma,t,r,q\\}"
+   ]
+  ],
+  "structures": [
+   [
+    "Plug solve",
+    "C(K_d) + P(K_a) - P(K_b) - C(K_c) = m\\,S_0 \\;\\Rightarrow\\; K_c,\\qquad \\text{cap} = \\frac{K_c}{S_0} - 1"
+   ]
+  ],
+  "structural": [
+   [
+    "Warrant (BS-02)",
+    "W = \\lambda\\,\\mathrm{BS}\\!\\left(S + \\tfrac{m}{n}W,\\,K\\right),\\qquad \\lambda = \\frac{n}{n+m}"
+   ]
+  ],
+  "calibration": [
+   [
+    "IV-space objective",
+    "\\hat\\theta = \\arg\\min_\\theta \\sum_i w_i\\left(\\sigma_i^{\\mathrm{model}}(\\theta) - \\sigma_i^{\\mathrm{mkt}}\\right)^2"
+   ]
+  ],
+  "rates": [
+   [
+    "Box-implied rate",
+    "r_{\\mathrm{box}} = -\\frac{1}{T}\\ln\\frac{\\left[C(K_1) - P(K_1)\\right] - \\left[C(K_2) - P(K_2)\\right]}{K_2 - K_1}"
+   ]
+  ],
+  "volforecast": [
+   [
+    "GARCH(1,1)",
+    "\\sigma_t^2 = \\omega + \\alpha\\,\\varepsilon_{t-1}^2 + \\beta\\,\\sigma_{t-1}^2"
+   ],
+   [
+    "GJR persistence (GV-07)",
+    "\\alpha + \\beta + \\gamma\\kappa,\\qquad \\kappa = \\mathbb{E}\\!\\left[z^2\\,\\mathbf{1}_{z<0}\\right]"
+   ]
+  ],
+  "roughvol": [
+   [
+    "RFSV scaling",
+    "\\mathbb{E}\\left|\\log\\sigma_{t+\\Delta} - \\log\\sigma_t\\right|^q = K_q\\,\\nu^q\\,\\Delta^{qH}"
+   ]
+  ],
+  "econometrics": [
+   [
+    "Sandwich covariance",
+    "\\widehat{V} = (X^\\top X)^{-1}\\,X^\\top\\widehat\\Omega X\\,(X^\\top X)^{-1}"
+   ]
+  ],
+  "statarb": [
+   [
+    "Kalman hedge ratio",
+    "y_t = \\beta_t x_t + \\varepsilon_t,\\qquad \\beta_t = \\beta_{t-1} + \\eta_t"
+   ]
+  ],
+  "meanvar": [
+   [
+    "Markowitz (1952)",
+    "\\min_w\\; w^\\top\\Sigma w \\quad \\text{s.t.}\\quad w^\\top\\mu = m,\\; \\mathbf{1}^\\top w = 1,\\; w \\ge 0"
+   ]
+  ],
+  "bachelier": [
+   [
+    "Normal model",
+    "C = e^{-rT}\\left[(F-K)\\,N(d) + \\sigma_N\\sqrt{T}\\,n(d)\\right],\\qquad d = \\frac{F-K}{\\sigma_N\\sqrt{T}}"
+   ]
+  ],
+  "vol": [
+   [
+    "Implied volatility",
+    "\\sigma_{\\mathrm{imp}}:\\; \\mathrm{BS}(S,K,T,r,\\sigma_{\\mathrm{imp}},q) = V_{\\mathrm{mkt}}"
+   ]
+  ],
+  "data": [
+   [
+    "Parity forward",
+    "F = K + e^{rT}\\left(C(K) - P(K)\\right)"
+   ]
+  ],
+  "distributions": [
+   [
+    "Terminal-law pricer",
+    "C = e^{-rT}\\,\\mathbb{E}^{\\mathbb{Q}}\\!\\left[(S_T - K)^+\\right],\\qquad \\mathbb{E}^{\\mathbb{Q}}[S_T] = S e^{(r-q)T}"
+   ]
+  ],
+  "core": [
+   [
+    "One pricing contract",
+    "\\texttt{PricingResult}(\\text{price},\\ \\text{greeks},\\ \\text{stderr},\\ \\text{diagnostics},\\ \\text{measure},\\ \\text{model\\_id})"
+   ]
+  ]
+ },
+ "spotlights": {
+  "pre": [
+   "Where it started: Black-Scholes (1973)",
+   "\\frac{\\partial V}{\\partial t} + \\tfrac12\\sigma^2 S^2\\frac{\\partial^2 V}{\\partial S^2} + (r-q)S\\frac{\\partial V}{\\partial S} - rV = 0"
+  ],
+  "0": [
+   "Specs are hypotheses: two reviewers per claim",
+   "\\text{claim} \\;\\to\\; \\text{independent re-derivation} \\;\\to\\; \\text{numeric check} \\;\\to\\; \\text{verdict}"
+  ],
+  "1": [
+   "DO-01: the Heston cap was a quadrature artifact",
+   "\\text{cap}_{\\text{Heston}}:\\; 23.6158\\% \\;\\longrightarrow\\; 13.8086\\%\\qquad \\left(|\\ln(K/S)| > 3,\\; n_{\\text{nodes}} \\ge 400\\right)"
+  ],
+  "2": [
+   "GV-02: two different rhos",
+   "\\rho_{q\\text{-fixed}} = \\frac{\\partial V}{\\partial r}\\Big|_q \\qquad\\text{vs}\\qquad \\rho_{b\\text{-fixed}} = -\\tau V"
+  ],
+  "3": [
+   "GP-11: Shapley needs q to telescope",
+   "\\sum_{i \\in \\{S,\\sigma,t,r,q\\}} \\phi_i = V_1 - V_0"
+  ],
+  "4": [
+   "DO-04: the true upside bound",
+   "\\text{upside} = \\text{cap} + (1-m) - \\frac{K_d}{S_0}"
+  ],
+  "5": [
+   "BS-02: warrant dilution is a fixed point",
+   "W = \\lambda\\,\\mathrm{BS}\\!\\left(S + \\tfrac{m}{n}W,\\,K\\right),\\qquad \\lambda = \\frac{n}{n+m}"
+  ],
+  "6": [
+   "RV-02: the exponent sign",
+   "u^{2-2H} \\;\\longrightarrow\\; u^{2H-2}\\qquad (\\text{closed form valid only for } H > \\tfrac12)"
+  ],
+  "7": [
+   "Calibrate in implied-vol space",
+   "\\hat\\theta = \\arg\\min_\\theta \\sum_i w_i\\left(\\sigma_i^{\\mathrm{model}}(\\theta) - \\sigma_i^{\\mathrm{mkt}}\\right)^2"
+  ],
+  "8": [
+   "BA-01: Bachelier's prime series",
+   "a - \\frac{m}{2} + \\frac{m^2}{4\\pi a} - \\frac{m^4}{96\\pi^2 a^3}"
+  ],
+  "post": [
+   "Next milestone: make the risk visible",
+   "\\mathrm{ES}_\\alpha = \\mathbb{E}\\left[\\,L \\mid L \\ge \\mathrm{VaR}_\\alpha\\,\\right]"
+  ]
+ }
+}

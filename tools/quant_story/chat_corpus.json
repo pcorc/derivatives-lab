@@ -1,0 +1,221 @@
+{
+ "_note": "Hand-written. Curated from the claude.ai 'Derivatives Library' project (12 research chats). The chats are not in the repository and their links are not committed (owner decision O3, M02); an optional, git-ignored chat_links.local.json beside this file maps session id to link on the owner's machine. The chat-to-spec mapping for the two Black-Scholes drafts (C06 -> SPEC_black_scholes_1973.md, C07 -> SPEC_black_scholes_1973_v2.md) is inferred from the chat titles and spec contents, not confirmed. build_story_data.py joins on 'code'.",
+ "source": "claude.ai project chats, summarized 2026-11-30",
+ "sessions": [
+  {
+   "id": "C01",
+   "title": "Seven option pricing frameworks beyond Black-Scholes",
+   "spec": "SPEC_DERIVATIVES_LAB.md",
+   "code": "MS",
+   "topics": [
+    "7 model families",
+    "15-entry bug catalog",
+    "SABR / stoch-vol survey",
+    "stat-arb hedge-ratio ladder"
+   ],
+   "debate": "Phase-0 knowledge base and DESIGN.md: one pricing contract, opt-in Greeks, numpy/scipy only.",
+   "open_items": [
+    "package name",
+    "Python floor",
+    "Phase-1 scope",
+    "Greeks always-on vs opt-in"
+   ]
+  },
+  {
+   "id": "C02",
+   "title": "Consolidating quant finance papers into unified repository",
+   "spec": "SPEC_DEFINED_OUTCOME_STRUCTURES.md",
+   "code": "DO",
+   "topics": [
+    "dlab v0.1 to v0.2",
+    "roll plug solver",
+    "Ticket A (XFA/FJUL)",
+    "Ticket B (WEX/FMAY) 17.83% cap"
+   ],
+   "debate": "Solve the short-call plug so package cost = multiplier x reference; compare the cap under flat, skew, Merton, Heston, lattice and FDM.",
+   "open_items": [
+    "strike-setting level",
+    "marks source",
+    "reconciliation target"
+   ]
+  },
+  {
+   "id": "C03",
+   "title": "Greek Attribution",
+   "spec": "SPEC_GREEK_PNL_ATTRIBUTION.md",
+   "code": "GP",
+   "topics": [
+    "Taylor attribution",
+    "step-wise and Shapley revaluation",
+    "gamma-theta decomposition",
+    "infographic unit errors"
+   ],
+   "debate": "Raw calculus Greeks in the library, display scaling at the edge; infographic Greeks not jointly consistent with Black-Scholes.",
+   "open_items": [
+    "theta day basis",
+    "sticky-strike vs sticky-delta",
+    "default attribution method",
+    "gamma-dollar convention"
+   ]
+  },
+  {
+   "id": "C04",
+   "title": "Volatility, variance, and vega in derivatives",
+   "spec": "SPEC_variance_swaps.md",
+   "code": "VS",
+   "topics": [
+    "why variance is tradable",
+    "N_vega / (2K)",
+    "log-contract replication",
+    "delta-hedged P&L in squared returns"
+   ],
+   "debate": "Variance is convex and statically replicable; volatility is concave and is not.",
+   "open_items": [
+    "MFIV unit convention",
+    "annualization",
+    "wing / quote filtering",
+    "discount curve"
+   ]
+  },
+  {
+   "id": "C05",
+   "title": "Heston Model Paper",
+   "spec": "SPEC_heston_pq_box_rates.md",
+   "code": "HP",
+   "topics": [
+    "Heston (1993) characteristic function",
+    "branch-cut instability",
+    "P vs Q, Girsanov, fear ratio",
+    "box-spread rates: traded vs proxy curve"
+   ],
+   "debate": "Box spreads have deterministic payoffs, so the measure is irrelevant; the question is traded funding curve versus assumed proxy curve.",
+   "open_items": [
+    "rate source hierarchy (QBS, COB, Cboe BOX, XFA runs)"
+   ]
+  },
+  {
+   "id": "C06",
+   "title": "Black Scholes Paper",
+   "spec": "SPEC_black_scholes_1973.md",
+   "code": "BS",
+   "topics": [
+    "seven assumptions",
+    "audit-first against existing BS module",
+    "corporate liabilities",
+    "exposure translation"
+   ],
+   "debate": "Audit the shipped pricer before adding anything; each failed assumption maps to a successor model.",
+   "open_items": [
+    "dividend treatment",
+    "risk-free proxy",
+    "beta source",
+    "SQL schema"
+   ]
+  },
+  {
+   "id": "C07",
+   "title": "Black Scholes v2 Paper",
+   "spec": "SPEC_black_scholes_1973_v2.md",
+   "code": "BS",
+   "topics": [
+    "second draft of the BS-1973 spec",
+    "corporate/, exposure/, research/ subpackages",
+    "paper vs modern notation"
+   ],
+   "debate": "Same paper, independent draft; the two drafts are reconciled in ERRATA under one BS register.",
+   "open_items": [
+    "sigma source",
+    "rate curve",
+    "multiplier and sign conventions"
+   ]
+  },
+  {
+   "id": "C08",
+   "title": "Merton Options Paper",
+   "spec": "SPEC_MERTON_1973_RATIONAL_OPTION_PRICING.md",
+   "code": "ME",
+   "topics": [
+    "rational bounds B1-B21",
+    "generalized BSM with curve discounting (Eq. 38)",
+    "perpetuals and barriers (Eq. 46)",
+    "Theorem-2 exercise router"
+   ],
+   "debate": "Mandatory independent validation for Eq. 46 (ODE cross-check) and the barrier formula (Monte Carlo).",
+   "open_items": [
+    "seven sign-off items in spec 10.4"
+   ]
+  },
+  {
+   "id": "C09",
+   "title": "Bacchalier Speculation Paper",
+   "spec": "SPEC_bachelier_1900.md",
+   "code": "BA",
+   "topics": [
+    "normal model",
+    "first-passage and primes",
+    "Rente 1894-98 calibration",
+    "16.13 vs 15.811 table misread"
+   ],
+   "debate": "Formula governs over the transcribed table entry: 5 x sqrt(10) = 15.811.",
+   "open_items": [
+    "module placement",
+    "forward vs spot Greeks",
+    "discounting default",
+    "day count"
+   ]
+  },
+  {
+   "id": "C10",
+   "title": "Markowitz Paper",
+   "spec": "SPEC_markowitz_1952.md",
+   "code": "MK",
+   "topics": [
+    "efficient frontier",
+    "long-only fully-invested baseline",
+    "options kept out of MVO",
+    "structural validation"
+   ],
+   "debate": "Option P&L is nonlinear in weights, so the options sleeve belongs to the exposure engine, not the optimizer.",
+   "open_items": [
+    "solver backend",
+    "PSD policy",
+    "annualization",
+    "universe / data schema"
+   ]
+  },
+  {
+   "id": "C11",
+   "title": "Rough Volatility Paper",
+   "spec": "SPEC_ROUGH_VOLATILITY.md",
+   "code": "RV",
+   "topics": [
+    "RFSV, Hurst exponent",
+    "fBM simulation",
+    "RFSV forecast vs AR / HAR",
+    "successor-model map"
+   ],
+   "debate": "Rough vol sits on the P-measure pillar; realized-variance data source is the gating decision.",
+   "open_items": [
+    "RV data source (Oxford-Man library discontinued)"
+   ]
+  },
+  {
+   "id": "C12",
+   "title": "Greeks and volatility forecasting visualization",
+   "spec": "SPEC_GREEKS_DISTRIBUTIONS_VOLFORECAST.md",
+   "code": "GV",
+   "topics": [
+    "vanna / volga / charm / veta surfaces",
+    "pricing under alternative distributions",
+    "ARCH to DCC-GARCH lab",
+    "gamma P&L that is really vega (Willeboordse 2026)"
+   ],
+   "debate": "Student-t log returns have no finite MGF, so calls need a truncated law; test shadow-gamma contamination on synthetic worlds first.",
+   "open_items": [
+    "intraday data source",
+    "wrap or supersede existing GARCH repo",
+    "charm/theta time basis"
+   ]
+  }
+ ]
+}

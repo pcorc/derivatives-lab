@@ -1,0 +1,7 @@
+# M02 WP1. Generated and hashed files keep LF endings on every platform (core.autocrlf may be true on Windows).
+*.html                 text eol=lf
+*.js                   text eol=lf
+*.json                 text eol=lf
+*.sha256               text eol=lf
+docs/figures/**/*.txt  text eol=lf
+*.png                  binary

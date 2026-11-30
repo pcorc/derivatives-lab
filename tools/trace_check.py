@@ -1,7 +1,9 @@
 """Mechanical check of docs/TRACEABILITY.md (IMPLEMENTATION_PLAN.md §6).
 
 For every table row whose Status starts with ``implemented`` or ``partial``:
-  * every dotted path in the Function column must import (module + attributes);
+  * every dotted path in the Function column must import (module + attributes); an entry of the form
+    ``tools/<path>.py::<name>`` (repository tooling, not importable from src/) must name a top-level
+    function or class in that file — checked statically with ``ast`` (M02);
   * every pytest node id in the Tests column must exist (file present and the test
     function defined — checked statically with ``ast``, no test collection needed);
 and for every row (any status):
@@ -66,6 +68,17 @@ def _resolve(dotted: str):
     raise ImportError(f"no importable prefix in {dotted!r}")
 
 
+def _tool_function_exists(ref: str) -> bool:
+    """``tools/<path>.py::<name>``: a top-level function or class in a tool script (AST, never imported)."""
+    file_part, _, name = ref.partition("::")
+    path = REPO / file_part
+    if not path.is_file() or not name:
+        return False
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return any(isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and x.name == name
+               for x in tree.body)
+
+
 def _test_exists(node_id: str) -> bool:
     file_part, _, name = node_id.partition("::")
     path = (TEST_ROOT / file_part) if not file_part.startswith("src/") else (REPO / file_part)
@@ -106,6 +119,10 @@ def check(doc: pathlib.Path = DOC, errata: pathlib.Path = ERRATA) -> tuple[list[
         if not tests:
             problems.append(f"{rid}: status {row['status']!r} but no Tests listed")
         for f in funcs:
+            if f.startswith("tools/"):
+                if not _tool_function_exists(f):
+                    problems.append(f"{rid}: function {f} does not resolve (no such tool file or top-level name)")
+                continue
             try:
                 _resolve(f)
             except Exception as exc:  # noqa: BLE001 - report every failure kind

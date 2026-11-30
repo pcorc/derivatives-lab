@@ -28,6 +28,23 @@ Entries are grouped by work package (WP).
   `IMPLEMENTATION_PLAN.md`: a "Milestones after the plan" pointer section (no tracker row).
 - **Local tags.** `v0.9.0` on `dc42681`, `m01-spec-integration` on `3e1c815` (not pushed).
 
+- **Repository tooling.**
+  - `tools/quant_story/`: the build-story extractor and dashboard, moved from the hand-off prototype. Chat links
+    removed (O3); working copies of `data.js` and `story_standalone.html` are git-ignored. The prototype's M01
+    snapshot is not committed (it carried the chat links and a dead plotly.js link); WP2 regenerates it.
+  - `tools/hygiene_scan.py` (gap G15) with `infra/test_hygiene_scan.py`: no tracked file may contain an absolute
+    local path, an e-mail address or a private chat link. Pre-existing findings at `3e1c815` are allow-listed with
+    reasons: a system interpreter path in `docs/contracts/phase6_contract.md` (2 lines) and
+    `docs/runbooks/phase6_data_gated.md`; a commit-trailer address in `automation/README.md`; two false e-mail
+    shapes; and, for the local-only identity check, the owner's first name in three immutable spec files and one
+    automation scratch note.
+  - `tools/baseline_manifest.sha256` with `infra/test_baseline_manifest.py`: the 102 committed figures, the 19
+    static notebook scripts and `notebooks/dlab_tour.ipynb` are pinned to their `3e1c815` hashes (text compared
+    with LF endings). The project summary (D.2) said tests already asserted this; none did.
+  - `tools/trace_check.py`: a Function cell may name `tools/<path>.py::<name>`, checked statically (TR-M02-04).
+  - `.gitattributes`: LF for HTML, JS, JSON, hash files and figure text files; PNG binary.
+- **TRACEABILITY.** New section `## M02 — Visualization`, rows TR-M02-01 … TR-M02-04.
+
 #### Fixed — dlab 0.9.0 did not import on Python 3.11 (before → after)
 
 - **Defect.** 294 dataclass fields in 161 classes across 55 library modules used a shared mapping as a plain
