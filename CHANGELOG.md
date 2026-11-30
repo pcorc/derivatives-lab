@@ -100,6 +100,30 @@ Entries are grouped by work package (WP).
 - **M01 snapshot regenerated** (owner decision O3) at `--rev 3e1c815` with this tool: `audit.json` records the data
   revision and the tool commit; no chat links; working plotly.js link.
 
+### WP3 — statistics layer `dlab.analytics` (project summary D.3.2, D.5 item 2)
+
+- **New package `dlab.analytics`** (numpy + scipy; outside the `dlab` facade; DESIGN.md Amendment 2). Definitions
+  are fixed first in `docs/conventions.md` §14 (new).
+  - `performance`: `return_stats` (mean, volatility, annualised mean and volatility, Sharpe, Sortino, maximum
+    drawdown and its duration, CAGR, Calmar, skewness and excess kurtosis in both the biased and the adjusted
+    estimator, hit rate), `drawdown_path`, `pnl_drawdown` (currency), `turnover` (two-way and one-way).
+    Annualisation, the risk-free return and the Sortino target are required arguments: no silent defaults.
+  - `risk`: `historical_var_es` (delegates to `exposure.p_scenarios.var_es`), `parametric_var_es` (normal with
+    delta-method bands; Cornish-Fisher with a closed-form tail average for ES and seeded bootstrap bands),
+    `stress_summary` (worst and best cell of a scenario or grid revaluation, labels kept). Greek exposures are read
+    from `dlab.exposure.exposure`, which needs no wrapper.
+  - `quality`: `pricing_error_table` (reference passed in), `convergence_order`, `calibration_fit` (vol points),
+    `forecast_loss_table`.
+  - Every result is frozen, labelled (`measure` or `measures`), has units for every numeric field and a JSON
+    `to_record()`.
+- **Tests (written first, 39).** `tests/analytics/`: hand-computed goldens; closed-form normal VaR / ES at exact
+  sample moments; Cornish-Fisher against an independent quadrature oracle; historical delegation; Student-t
+  convergence of the historical estimator within Monte Carlo bands; Sharpe and Sortino invariances (hypothesis);
+  input policy; labels, units and records; import direction (`import dlab` does not load it; it loads no viz, tests,
+  matplotlib or pandas); the Phase 8 token scan. Independent oracle `tests/_m02_oracle/` with a self-check.
+- **Not built (documented):** no autocorrelation-adjusted Sharpe; no ES band for Cornish-Fisher beyond the bootstrap;
+  turnover assumes weights sum to the same total on both sides of a rebalancing.
+
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 
 Phase 8 is the last plan phase. It adds the reference replications and the research labs:

@@ -1273,3 +1273,37 @@ of §9 and the Phase 7 rule "never add a keyword to an existing public function"
   | `greeks.surfaces.option_shadow_surface(S_grid, K, T, r, sigma, q=0.0, right="call", *, spot_vol_beta, y_axis="tau", y_grid, ...)` | returns surfaces | the `option_surface` precedent |
   | `heston.log_return_density(x, T, *, params, ...)`, `log_return_cumulants(T, *, params, ...)` | not pricers | law utilities on `HestonParams` |
   | `exposure.p_scenarios.var_report(book, snapshot, sample, *, financing, ...)` | a book report | the `revalue_scenarios` precedent |
+
+## 14. Performance, risk and model-quality statistics: `dlab.analytics` [in force since M02]
+
+`dlab.analytics` turns series the library already produces (returns, P&L, prices, errors, forecasts) into summary
+statistics for tables and dashboards. It is numpy + scipy only, sits outside `dlab.__all__` (import it as
+`dlab.analytics`, as `dlab.viz`), never imports `dlab.viz` or `dlab.tests`, and reuses library estimators instead of
+re-deriving them. Every result is a frozen dataclass with `measure` (or `measures`), `units`, `diagnostics` and
+`to_record()`.
+
+| Quantity | Definition (input: per-period simple returns r_1..r_n, or per-period P&L x_1..x_n in currency) |
+|---|---|
+| Annualisation | Always explicit: `periods_per_year` A is a required argument; no default (ERRATA GV-15, MK-10). Annualised mean A·r̄; annualised vol √A·s. |
+| Volatility | Sample standard deviation s with n − 1 in the denominator. |
+| Sharpe | √A · (r̄ − r_f) / s, with r_f the per-period risk-free return, a required argument (0 is a valid choice). |
+| Sortino | √A · (r̄ − τ) / DD_τ, with DD_τ = √( (1/n) Σ min(r_i − τ, 0)² ) over all n periods; target τ is required. |
+| Wealth, drawdown | W_0 = 1, W_t = Π_{i≤t}(1 + r_i); drawdown D_t = 1 − W_t / max_{s≤t} W_s ∈ [0, 1]; maximum drawdown max_t D_t. |
+| Drawdown duration | Longest run of consecutive periods with D_t > 0 (underwater), in periods. |
+| CAGR, Calmar | CAGR = W_n^{A/n} − 1; Calmar = CAGR / max drawdown, NaN with code `no_drawdown` when the maximum drawdown is 0. |
+| P&L drawdown | For additive P&L in currency: cumulative P&L C_t (C_0 = 0), drawdown max_{s≤t} C_s − C_t in currency. No Calmar (no capital base). |
+| Skewness, kurtosis | Both estimators are reported and named: g1 = m3/m2^{3/2} and the adjusted G1 = g1·√(n(n−1))/(n−2); excess kurtosis g2 = m4/m2² − 3 and the adjusted G2. |
+| Hit rate | Share of strictly positive periods among the non-zero ones; zero periods are counted separately. |
+| Turnover | Weights w_t (rows) per rebalancing: two-way turnover Σ_i |w_{t,i} − w_{t−1,i}| per rebalancing, mean over rebalancings; one-way is half of it; annualised by A. |
+| Historical VaR / ES | Delegated to `dlab.exposure.p_scenarios.var_es` (§13 VR6): α is the tail probability in (0, 0.5), losses positive, VaR_α = −X_(⌈nα⌉), ES Acerbi-Tasche, distribution-free VaR CI. |
+| Parametric VaR / ES | Normal: VaR_α = −(μ̂ + σ̂ z_α), ES_α = −μ̂ + σ̂ φ(z_α)/α with z_α = Φ⁻¹(α); CI by the delta method, SE = σ̂ √(1/n + z_α²/(2(n − 1))). Cornish-Fisher: z_α replaced by z_cf = z + (z² − 1)S/6 + (z³ − 3z)K/24 − (2z³ − 5z)S²/36 (S = g1, K = g2); ES = the tail average of the Cornish-Fisher quantile by quadrature; CI by a seeded nonparametric bootstrap. |
+| Stress summary | Worst and best P&L of a `ScenarioResult` / `GridResult` with the shocks that produce them; labels are the result's own. |
+| Pricing error | Against a reference passed in (an oracle or closed form, never the code under test): abs and relative error, max abs, RMSE. |
+| Convergence order | Least-squares slope of ln|err| on ln h, with intercept and R²; agrees with `dlab.tests._helpers.loglog_slope`. |
+| Calibration fit | From a `CalibrationResult`: RMSE in vol points (its own `rmse_vol_pts`), max abs IV error in vol points, quote count. |
+| Forecast losses | From an `EvaluationResult`: one row per model and horizon (QLIKE, MSE, n), labels carried through. |
+
+Labels: statistics of a realised series are `P` by default; the caller may pass another valid label (for example
+`P-forecast:<model>` for a forecast-loss series, or `Q` for simulated risk-neutral P&L). Wrappers keep the labels of
+the result they summarise. Invalid input raises `ValueError` naming the argument (±inf, bools, wrong shape, fewer
+observations than an estimator needs); NaN observations are dropped and counted (`n_nan`) unless `on_nan="propagate"`.

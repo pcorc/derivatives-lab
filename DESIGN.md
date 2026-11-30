@@ -95,3 +95,20 @@ Dependencies: `numpy`, `scipy` only (pytest for tests). No pandas inside `models
 - `heston.py` is a Gil-Pelaez P1/P2 pricer, not a Lewis single integral (annotated in the layout above).
 - The "36-test battery" became 43 tests with `measures.py` (commit 70101d3) and 53 after Phase 0.
 - `rational_bounds_report` covers the Merton (1973) Part I subset; the full B1–B21 battery is Phase 5.
+
+---
+
+## Amendment 2 — 2026-11-30: milestone M02, visualization (approved with `docs/milestones/M02_visualization/PLAN.md`)
+
+> Adds to Amendment 1 and does not loosen it for compute code.
+
+- **`analytics/` [M02].** Performance, risk and model-quality statistics for tables and dashboards: numpy + scipy
+  only, outside the `dlab` facade (imported as `dlab.analytics`, like `dlab.viz`), never imports `dlab.viz` or
+  `dlab.tests`, reuses library estimators. Definitions: `docs/conventions.md` §14.
+- **Principle 9, refined for notebooks.** Display-only libraries may be used in `notebooks/` and in the notebook
+  tests, never in library modules: pandas for styled tables, ipywidgets for controls, nbclient/nbformat to execute
+  notebooks headless. They come from the optional `[notebook]` extra.
+- **Repository tooling.** `tools/` holds standard-library scripts that read the repository (traceability check, leak
+  scan, the build-story extractor `tools/quant_story/`). The build-story page loads d3, plotly.js and KaTeX in the
+  browser; this is an owner-approved exception to the matplotlib rendering default for that page only (M02 decision
+  O2) and adds no Python dependency.

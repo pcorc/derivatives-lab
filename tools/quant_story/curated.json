@@ -72,7 +72,8 @@
     "statarb",
     "meanvar",
     "bachelier",
-    "viz"
+    "viz",
+    "analytics"
    ]
   }
  ],
