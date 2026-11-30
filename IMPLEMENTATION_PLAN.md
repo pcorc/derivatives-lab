@@ -25,6 +25,13 @@ pending") and q24 (the `vol.implied_vol` R1 / D-inf conversion; default in force
 post-plan backlog: the Deferred list in §4 (contract §14 of each phase, archived in `docs/contracts/`) and the
 data-gated work described in `docs/runbooks/` (Phases 5–8).
 
+## Milestones after the plan
+
+Work after Phase 8 is organised in milestones, one folder each under `docs/milestones/` (index:
+`docs/milestones/README.md`). A milestone has its own owner-approved `PLAN.md`; it is not a plan phase and gets no
+row in the tracker above. Current: **M02 Visualization**, branch `viz/m02-visualization`, plan
+`docs/milestones/M02_visualization/PLAN.md` (approved 2026-11-30).
+
 ## Context
 
 `derivatives-lab` (package `dlab`, v0.1.0) already ships its original ROADMAP Phase 1: 7 pricing families, implied vol, a

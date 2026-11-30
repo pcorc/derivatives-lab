@@ -1,5 +1,33 @@
 # CHANGELOG — derivatives-lab
 
+## Unreleased — Milestone M02: visualization (branch `viz/m02-visualization`)
+
+Work after the specification-integration plan. The approved plan is `docs/milestones/M02_visualization/PLAN.md`.
+Entries are grouped by work package (WP).
+
+### Owner decisions (2026-11-30)
+
+- **O1.** The uncommitted Python 3.11 dataclass-default fix lands as the second commit of this branch, with a
+  failing-first regression test.
+- **O2.** Exception to the plotting policy (plan §2.5 lists plotly as "not adopted"): browser-side plotly.js and d3
+  are accepted in the standalone build-story page under `tools/quant_story/` only. No Python dependency is added;
+  matplotlib remains the only Python plotting library. Scripts load from a CDN with integrity hashes.
+- **O3.** Links to the owner's research chats are not committed. The M01 build-story snapshot is regenerated once
+  with the corrected tool.
+- **O4.** A new `notebooks/dlab_dashboard.ipynb` is added with outputs cleared; `notebooks/dlab_tour.ipynb` is not
+  edited.
+- **O5.** Chart scope is tiered (Must / Should / Could; plan §2.4).
+- **O6.** The work packages run back to back with a local commit at each package end and no review stop. `master`
+  is not pushed or merged, and no tag is pushed, without a separate owner yes.
+
+### WP1 — scaffold and baseline
+
+- **Milestone folder.** `docs/milestones/` (index, M01 card, M02 card, hand-off brief, planning instructions,
+  approved plan). The M01 snapshot is held back until the tool is corrected (WP2).
+- **Governance.** `AGENTS.md`: milestone branch naming `<area>/mNN-<slug>`, reading list, close-out snapshot step.
+  `IMPLEMENTATION_PLAN.md`: a "Milestones after the plan" pointer section (no tracker row).
+- **Local tags.** `v0.9.0` on `dc42681`, `m01-spec-integration` on `3e1c815` (not pushed).
+
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 
 Phase 8 is the last plan phase. It adds the reference replications and the research labs:

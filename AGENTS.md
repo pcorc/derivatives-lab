@@ -11,12 +11,17 @@ Read this first in every session. It is short on purpose; the documents it point
    code.** The specs in `specs/` are requirements written from research conversations, not ground truth.
 5. `specs/COMPONENT_CATALOG.md` — per-component purpose, inputs, outputs, equations and acceptance criteria.
 6. `docs/TRACEABILITY.md` — what is implemented, where, and how it is tested.
+7. After the plan (milestones M02 onward): `docs/milestones/README.md` and the active milestone's `PLAN.md`.
 
 ## Workflow
 
 - **One phase at a time.** Work only on the current phase in the tracker. At the end of a phase: update the
   tracker, CHANGELOG.md and TRACEABILITY.md, then **stop for owner review**. Do not start the next phase unasked.
 - **Branch per phase** (`spec-integration/phase-N`). Commit when the owner has asked for it; never push unasked.
+- **After the plan, work is organised in milestones** (`docs/milestones/`). One milestone, one branch, named
+  `<area>/mNN-<slug>`; "the current phase" then means the current work package of the milestone's approved
+  `PLAN.md`. Review stops and commit permission follow that plan's recorded owner decisions. At close, run
+  `tools/quant_story/build_story_data.py --snapshot docs/milestones/MNN_<slug>` and complete the milestone card.
 - **Tests before algorithms.** For every component: write the validation tests (from the tiers in
   IMPLEMENTATION_PLAN §5), implement, run, fix, produce the representative output or figure, compare with the
   expected behaviour, and document limitations in the module docstring.
