@@ -17,17 +17,18 @@
 | GV Greeks / Distributions / Vol-Forecast | 5 | 8 | 1 | 0 | 16 | 2 |
 | BS Black-Scholes 1973 (two drafts) | 0 | 6 | 5 | 1 | 13 | 4 |
 | ME Merton 1973 Rational Option Pricing | 4 | 8 | 1 | 0 | 15 | 3 |
-| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 19 | 2 |
-| HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 14 | 0 |
-| VS Variance Swaps | 1 | 10 | 0 | 0 | 12 | 3 |
+| MS Derivatives-Lab master spec | 6 | 7 | 0 | 0 | 25 | 2 |
+| HP Heston / P-vs-Q / Box-spread rates | 2 | 10 | 1 | 2 | 18 | 0 |
+| VS Variance Swaps | 1 | 10 | 0 | 0 | 13 | 3 |
 | RV Rough Volatility (RFSV) | 3 | 7 | 1 | 1 | 15 | 3 |
 | BA Bachelier 1900 | 3 | 8 | 3 | 0 | 11 | 2 |
 | MK Markowitz 1952 | 2 | 9 | 0 | 0 | 13 | 4 |
-| **Total** | **34** | **89** | **12** | **5** | **158** | **29** |
+| **Total** | **34** | **89** | **12** | **5** | **169** | **29** |
 
 Counts include the "Phase 1 additions" (MS-26 to MS-30, ME-26), "Phase 3 additions" (GP-24 to GP-27),
 "Phase 4 additions" (DO-25 to DO-27), "Phase 5 additions" (BS-24, BS-25; review round ME-27, ME-28, MS-31) and
-"Phase 6 additions" (GV-23 to GV-30, RV-23 to RV-27, MS-32, DO-28) sections below: 298 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
+"Phase 6 additions" (GV-23 to GV-30, RV-23 to RV-27, MS-32, DO-28) and "Phase 7 additions" (HP-30 to HP-33,
+MS-33 to MS-38, VS-24) sections below: 309 numbered entries in all. Clarifications to existing entries carry no new id and are not counted.
 
 ## Headline errata (IMPLEMENTATION_PLAN.md §1.4)
 
@@ -2332,3 +2333,129 @@ with an explicit holiday list; T_cal = ACT/365F years; TV = total variance over 
   - Source: all three equal MacKinnon (1991) Table 1, N = 2, constant (β∞ = −3.9001 / −3.3377 / −3.0462), rounded to 2 dp. This was checked at G0 against an independent transcription of the 1991 table, Estima's RATS `MacKinnonCV` procedure, which reproduces the N = 1 constant row −3.4335 / −2.8621 / −2.5671 as well; the paper itself was not available in the repository.
   - Fix: the `statarb/hedge_ratios.py` comments that cite "MacKinnon (2010)" for these values are corrected to "MacKinnon (1991)" in Phase 6. The values and the `note` string are unchanged.
 - **MK-14:** the singularity condition is T ≤ N for every ddof (demeaning bounds the rank by min(N, T−1)); N 5, T 5 gives rank 4 for ddof 0 and 1, although MK-14's "T−ddof < N" reads 5 < 5 = false for ddof 0 (B1, `econometrics.covariance.sample_cov`, which flags `singular_by_size` = T ≤ N).
+
+## Phase 7 additions (2026-11-26)
+
+Found while designing plan Phase 7 (Q calibration & rates: the implied-vol surface, the calibration harness, Heston,
+Merton and SABR fits, the Heston engine extensions, box-spread rates, volatility-swap convexity and the Monte Carlo
+control variates). Each item was first measured by the Phase 7 interface contract's readers and critics with their own
+numpy/scipy scripts. At wave 0 (gate G0) the lead **re-measured every number below** on numpy 2.5.5 / scipy 1.18.1, in
+two ways:
+- the deterministic values with independent numpy/scipy re-computations: own Hagan (2002) formula and ATM cubic, own
+  Merton (1976) series with a brentq Black-Scholes inversion, own Forde-Jacquier Λ(p) minimization, the χ moments of
+  the discrete realized volatility, own CRR-4000 American legs, the readers' vectorized Lewis Heston pricer for the
+  Jacobians, and the repository's independent Lewis test oracle (`tests/oracles/heston_lewis.py`) for the skew;
+- the Monte Carlo and fitting values by re-running the readers' seeded designs (numpy/scipy only; a few use
+  `dlab.vol.implied_vol` as an inversion tool, as the readers did); every printed value reproduced.
+
+The same reference computations are ported into the independent Phase 7 test oracle package
+`src/dlab/tests/_p7_oracle/` (one module per domain, self-tested in `tests/infra/test_p7_oracle_<domain>.py`; it
+imports no `dlab` code beyond the repository's earlier test oracles). The tests take their goldens from that package.
+Values labelled "dlab" are read-only measurements of the pre-Phase-7 library.
+
+Id map at kickoff, re-derived from the entry headings at the Phase 6 close-out commit (next free ids HP-30, MS-33,
+VS-24, GV-31, RV-28, DO-29, ME-29, BS-26, GP-28, MK-25, BA-26): HP-30 … HP-33 → HP-30 … HP-33, MS-33 … MS-38 → MS-33 …
+MS-38, VS-24 → VS-24 (the Phase 6 close-out consumed no id after the drafting-time register).
+
+Notation: k = ln(K/F) (forward log-moneyness); cond_n = s_max/s_min of the column-normalized Jacobian J·D⁻¹,
+D = diag(‖J_j‖); SE = standard error; z_B(m, α) = Φ⁻¹(1 − α/(2m)). Heston: κ, θ, ξ (vol-of-vol), ρ, v0. SABR: α, β,
+ρ, ν. Merton: σ, λ, μ_J, δ.
+
+### New entries
+
+**HP-30** · ADDITIONAL (M) · HP §6 A4 (per-expiry fits; "implement both, default joint") and §8 Phase 2 acceptance ("ρ ± 0.05, v0/θ* ± 10% rel")
+- *Issue:* The recovery tolerance holds for joint multi-expiry fits only. A single-slice 5-parameter Heston fit is unidentified (θ* and v0 trade off almost exactly), so a per-slice default cannot meet it.
+- *Evidence:* κ 1.5, θ .04, ξ .6, ρ −.7, v0 .03; S 100, r 3%, q 1%; 11 strikes over k ∈ 0.2√τ·[−2.5, 1.5]; IV noise .002.
+  - Single slices: cond_n 1.98e3 / 464 / 1.36e3 at τ .1 / .5 / 2, with corr(θ, v0) −0.9999 / −0.9997 / −0.9999. Relative SEs at τ .5 (all five free): κ 257%, θ 441%, ξ 18%, ρ 12%, v0 219%.
+  - Joint over five slices (τ .1, .25, .5, 1, 2): cond_n 4.51; relative SEs κ 4.3%, θ 1.1%, ξ 1.7%, ρ 0.6%, v0 0.7%. Twelve noisy seeds: max |Δρ| .007, v0 1.0%, θ 1.7% (noise .002); .018, 2.6%, 4.2% (noise .005).
+  - With κ*, θ* fixed, a per-slice (ξ, ρ, v0) fit has cond_n 1.86 / 2.74 / 2.16 (τ .5 / .1 / 2) and SEs ξ 2.2%, ρ 1.3%, v0 1.3% (τ .5).
+  - Second design (κ 2, θ .04, ξ .5, ρ −.7, v0 .03; 8 strikes z ∈ [−2, 1.5]·0.2√T; 0.25 vol pt): single slice T .5 SE κ 491%, θ 904%, v0 633%, corr −0.9998; joint SE κ 6.8%, θ 1.5%, ξ 3.2%, ρ 0.0083, v0 1.0%.
+- *Correction:* Assert the tolerance on joint fits over ≥ 2 expiries. Per-slice Heston fits fix (κ*, θ*) and fit (ξ, ρ, v0), or report `weakly_identified`.
+
+**HP-31** · ADDITIONAL (L) · HP §6 A3 ("infer forward per expiry (put-call parity regression at ATM strikes)")
+- *Issue:* Restricting the parity regression to ATM strikes barely improves F and degrades DF.
+- *Evidence:* S 100, r 4%, q 1.5%, T .5, strikes 60..140 step 2.5, smile σ = 0.2 − 0.25 ln(K/F) + 0.4 ln²(K/F), full spread max(.05, 4% of price), uniform quote noise within the half spread, 400 seeds (1000..1399); true F 101.2578, DF 0.980199.
+  - F rmse: OLS on all pairs 0.0524, ATM ±10% window 0.0416, inverse-spread WLS on all pairs 0.0330, known-DF WLS 0.0331.
+  - DF rmse: 2.67e-3 / 7.46e-3 / 2.20e-3 (OLS all / ATM window / WLS).
+  - An F error of 0.05 moves the ATM IV by about 8.8e-4 (ATM vega 27.93).
+- *Correction:* Fit on all filtered pairs (spread-weighted WLS is best) and take DF from the curve by default.
+
+**HP-32** · ADDITIONAL (M) · HP §9 Group 2 ("Heston CF vs Heston Monte Carlo within 3·SE"); SPEC_DERIVATIVES_LAB §6.7, §9 (same)
+- *Issue:* Under Feller violation the full-truncation Euler bias exceeds the SE of an efficient estimator. A 3-SE agreement passes only when the estimator is noisy.
+- *Evidence:* ATM call S = K = 100, T 1, r 3%, q 0, conditional + control-variate estimator, 100k paths.
+  - Feller-violated κ 1, θ = v0 .04, ξ .8, ρ −.7 (CF 7.8476025805): bias +1.734 / +0.974 / +0.453 / +0.191 / +0.0823 / +0.0331 at 4 / 8 / 16 / 32 / 64 / 128 steps (SE 0.004–0.009: 20.9 SE at 64 steps, 8.5 SE at 128). Ratios per doubling 1.78 / 2.15 / 2.37 / 2.32 / 2.49; about 2 SE of a plain 50k-path estimator.
+  - Feller-boundary κ 2, θ = v0 .04, ξ .4 (CF 9.0987244916): bias +0.212 / +0.0623 / +0.0127 / −0.0010 / −0.0038 / −0.0128 (SE ≈ 0.0072), within noise from 32 steps.
+- *Correction:* Test CF = MC only where the bias is far below the SE (Feller satisfied, ≥ 32 steps, a variance-reduced estimator, 4 SE without absolute slack). Elsewhere test the weak order (bias ratio per step doubling in [1.5, 3.5]).
+
+**HP-33** · ADDITIONAL (L) · HP §6 A4 ("model IV via pricing + inversion")
+- *Issue:* Worthless OTM Heston prices come back slightly negative from rounding (documented in `heston.py`), so their implied vol is NaN (`below_lower_bound`) and an IV-space residual vector is not finite.
+- *Evidence (dlab, read-only, the committed `heston.price`):* κ 2, θ .04, ξ .4, ρ −.7, v0 .04, S 100, r 3%, q 1%.
+  - OTM calls K 105–140 step 0.25 priced in one call: 50 of 141 negative at T 7/365 (min −1.14e-13 at K 137.5; e.g. K 117.75 / 118.00 → −2.43e-14 / −7.81e-14) and 24 of 141 at T 14/365 (min −5.65e-14). Priced one strike at a time: 43 and 33 negative. The sign at a given strike depends on the node set of the call (the drafting-time values at K 120.53 / 123.68 / 126.84, −6.02e-15 / −4.79e-14 / −5.99e-14, come out +3.84e-14 / −3.13e-14 / −3.56e-15 when the three are priced together).
+  - A 6-expiry (τ 7/365, 14/365, 30/365, .25, .5, 1), 15-strike (k/√τ ∈ [−1.5, 1.5]) OTM surface had 7 of 90 negative model prices, hence 7 NaN model IVs (the drafting-time design: 2 of 90).
+  - scipy `least_squares` raises "Residuals are not finite in the initial point" on a non-finite residual at x0.
+- *Correction:* Drop market-side NaN IVs before the fit (counted). Turn model-side NaN IVs into a finite, counted penalty residual. Exclude low-vega quotes (vega ≤ 1e-6·S) from default fits.
+
+**MS-33** · ADDITIONAL (M) · MASTER §3.7 ("w_i = market vega or 1") with HP §6 A4 ("parameter standard errors")
+- *Issue:* The classical s²(JᵀJ)⁻¹ standard error is valid only when the weights are inverse noise variances. Under vega weights it misstates the sampling spread by 1.5–2×.
+- *Evidence:* Merton σ .15, λ .6, μ_J −.12, δ .10; S 100, r 3%, q 1%; τ .25 / .5 / 1 × 13 k ∈ [−.3, .2]; iid IV noise .002, 40 seeds (10000..10039).
+  - Vega weights: Monte Carlo sd [.0038, .1788, .0351, .0168]; mean classical SE [.00578, .3420, .0687, .0289] (ratio 1.52–1.96); mean sandwich SE [.00378, .2075, .0406, .0166] (ratio 0.99–1.16).
+  - Unit weights: classical / Monte Carlo .92 / .86 / .71 / .64.
+- *Correction:* Default to the sandwich (HC1) SE under vega weights. Use the classical form only for inverse-variance weights.
+
+**MS-34** · ADDITIONAL (L) · MASTER §2.4 bug #15; §3.7 ("IV-space, vega-weighted, multi-expiry — fixes bug #15's pathology"); §6.9 ("demonstrate ... as a cautionary test")
+- *Issue:* The quote design (multi-expiry, OTM), not the residual space or the weighting, removes the pathology. Under iid price noise, unweighted price-space LS is the efficient estimator. "Implausible σ*" was not reproduced.
+- *Evidence:* Merton truth as MS-33; 25 seeds (20000..); quote noise U(−1, 1)·0.5·max(.05, .02P).
+  - RMS error [σ, λ, μ_J, δ]: price space, one expiry (.25), calls K 50..105: .0162 / .759 / .223 / .118 (max |Δσ| .049). IV space on the same single-expiry ITM data: .0154 / .546 / .801 / .761. IV vega-weighted, three expiries, OTM: .0056 / .294 / .056 / .036.
+  - Sandwich SE(σ) (Merton σ .15, λ .5, μ_J −.10, δ .15), single expiry T .25 calls K 60..105 vs 27 multi-expiry OTM quotes: iid price noise (0.05 tick/√12) 0.0062 (price, unweighted) vs 0.0028 (IV, vega); iid 1-vol-pt IV noise 0.0637 vs 0.0180. IV vega-weighted on the single-expiry quotes: 0.0085 / 0.0520.
+  - One tick-rounded realization gave a smaller σ error in price space (−0.0025) than in IV space (−0.0075).
+- *Correction:* Describe vega-weighted IV LS as price LS weighted by 1/vega (a noise-model choice). Test bug #15 through the design (SE ordering), never through a seeded "implausible" fit.
+
+**MS-35** · ADDITIONAL (M) · MASTER §3.9 / §6.8 ("selecting the smallest positive real root"; extends MS-09)
+- *Issue:* The smallest positive root of the ATM cubic can lie beyond the first local maximum of σ_ATM(α), where the expansion is meaningless. The Hagan correction factor can also turn negative.
+- *Evidence:*
+  - f .05, T 10, β .5, ρ −.9, ν 1: branch maximum σ_ATM 0.15521235163846303 at α 0.08618918. σ_ATM .16 has the single real root α 2.24268555 and gives σ_B(0.5f) = 27.05.
+  - β 1, ρ −.9, ν 1.5, T 10: maximum reachable σ_ATM 0.026389612268518502 at α 0.0884259; σ_ATM .2 has no real root.
+  - F = K = 100, T 10, α .2, β 1, ρ −.9, ν 1.5: correction factor 1 − 1.078125, σ_ATM = −0.015625.
+- *Correction:* Take the smallest positive root below the first positive stationary point of the cubic, else NaN with a reason and the maximum reachable σ_ATM. Return NaN with "hagan_expansion_breakdown" when the factor is ≤ 0.
+
+**MS-36** · ADDITIONAL (L) · MASTER §3.9 ("vega = bump α, equivalent to proportional vol-curve shifts, rescaled by σ_B/σ_ATM")
+- *Issue:* The two are equivalent only at K = F (or when σ_B ∝ α: β = 1, ν = 0).
+- *Evidence:* S1 (F 100, T 1, r 3%, α .2, β 1, ρ −.5, ν .5): exact (∂V/∂α)/(∂σ_ATM/∂α) 21.3498448 vs proportional 25.1900382 (+18.0%) at K 80; 24.8302979 vs 23.5234053 (−5.3%) at K 120. S2 (F .05, T 2, r 0, α .03, β .5, ρ −.3, ν .4): +17.2% at K .04.
+- *Correction:* Define the Hagan vega as the α-bump rescaled by ∂σ_ATM/∂α. Report the proportional-shift vega as a separately labelled approximation.
+
+**MS-37** · ADDITIONAL (M) · MASTER §6.6 ("smile generation produces a convex IV smile for OTM wings")
+- *Issue:* Merton implied vols are convex near the money but concave in the wings (all exponential moments are finite, so implied variance grows sublinearly in |x|).
+- *Evidence:* σ .2, λ 1, μ_J 0, δ .3, S 100, r 3%, q 1%, T 0.1 (F 100.2002). IV at x = ln(K/F):
+  - x = .20 / .25 / .30: 0.4673020451 / 0.5210145420 / 0.5682266667 (second difference −6.50e-3);
+  - x = −.30 / −.25 / −.20: 0.5156696176 / 0.4704398081 / 0.4193304572 (−5.88e-3);
+  - x = −.05 / 0 / .05: 0.2820611849 / 0.2778073170 / 0.2990347241 (+2.55e-2).
+
+  On x ∈ [−.4, .4] step .01: 48 of 79 interior points concave at T .1, 35 at T .25, 5 at T 1, 0 at T 3.
+- *Correction:* Test price convexity in K (no-arbitrage), and IV convexity only near the money (|x| ≲ σ√T). Test the skew sign = sign(μ_J) instead of wing convexity.
+
+**MS-38** · ADDITIONAL (L) · MASTER §4 item 7 ("SE across estimators ... assert SE ordering in tests": plain / antithetic / Δ-CV / Δ+Γ-CV / combined)
+- *Issue:* The last step is not robust. Antithetic sampling on top of the Δ-CV alone is worse at fixed M: the Δ-hedge residual ½ΣΓS²σ²(Z² − 1)dt is even in Z, so pair members are near duplicates.
+- *Evidence:* S = K = 100, T 1, r .08, q .03, σ .25, N 52, M 100k. VRF_combined / VRF_Δ+Γ = 0.98–1.14 over five cells (ATM call 5666 vs 5762: combined worse). Antithetic + Δ-CV SE .00482 vs Δ-CV .00347 (ratio 1.39 ≈ √2).
+- *Correction:* Assert plain > antithetic (ATM / ITM) > Δ-CV > Δ+Γ-CV with margins, and combined only within a band of Δ+Γ. Never default to antithetic + Δ-CV.
+
+**VS-24** · ADDITIONAL (L) · VS §6.6 validation and catalog VS.C11 ("adjustment → 0 as vol-of-vol → 0")
+- *Issue:* True for continuous quadratic variation only. For the contract's discretely monitored σ²_R with N observations, the gap at ξ = 0 is the χ floor σ[1 − √(2/N)Γ((N+1)/2)/Γ(N/2)] ≈ σ/(4N).
+- *Evidence:* σ 20%, zero drift, exact χ²: E√(Σr²/T)/σ = 0.9881702533 / 0.9960397751 / 0.9990084310 at N 21 / 63 / 252. The gaps 0.236595 / 0.079204 / 0.019831 vol pts are as large as the continuous Heston gap at ξ .2 (0.2306; κ 2, θ = v0 .04, T 1). Brockhaus-Long with Var = 2σ⁴/N: 19.980159 vs exact 19.980169 (N 252).
+- *Correction:* State the limit for continuous quadratic variation. Label outputs continuous-monitoring, or include the discrete term.
+
+### Clarifications to existing entries (no new id)
+
+- **MS-02:** the limit is confirmed, σ∞ = 0.1932398480 (p* = 0.4836629655; κ 2, θ = v0 .04, ξ .4, ρ −.7). The θ* seed bias: σ∞² = 0.03734 vs θ* = 0.04 (−6.6%), and the T = 1 ATM IV² is 0.03465 (−13%). Feller-violating κ 1.5, θ .06, ξ .8, ρ −.5, v0 .03: σ∞ = 0.2289164388 vs √θ = 0.2449490.
+- **MS-09:** the direct form of x(z) with the |z| < 1e-6 series cutoff loses up to 6.7e-11 (ρ 0) and 1.6e-7 (ρ .999) relative accuracy just above the cutoff, and 3.3e-8 at z = −3000 (ρ .999). At K = f(1 ± 1e-12) it is off by 1.6e-6 / 3.4e-6 in vol. The log1p form with the rationalized z < −1 branch stays ≤ 1.7e-13. A complex-step derivative through the log form at K = F drops the −ρz/2 term (α-fixed Δ 0.5817065 instead of 0.5720710 at S1).
+- **MS-05:** the Γ control variate is defined with the exact conditional second moment S_i²(e^{(2b+σ²)dt} − 2e^{b dt} + 1), so E[cv2] = 0 for any adapted Γ; β2 = ½; the regression (b1, b2) → (0.997, 0.495) at N 52. MS-05's per-path sds (N 52: 1.83 / 1.10 / 1.10; N 12: 2.60 / 2.23 / 2.22) and β (1.021 / 1.007 / 1.0015) re-measured to 0.6%.
+- **VS-08 / catalog VS.C11:** the card's Taylor values 19.06 / 16.32 / 11.63 used an Euler Monte Carlo variance. With the exact Var they are 19.048109 / 16.192436 / 11.432982, and the exact K_vol is 19.162190 / 17.507637 / 15.891341 (ξ .4 / .8 / 1.2). Tests use the exact values. The naive and cancellation-free transforms differ by ≤ 4.7e-10 vol pts.
+  - VS-08's "always overstates the convexity adjustment" is not universal. The leading-order sign of exact − BL is that of μ3/(16m^{5/2}) − 15V²/(128m^{7/2}) (m = E X, Var X ≈ Vξ², third central moment ≈ μ3ξ⁴).
+  - It is negative (−3.5e-5·ξ⁴) at κ 1, θ .04, v0 .09, T .25 (BL above exact by 1.7e-8 / 2.0e-8 vol pts at ξ .05 / .1) and positive in the other cells (e.g. +0.0454·ξ⁴ at κ 2, v0 .04, T 1).
+- **MS (cross-spec Heston bounds):** MASTER §3.7 (κ (0.1, 15), ρ (−0.999, 0.5)) and HP §6 A4 (κ* [0.01, 20], ρ [−0.999, 0.999]) disagree. dlab defaults to HP §6 A4 and offers MASTER's as the preset `HESTON_BOUNDS_EQUITY`.
+- **HP-04:** converged ATM skew −0.4367 / −0.4328 / −0.3924 / −0.2323 at τ .01 / .05 / .25 / 1 vs the limit −0.4375 (κ 2, θ = v0 .01, ξ .25, ρ −.7). Use the limit for seeding at τ ≤ 0.05 only.
+- **HP-10:** AM (09:30 ET) vs PM (16:00 ET) settlement moves a 30-day 5% box rate by −4.5139 bp. The premium leg matters as much (catalog HP.C14 "cash-flow settlement dates"):
+  - measuring τ from the trade instant when the premium settles T+1 biases a 30-day 5% box by −16.667 bp (0.05·29/30);
+  - a 2-calendar-day error (a Monday trade on a Friday expiry under cash-flow dates) biases it by ±33.333 bp (28 vs 30 days).
+
+  dlab measures τ between the caller's premium and payoff settlement instants. American-leg boxes (own CRR-4000): K 90/110, T 1, r 5%, q 2%, σ 20%: 19.72577925 vs European 19.02458849 (−361.94 bp); K 95/105, T .25, r 5%, q 0: 10.08750296 > D = 10 at a positive rate (HP-29's B ≥ D flag fires as a style artifact).
+- **HP stale claims:** "calibration/least_squares.py EXISTS" (stale table): the module is created in Phase 7.

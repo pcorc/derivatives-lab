@@ -14,6 +14,8 @@ Submodules (imported here in this order; contract §11):
                    (V14), the exact and continuous expected accumulators, and the BS-73
                    discrete-hedge error study.
     jumps        — Merton jump bias of the model-free variance (V15).
+    convexity    — Phase 7: volatility-swap convexity under the Heston (CIR) variance law
+                   (G0 stub; builder B9; exports added at Phase 7 gate G10).
 
 Exports (contract §11, gate G10): the public functions and result types of the submodules above.
 Module constants (``VAR_POINTS_PER_UNIT``, ``DIVISORS``, ``FAIR_STRIKE_FLAGS``, ``HEDGE_MODELS``, ...)
@@ -65,6 +67,7 @@ from .hedging_sim import (
     option_hedge_sim,
 )
 from .jumps import JumpBias, jump_bias
+from . import convexity  # noqa: E402,I001,F401  (Phase 7 G0 stub; no exports until G10)
 
 __all__ = [
     "VarSwapTerms", "to_var_points", "from_var_points", "to_vol_points", "from_vol_points",

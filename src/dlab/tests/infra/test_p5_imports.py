@@ -55,7 +55,7 @@ P5_MODULES = ("dlab.models.paths", "dlab.models.perpetuals", "dlab.models.barrie
 
 #: contract §11 "Exports at G10": package -> (submodule import order, export list in order)
 VARSWAPS_ORDER = ("conventions", "notional", "realized", "fair_strike", "mtm", "hedging_sim",
-                  "jumps")
+                  "jumps", "convexity")  # Phase 7 G0: convexity (stub until B9)
 VARSWAPS_EXPORTS = (
     "VarSwapTerms", "to_var_points", "from_var_points", "to_vol_points", "from_vol_points",
     "expected_observations", "vega_to_variance_notional", "variance_to_vega_notional", "payoff",
@@ -83,7 +83,7 @@ MODELS_P5 = ("paths", "perpetuals", "barriers", "exercise")
 #: contract §11: submodule names no package may re-export a function under
 SUBMODULE_NAMES = ("paths", "perpetuals", "barriers", "exercise", "conventions", "notional",
                    "realized", "fair_strike", "mtm", "hedging_sim", "jumps", "bs1973", "warrants",
-                   "rational_bounds")
+                   "rational_bounds", "convexity")  # Phase 7 G0: convexity
 
 #: contract §10: the Phase 5 figure names exported lazily by dlab.viz, per defining submodule
 VIZ_P5_EXPORTS = {
