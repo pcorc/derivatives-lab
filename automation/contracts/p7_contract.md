@@ -1,12 +1,14 @@
 # Phase 7 interface contract — Q calibration & rates (binding for every Phase 7 builder)
 
-> **G0 ERRATA id map (placeholder; the lead replaces this note at G0).** The ids drafted below are **HP-30 … HP-33,
-> MS-33 … MS-38, VS-24**. They assume the register as it stood while Phase 6 was being built (working tree,
-> 2026-11-24): highest entry headings GV-30, RV-27, MS-32, DO-28, HP-29, VS-23, ME-28, BS-25, GP-27, MK-24, BA-25.
-> Phase 6 may still consume ids at its close-out. At G0 the lead re-derives the next free id of every section from the
-> **`**XX-NN**` entry headings at line start** (not prose mentions) of specs/ERRATA.md on the Phase 6 close-out commit,
-> publishes the map here and in docs/runbooks/phase7_data_gated.md §5, and applies it to this file with one
-> find/replace. `trace_check` only validates that an id exists, so a mis-assigned id would pass it silently.
+> **G0 ERRATA id map (published at G0, 2026-11-26; applied).** Re-derived from the `**XX-NN**` entry headings at
+> line start of specs/ERRATA.md on the Phase 6 close-out commit 38b665b (298 numbered entries; no duplicates, no
+> gaps): highest headings GV-30, RV-27, MS-32, DO-28, HP-29, VS-23, ME-28, BS-25, GP-27, MK-24, BA-25, so the next
+> free ids are HP-30, MS-33, VS-24 (and GV-31, RV-28, DO-29, ME-29, BS-26, GP-28, MK-25, BA-26). The Phase 6
+> close-out consumed no id after the drafting-time register, so the map is the identity: **HP-30 … HP-33 → HP-30 …
+> HP-33, MS-33 … MS-38 → MS-33 … MS-38, VS-24 → VS-24**; the find/replace changed nothing. The entries are in
+> specs/ERRATA.md "Phase 7 additions (2026-11-26)" (309 numbered entries in all); the map is also recorded in
+> docs/runbooks/phase7_data_gated.md §5. Branch note: this phase runs on `spec-integration/auto` (the orchestration
+> branch), which supersedes the `spec-integration/phase-7` name used below.
 
 Repo: `<repo>` (package `dlab`). Branch `spec-integration/phase-7`, created by the lead
 from `spec-integration/phase-6` **only after the Phase 6 close-out commit exists** (Phase 6 is being built while this
@@ -947,8 +949,20 @@ and §1.4 follow.
   is built in P7, so no future-perturbation tests beyond (1)–(2): each of those has a "perturb after asof → output
   unchanged" test.
 
-### 0.6 Upstream public APIs Phase 7 relies on (stable; verified read-only on commit 2cc035c, 2026-11-24)
-**G0 re-verification (lead).** Every signature, field list and constant below was re-read with `git show 2cc035c:<path>`
+### 0.6 Upstream public APIs Phase 7 relies on (stable; verified read-only on commit 2cc035c, 2026-11-24; re-verified on 38b665b at G0, 2026-11-26)
+**G0 re-verification result (2026-11-26, Phase 6 close-out commit 38b665b, v0.7.0).** The scripted probe
+(`scratchpad/p7_w0/w0_api_probe.py`, output `w0_api_probe_out.txt`) re-read every item below: every signature,
+field list, constant and pin matches, with these precisions patched in place: `heston.price_mc`'s five parameters
+carry the same defaults as `heston.price` (still: always pass them); `heston.price`'s diagnostics also carry
+`quad_error_estimate`, `n_refinements`, `n_nodes`, `u_max`, `nan_strikes` and more (the listed keys are a subset); the
+`dlab.__all__` order is `…, "structural", "econometrics", "distributions", "volforecast", "roughvol", "Option", …,
+"__version__"` and the Phase 6 pin (`infra/test_p6_imports.py::test_dlab_exports_the_four_packages_after_structural`)
+checks only `order[i+1:i+5]` after "structural", so `calibration`, `rates` go right after "roughvol" (§12);
+`structures/marks.py`'s adapter docstring lines read as quoted below; `solve_plug` reads `getattr(pricer,
+"strike_range", None)` and `BSMarksPricer` has none; the Phase 6 viz pin
+(`test_viz_phase6_names_are_unique_and_map_to_their_defining_submodule`) constrains only the `law` / `rough` names and
+`len(V.__all__) == len(_EXPORTS)`. The scipy / numpy APIs of §1.1 were re-checked on both venvs
+(`w0_scipy_api.py`). **Original G0 instruction (kept for the record).** Every signature, field list and constant below was re-read with `git show 2cc035c:<path>`
 while this contract was written. At G0 the lead re-reads each item on the **Phase 6 close-out commit** (scripted probe
 `scratchpad/p7_w0/w0_api_probe.py`; results in the runbook §6) and patches this file before builders start. Phase 6
 touches `structures/{__init__, ladder, roll, pricing, marks, _schema}.py`, `tests/infra/test_p4_imports.py`,
@@ -998,8 +1012,8 @@ on the P6 close-out commit; B6 merges onto the Phase 6 text, never the 2cc035c t
   u_max=None, n_nodes=None, *, quad_tol=1e-12, max_nodes=2**18)` (K-vectorized only; measure "Q-model:heston",
   model_id "heston"; extras dv0, dtheta, dxi, drho, dkappa; diagnostics `sensitivity_units`, `feller_2kt_minus_xi2`,
   `feller_satisfied`, `kappa_minus_rho_xi`, `quad_converged`, `quad_error_estimate_by_strike`; **always pass all five
-  parameters**: defaults apply silently) and `price_mc(S, K, T, r, q=0.0, right="call", kappa, theta, xi, rho, v0,
-  n_paths=40_000, n_steps=64, seed=DEFAULT_SEED)`; private kernels `_log_cf_x(z, tau, kappa, theta, xi, rho, v0)`,
+  parameters**: defaults apply silently) and `price_mc(S, K, T, r, q=0.0, right="call", kappa=2.0, theta=0.04, xi=0.4,
+  rho=-0.7, v0=0.04, n_paths=40_000, n_steps=64, seed=DEFAULT_SEED)` (same silent defaults: always pass all five); private kernels `_log_cf_x(z, tau, kappa, theta, xi, rho, v0)`,
   `_int_var`, `_nodes`, `_split`, `_integrals(k, u, wu, T, p, cf_check=False)`, `_choose_umax(T, p, tol)`,
   `_cf_rate(T, p, u_max)`, `_head_levels(T, p)`, `_initial_edges(u_max, h_target, max_nodes, levels)`,
   `_adaptive(S, K, T, r, q, p, quad_tol, max_nodes)`, `_hard_tol`, `_screen`, `_bs_probs`, `_assemble`, `_value`,
@@ -1062,11 +1076,15 @@ on the P6 close-out commit; B6 merges onto the Phase 6 text, never the 2cc035c t
   `heston_expected_variance(T, kappa, theta, v0)`, `curve_df_loglinear(t, times, dfs)`).
 - **Phase 6 (planned at P6; re-verify at G0).** `greeks.shadow.shadow_greeks(greeks, *, spot, beta, greeks_measure="Q",
   vol_basis="bs_iv")` (β float, array or `SpotVolBeta`); ERRATA GV-30. P7 consumes nothing else from Phase 6.
-- **Environment.** `.venv`: numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, pytest 9.2.0, hypothesis, and the P6
-  `[stats]` packages (unused by P7). numpy-1.26 venv (`scratchpad/venv126`): numpy 1.26.4, scipy 1.11.4, `[test]` only
+- **Environment** (re-measured at G0). `.venv`: Python 3.12.7, numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, pytest
+  9.2.0, hypothesis 6.170.17, pandas 2.3.3, and the P6 `[stats]` packages statsmodels 0.15.0, arch 9.0.0 (unused by
+  P7); no mpmath. numpy-1.26 venv (`scratchpad/venv126`): numpy 1.26.4, scipy 1.11.4, `[test]` only
   (no matplotlib, pandas, hypothesis). scipy cross-version facts (CH-G5): `least_squares` `x_scale` default 1.0 (1.11.4)
   vs None (1.18.1, measured); no `callback` on 1.11.4; `qmc.LatinHypercube(rng=...)` raises TypeError on 1.11.4
-  (`seed=Generator(0)` gives identical first rows (.8114, .3367, .2555, .5749, .9154) on both).
+  (`seed=Generator(0)` gives identical first rows (.8114, .3367, .2555, .5749, .9154) on both, for d = 5, n = 5;
+  re-verified at G0). Both venvs have `least_squares(method="trf", bounds, x_scale="jac")`, `PchipInterpolator`,
+  `CubicSpline(bc_type="natural")`, `quad` with infinite limits, `ndtri`, `gammaln`, `stats.ncx2`, `Generator.spawn`
+  and `np.busday_offset` (G0, `w0_scipy_api.py`).
 - **Pinned — do not break (targeted lead edits only, §13.1):** `pricing/test_heston_quadrature.py::
   test_non_scalar_inputs_other_than_strike_raise`; `pricing/test_merton_mc.py` scalar-only rule;
   `infra/test_result_schema.py` (`VEGA_KINDS`); `infra/test_p5_imports.py` (`dlab.models.__all__` exact, models on-disk
@@ -2105,7 +2123,7 @@ seeds, prints the Forde-Jacquier table and the MC SE ladder table (the ladder ch
     RecalibrationResult, MarketState, RecalPositions` (targeted edit of `INIT_ORDER` in `infra/test_p3_imports.py`).
   - `dlab.models.__all__` unchanged (the new Heston and paths names live in their modules).
   - `dlab/__init__`: `from . import calibration, rates` after Phase 6's packages; `__all__` appends them in that order
-    (after the Phase 6 tail, re-read at G0). `viz/__init__` `_EXPORTS` gains the `cal_*` names at G10; **the F5 names
+    (right after "roughvol", before "Option": re-read at G0; the P6 pin checks the four names after "structural" only). `viz/__init__` `_EXPORTS` gains the `cal_*` names at G10; **the F5 names
     were added at G9 in one lead edit together with `viz/varswaps.__all__` and `VIZ_P5_EXPORTS["varswaps"]`**
     (`infra/test_p5_imports.py::test_viz_phase5_names_are_unique_and_map_to_their_defining_submodule` pins
     `sorted(viz.varswaps.__all__) == VIZ_P5_EXPORTS["varswaps"]` and `_EXPORTS[name] == "varswaps"` for every listed

@@ -21,19 +21,21 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 - Merton jump-diffusion: closed-form series + path simulator.
 - Heston: characteristic-function pricer + full-truncation Euler MC (QE later).
 - Implied vol solver.
-- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6160 after plan Phase 3, v0.4.0; 7368 after plan Phase 4, v0.5.0; 10318 after plan Phase 5, v0.6.0; 15473 after plan Phase 6, v0.7.0.)*
+- Test suite: put-call parity, cross-model convergence, MC-vs-closed-form, golden values. *(36 tests, ~3s; 43 after `measures.py` on 2026-07-18; 53 after plan Phase 0; 1116 after plan Phase 1, v0.2.0; 4501 after plan Phase 2, v0.3.0; 6160 after plan Phase 3, v0.4.0; 7368 after plan Phase 4, v0.5.0; 10318 after plan Phase 5, v0.6.0; 15473 after plan Phase 6, v0.7.0; 18624 after plan Phase 7, v0.8.0.)*
 - **Pulled forward from Phase 3.5 by sign-off request:** the hedge-ratio ladder (`dlab.statarb.hedge_ratios`) — OLS + Engle-Granger, rolling OLS, Kalman (filtered-only; *correction 2026-11-23: the original initialization used full-sample data (look-ahead); fixed in plan Phase 1 — burn-in initialization from the first `n_init` bars and a one-step-predicted `beta_pred` for signals*), quantile (pinball LP), TLS, 2SLS, half-life, `hedge_ratio_report`.
 - **New standalone docs:** `docs/core-concepts.md` (P vs Q et al. extracted from under model docs), `docs/model-selection-guide.md` (per-model assumptions/ELI5/competitor guide).
 
-## Phase 2 — Volatility & calibration — model-free variance ✅ 2026-11-24 (plan P5, v0.6.0); P-measure forecasting ✅ 2026-11-26 (plan P6, v0.7.0)
+## Phase 2 — Volatility & calibration — model-free variance ✅ 2026-11-24 (plan P5, v0.6.0); P-measure forecasting ✅ 2026-11-26 (plan P6, v0.7.0); Q calibration ✅ 2026-11-30 (plan P7, v0.8.0)
 - Model-free implied variance and variance swaps. ✅ 2026-11-24 (plan P5, v0.6.0): `dlab.measures` MFIV (CBOE
   strip with separate truncation and discretization diagnostics, chain term structure with a parity flag,
   log-contract quadrature, Algorithm E on synthetic chains) and `dlab.varswaps` (contract units in vol and var
   points, notional, realized variance, fair strike on the realized basis, seasoned MTM, hedging simulations, jump
   bias). Reference: `docs/variance-swaps-reference.md` (plain-English layer, math, where it lives in `dlab`,
-  failure modes; catalog VS.C17); figures in `docs/figures/variance_swaps/`. Still to come: the vol-swap convexity
-  adjustment, capped-swap pricing and the Jensen-gap figure under Heston (plan P7); the CBOE VIX worked example and
-  real-chain term structures wait for data (runbook `docs/runbooks/phase5_data_gated.md`).
+  failure modes; catalog VS.C17); figures in `docs/figures/variance_swaps/`. The vol-swap convexity adjustment
+  (exact CIR-Laplace strike, Brockhaus-Long, the discrete-monitoring floor), capped-variance pricing and VS Figure 5
+  (the Jensen gap under Heston) ✅ 2026-11-30 (plan P7, v0.8.0, `dlab.varswaps.convexity`); capped-swap mid-life MTM
+  wiring and swap vega in `exposure` are P8. The CBOE VIX worked example and real-chain term structures wait for data
+  (runbook `docs/runbooks/phase5_data_gated.md`).
 - P-measure volatility forecasting. ✅ 2026-11-26 (plan P6, v0.7.0): `dlab.volforecast`, with ARCH / GARCH / GJR / EWMA
   on an own QMLE (statsmodels and `arch` are test oracles only), the rolling-origin evaluator (QLIKE, Mincer-Zarnowitz,
   Diebold-Mariano), the forecast → price bridge on matched total variance, `PForecastProvider`s and the VRP monitor
@@ -43,9 +45,21 @@ Phased plan. Each phase produces something usable on its own; later phases layer
   `docs/figures/distributions/`). Greek surfaces with a τ_min clamp and shadow Greeks with a trailing spot-vol β ship
   in `dlab.greeks`. The GARCH BIC heatmap and VRP history on real data wait for data (runbook
   `docs/runbooks/phase6_data_gated.md`); EGARCH / APARCH / DCC are deferred.
-- Smile/surface construction from chains; IV-space calibration objectives with vega weighting.
-- Merton and Heston calibration harnesses; parameter identifiability diagnostics.
-- Bates (Heston + jumps) capstone; Kou double-exponential jumps.
+- Smile/surface construction from chains; IV-space calibration objectives with vega weighting. ✅ 2026-11-30
+  (plan P7, v0.8.0): `dlab.vol.surface` builds an implied-vol surface from an `OptionChainSnapshot` (parity forward,
+  OTM forward-space inversion, PCHIP total-variance interpolation with no extrapolation by default, a Durrleman /
+  calendar arbitrage report that flags rather than repairs, the skew-implied spot-vol β, an OTM price callable).
+  `dlab.calibration.least_squares` is the bounded IV-space harness (`scipy.optimize.least_squares` TRF, vega
+  weights with sandwich SEs, LHS multistart, condition-number identifiability, warm starts, point-in-time checks).
+- Merton and Heston calibration harnesses; parameter identifiability diagnostics. ✅ 2026-11-30 (plan P7, v0.8.0):
+  `fit_heston` (joint by default; per-slice fits free ξ, ρ, v0 with κ*, θ* fixed, ERRATA HP-30), `fit_merton`, SABR
+  (`dlab.vol.sabr`: Hagan 2002 lognormal, α-fixed delta default, rho / nu risks; `fit_smile`), the Heston engine
+  extensions (`HestonParams` with the Eq. 27 P ↔ Q conversion, `price_grid` with CF caching, the four-way vega report,
+  the Forde-Jacquier long-maturity limit, paths with ∫v and variance-reduced MC), the recalibration P&L split
+  (`dlab.attribution.recalibration`), the working `CalibratedSurfaceAdapter`, and Δ / Γ Monte Carlo control variates
+  with an SE ladder. Bug #15 (calibration in IV space) is a real test. Figures in `docs/figures/calibration/`; real
+  SPX / SPY surfaces wait for data (runbook `docs/runbooks/phase7_data_gated.md`).
+- Bates (Heston + jumps) capstone; Kou double-exponential jumps. (deferred)
 
 ## Phase 3 — Exposure engine (the fund-workflow layer) — core ✅ 2026-11-24 (plan P3, v0.4.0; P4, v0.5.0)
 - Unified `Position → GreekVector` abstraction across shares and options. ✅ as the columnar `dlab.exposure.Book`
@@ -59,7 +73,12 @@ Phased plan. Each phase produces something usable on its own; later phases layer
   for data (runbook `docs/runbooks/ticket_b_reconciliation.md`). The quote ladder ✅ 2026-11-26 (plan P6, v0.7.0):
   `QuoteLadder` / `LadderPricer` price the structure from quoted calls (PCHIP with exact convexity and slope
   refusal, deep leg by parity).
-- Persistence schema (raw Greeks per position/model/timestamp) + Flask API endpoints over the SQL store. (deferred)
+- Box-spread implied rates. ✅ 2026-11-30 (plan P7, v0.8.0): `dlab.rates.box_spreads` gives two-sided continuous
+  ACT/365F box rates between the premium and payoff settlement instants, QC flags (B ≥ D flagged, not rejected), the
+  firm → dealer-run tier waterfall, box curves and the deviation from a theoretical curve, on synthetic quotes; box
+  feeds and curve loaders wait for data.
+- Persistence schema (raw Greeks per position/model/timestamp) + Flask API endpoints over the SQL store. (deferred;
+  P7 results carry `to_record()` and the runbook drafts the `calib_params` / `box_rates` schema)
 
 ## Phase 3.5 — Statistical arbitrage estimators (`src/dlab/statarb/`)
 *(Placement per `docs/statistical-arbitrage.md` §6: after the exposure engine's skeleton, before event/expiry analytics — the estimators consume the same Position/exposure abstractions.)*

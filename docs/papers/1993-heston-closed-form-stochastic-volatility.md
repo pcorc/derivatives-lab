@@ -107,6 +107,23 @@ Short-dated skew too flat (fixed by Bates 1996 jumps; rough Heston 2018 — SV d
 
 ---
 
+## dlab implementation (cross-links, Phase 7 — v0.8.0, 2026-11-30)
+
+Where the paper's results live in `dlab`, with their rows in [`../TRACEABILITY.md`](../TRACEABILITY.md). Conventions (labels, calibration defaults, the Heston parameter names κ, θ, ξ, ρ, v0 for the paper's κ*, θ*, σ, ρ, v₀) are in [`../conventions.md`](../conventions.md) §12; corrections to the specs are the HP entries of `specs/ERRATA.md` (Phase 7 additions HP-30 … HP-33). The single-cell CF pricer `dlab.models.heston.price` predates Phase 7 and is unchanged.
+
+| Paper result | `dlab` | TRACEABILITY |
+|---|---|---|
+| (H7) starred (risk-neutral) parameters, λ and the P ↔ Q map; Feller as a diagnostic | `dlab.models.heston.HestonParams` (`to_p` / `from_p`, measure `"Q-model:heston"` or `"P"` with an explicit λ), `FellerWarning` | TR-P7-09 |
+| (H5)–(H6) over a whole chain, the CF cached across strikes (the paper's footnote 3; §1.5b item 2 above) | `dlab.models.heston.price_grid` (one CF table pass per (T, parameters, node set)) | TR-P7-10 |
+| The vol-surface risk coordinates of §1.5b item 3 (∂/∂v₀, ∂/∂θ*, ∂/∂ρ, ∂/∂σ) | `dlab.models.heston.vega_report`, `HestonVegaReport` (four-way vega plus ∂V/∂κ*, each with units) | TR-P7-11 |
+| Long-maturity ATM vol (Forde–Jacquier; not √θ*) | `dlab.models.heston.long_maturity_atm_vol` | TR-P7-12 |
+| MC convergence to (H6) (§1.5 item 5), full-truncation Euler | `dlab.models.heston.simulate_paths`, `price_mc_vr` (control-variate and conditional estimators) | TR-P7-13 |
+| Calibration of (κ*, θ*, σ, ρ, v₀) (§1.5 item 2, §1.5b item 1) | `dlab.calibration.heston.fit_heston` (joint by default; per-slice fits free (ξ, ρ, v0) only, because single-slice five-parameter fits are unidentified, ERRATA HP-30) | TR-P7-14 |
+
+- *Not implemented:* Table 1 and Figures 1–4 (the CF → density inversion and the figure readings HP-05 … HP-08, HP-12) move to Phase 8 (TR-P7-40); calibration to real option chains is data-gated (`../runbooks/phase7_data_gated.md`, TR-P7-37).
+
+---
+
 ## 1.7 Glossary Additions
 
 **Characteristic function** — Fourier transform of a distribution; exists always, and for affine models has closed exponential form. **Exponential-affine** — CF of the form $e^{C(\tau) + D(\tau)v + i\phi x}$; the structure that turns PDEs into ODEs. **Share measure / $P_1$** — probability under the numeraire of the asset itself; equals the call's delta. **Price of volatility risk (λ)** — drift adjustment compensating unhedgeable vol exposure; the P↔Q wedge. **Little Heston trap** — branch-cut discontinuity in the original C(τ) formulation; solved by the rotated-g formulation.

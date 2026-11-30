@@ -13,7 +13,7 @@ lands in phase n). When a spec disagrees with this page, this page wins and the 
 | Rates `r`, dividend yield `q` | continuously compounded annual decimals; carry `b = r − q`. Black-76: `q = r` (b = 0); FX: `q = r_f`. [in force] Other quotes convert through `dlab.core.curves.convert_rate` (continuous, simple ACT/360 and ACT/365, annual, semiannual/BEY); `DiscountCurve.zero` is continuous ACT/365F. [in force since P2] |
 | Volatility `σ` | annualized decimal (0.20 = 20%). Heston `v0`, `θ` are variances. [in force] |
 | Realized / forecast variance | decimal² per session, stored unannualized; total variance is the sum over the sessions in (t, T]; annualization by an explicit `A` (default `dlab.core.daycount.SESSIONS_PER_YEAR` = 252) for display only. [in force since P6] Any comparison with option-implied variance happens on **total variance** (σ²_IV·τ_cal vs Σ E[σ²]), never on mixed annualizations (ERRATA GV-15). The matching helper `dlab.core.daycount.total_variance_match` is in force since P2. The one exception is the variance-swap contract layer: `dlab.varswaps.realized_variance` (log close-to-close returns, A/N_exp, P label) and the realized-basis fair strike are annualized var pts by contract definition (in force since P5, §10). GARCH / EWMA / RFSV / AR / HAR forecasts and the VRP follow the per-session rule (§11). |
-| Box-spread / curve rates | converted to continuous ACT/365F before comparison. [P7] |
+| Box-spread / curve rates | continuously compounded ACT/365F, τ between the premium and the payoff settlement instants; other quotes are converted to continuous ACT/365F before comparison, display conventions only through `dlab.core.curves.convert_rate` (§12). [in force since P7] |
 
 ## 2. Greeks (library layer)
 
@@ -228,10 +228,10 @@ are listed in `CHANGELOG.md` (v0.4.0).
   t0), `cross_check` (auto → shapley for taylor), `vol_move`, `actual_source`, `iv`, `tau_source`, `step_order`,
   `factors`, `split_spot`, `gamma_theta`, `short_dated_tau` (None → max(1 hour, 2Δt)). `ConventionSet` only
   formats display values; it never sets Δt or changes an attribution number.
-- **Vol move and vol state (L4, L4a).** Sticky-strike only (`vol_move="sticky_strike"`; sticky-delta is P7): each
+- **Vol move and vol state (L4, L4a).** Sticky-strike only (`vol_move="sticky_strike"`; sticky-delta wiring is deferred, owner question 24 of the Phase 7 contract: P7 ships only the β helpers `vol.surface.skew_spot_vol_beta` / `smile_dynamics_beta`, §12): each
   contract keeps its own BS implied vol from `MarketSnapshot.implied_vol`. Model-parameter vols come from the
   `PricerSpec`, never from a snapshot, and are frozen over a call (t0, t1, every cell and subset): Δσ ≡ 0, their
-  vol components are 0.0 and their rows are flagged `model_state_frozen` (recalibration is P7).
+  vol components are 0.0 and their rows are flagged `model_state_frozen`. The P3 engines still freeze model parameters; a parameter change between two dates is decomposed by `dlab.attribution.recalibration.recalibration_decomposition` (Heston; §12).
 
   | Pricer | σ the engine receives | `vol_basis` | `vega_kind` |
   |---|---|---|---|
@@ -483,7 +483,7 @@ numerics give NaN plus a reason code; sweeps (term structures, grids) record per
     currency per var pt (linear). The per-vol-pt display goes only through
     `dlab.greeks.units.to_display(GreekVector(vega=vol_vega), spot=1.0)["vega"]` (9,512,294.2450 → 95,122.94245 at
     inception, r 5%). It is a derivative with respect to the model-free fair vol, not a BS σ, and never enters
-    `exposure.aggregate` (VS.C14 is P7).
+    `exposure.aggregate` (VS.C14 deferred to P8).
 - **Measure labels and model ids.** P and Q are never summed. Input grids (strikes, spots, times, `otm_price` as
   supplied) get units only.
 
@@ -578,7 +578,7 @@ numerics give NaN plus a reason code; sweeps (term structures, grids) record per
   - **MTM (V11, V13).** Value = DF·N_var·[(n_t/N_exp)·σ²_{0,t} + ((N_exp − n_t)/N_exp)·K²_{t,T} − K²] with a
     curve-safe discount (a DF, or a `DiscountCurve` observed at the mark date with `tau_remaining`). The cap
     ((2.5·K)² var pts by default; a cap below K² raises) applies in the expiry payoff only; a mid-life MTM of a
-    capped swap is NaN with reason `cap_requires_vol_of_vol_model (P7)`.
+    capped swap is still NaN with reason `CAP_REASON` = `cap_requires_vol_of_vol_model (P7)` (the literal reason string is pinned); since P7, `dlab.varswaps.convexity.capped_variance_expectation` prices the cap, E[min(X, c)], under a declared Heston law (§12), and wiring it into the mid-life mark is deferred (owner question 19).
   - **One hedging ledger (V14).** Every hedging simulation wraps `dlab.attribution.variance.hedged_pnl_ledger`
     (P-labelled paths with an explicit μ, financing at r, dividends q on the hedge, `cost_rate` default 0 flagged
     `transaction_costs_zero`, no near-expiry gamma capping). The varswaps wrappers refuse ABM paths themselves (the
@@ -887,3 +887,197 @@ are frozen keyword-only dataclasses with `eq=False`; the value types `GarchSpec`
   | `forecast_value(S, K, T, r, forecast, q=0.0, right="call", *, sessions=None, asof=None, expiry=None, holidays=(), weekmask="1111100", max_stale_sessions=3, greeks=False, order=1)` | a `ForecastResult` in the sigma slot | the bridge derives σ_BS from total variance (plan deviation 20; owner question §15 #26) |
   | `option_surface(S_grid, K, T, r, sigma, q=0.0, right="call", *, y_axis, y_grid, ...)`, `book_surface(book, snapshot, *, ...)`, `structure_surface(structure, pricer, *, as_of, ...)` | grids, books and structures instead of scalar inputs | surface builders, not pricers (they replace the spec's `greek_surface(legs, mkt_grid, greek, axes, spec)`, plan deviation 8) |
   | `shadow_greeks(greeks, *, spot, beta, ...)`, `trailing_spot_vol_beta(spot, iv, *, ...)` | no pricing inputs | transforms of Greeks and of series |
+
+
+## 12. Q calibration & rates: surfaces, calibration, Heston extensions, SABR, box rates, control variates, vol-swap convexity [in force since P7]
+
+Modules: `dlab.vol.surface`, `dlab.vol.sabr`, `dlab.calibration` (`least_squares`, `synthetic`, `heston`, `merton`,
+`sabr`), the Phase 7 additions to `dlab.models.heston` (`HestonParams`, `FellerWarning`, `price_grid`, `vega_report`,
+`long_maturity_atm_vol`, `simulate_paths`, `price_mc_vr`) and to `dlab.models.paths` (`hedge_cv_price`, `se_ladder`),
+`dlab.attribution.recalibration`, `dlab.structures.marks.CalibratedSurfaceAdapter`, `dlab.rates.box_spreads`,
+`dlab.varswaps.convexity`, and the figure module `dlab.viz.calibration` (plus VS Figure 5 in `dlab.viz.varswaps`). The
+rules are the lead defaults SF1–SF11, CH1–CH12, HE1–HE9, FT1–FT7, SB1–SB12, RC1–RC3, BX1–BX9, CV1–CV5 and VC1–VC7 of
+the Phase 7 contract (`docs/contracts/phase7_contract.md` §0.3 and §0.5, with the "Amendments after review" at its
+end); the open owner questions and the defaults in force are listed in `CHANGELOG.md` (v0.8.0). R1 shapes, D-inf
+(bools included, §5), D-measure, R3 seeds, opt-in Greeks and the single-or-mixed measure rule of §9 apply to every new
+function. R1 kernels: `durrleman_g`, `lee_slope_ok`, `smile_dynamics_beta`, `VolSurface.iv` / `total_variance` /
+`forward` / `discount_factor`, `OTMPrice.__call__`, `heston.price_grid`, `sabr.hagan_vol` / `hagan_atm_vol` /
+`alpha_from_atm` / `price`, every fit result's `model_smile`, `CalibratedSurfaceAdapter.__call__`, `box_payoff`,
+`box_rate`, `box_package_from_legs`, `cir_laplace`, `discrete_monitoring_ratio` and `hedge_cv_price` (over K; other
+inputs scalar). Everything else returns a result object with read-only arrays and Python-float scalars. Result types
+are frozen keyword-only dataclasses with `eq=False`; `HestonParams`, `SABRParams`, `ModelSpec`, `MarketState`,
+`BoxQuote` and `BoxConfig` are value types with `eq=True`. Typed errors and warnings: `SurfaceArbitrageError(ValueError)`,
+`IdentifiabilityWarning`, `FellerWarning`, `SABRDensityWarning` (all `UserWarning`); RuntimeWarnings are never emitted
+(objective and kernel evaluations run under `np.errstate(all="ignore")`; quadrature and optimizer warnings are
+recorded in diagnostics).
+
+- **Units.**
+  - Prices, strikes, spots, forwards: currency per share. Rates, yields, implied vols: decimal annualized, ACT/365F.
+    Total implied variance w = σ²τ: decimal² (unannualized). Box rates: decimal per year, continuous ACT/365F.
+  - Heston: κ per year, θ and v0 annualized variance, ξ variance-of-variance per √year (repo name `xi`, never
+    `sigma`), ρ dimensionless; the vol risk premium λ (Eq. 27) is never fitted and appears only on a `"P"`
+    `HestonParams`. SABR: α in F^{1−β} units, β and ρ dimensionless, ν annualized vol-of-vol (decimal). Merton:
+    σ, λ per year, μ_J, δ in log-jump units.
+  - Calibration residuals: decimal vol (IV space) or currency (price spaces). `rmse_vol_pts` = 100 × the unweighted
+    RMS IV error through `calibration.least_squares.VOL_POINTS = 100.0`, the only unit constant in `dlab.calibration`.
+    No `/365`, `/252`, `*0.01`, `*100` or the number tokens 365 / 360 / 252 / 1e4 / 10000 in `dlab/calibration`
+    (except `VOL_POINTS`), `dlab/rates`, `vol/surface.py`, `vol/sabr.py` or `attribution/recalibration.py`
+    (tokenize scans); one calendar day is `1.0 / core.daycount.DAYS_PER_YEAR`.
+  - Vol-swap outputs: vol pts / var pts only through `varswaps.conventions`, with the decimal fields alongside.
+  - Sensitivities carry their unit text in the result (`units` / `diagnostics["sensitivity_units"]`, ERRATA HP-28);
+    display scaling only through `dlab.greeks.units` (Phase 7 adds no display keys; owner question 15).
+- **Measure labels and model ids.** Calibrated quantities carry `"Q-model:<model_id>"`; quoted quantities `"traded"`;
+  derived-without-a-model quantities `"Q-model-free"`.
+
+  | Quantity | Label |
+  |---|---|
+  | `SurfaceSlice` / `VolSurface` (mixed) | node K, iv, w, vega, iv_half_spread → `("traded",)`; F, DF → `("Q-model-free",)` when parity-fitted, `("Q",)` from the snapshot r, q (a curve DF carries `discount_measure`); interpolated values → `("Q-model-free",)` (model_id `vol_surface:<interpolation>`); extrapolated → `("Q-model:flat_wing",)` |
+  | `VolSurface.iv(..., return_info=True)` | per cell `info["measure"]` as above, plus `info["code"]` ("ok", "nan_input", "nonpositive_total_variance") |
+  | `ArbitrageReport` (mixed) | node findings `("traded",)`; interpolant and calendar findings `("Q-model-free",)` |
+  | `OTMPrice` | `"Q-model:flat_wing"` |
+  | `SkewBeta` (mixed) | skew `("Q-model-free",)`; β `("Q-model:smile_dynamics:<rule>",)` |
+  | `QuoteSet` (mixed) | iv, vega, iv_half_spread `("traded",)`; F and DF each carry their slice label |
+  | `CalibrationResult`, `SliceFits`, `HestonFit`, `MertonFit`, `SABRFit` (mixed) | params, model_iv, se_*, cov, corr → `("Q-model:<model_id>",)` (model ids `heston`, `merton`, `sabr`); market_iv → `("traded",)`; residuals, iv_error, rmse_* → `("Q-model:<model_id>", "traded")` |
+  | `IdentifiabilityReport` | `"Q-model:<model_id>"` |
+  | `HestonParams` | `"Q-model:heston"`, or `"P"` only through `to_p(lam)` (`replace` refuses `measure` / `lam`) |
+  | `heston.price_grid`, `HestonVegaReport` | `"Q-model:heston"`, model_id `"heston"` (`diagnostics["engine"] = "grid"`); an IV inverted from a model price inherits the label (GP-27) |
+  | `HestonPaths` | the caller's `measure` (default `"P"`, explicit μ; Q labels need μ = r − q) |
+  | `heston.price_mc_vr` | `"Q-model:heston"`, model_id `"heston_mc:<estimator>"` |
+  | `sabr.price`, `hagan_vol` info, `SABRRisks`, `DensityCheck` | `"Q-model:sabr"`, model_id `"sabr"` |
+  | `BackboneFit` | `"P"` (inference on an observed history) |
+  | `RecalibrationResult` | `"Q-model:heston"` |
+  | `CalibratedSurfaceAdapter.measure` | `"Q-model-free"` (surface source, no extrapolation); `"Q-model:flat_wing"` (surface built with `extrapolation="flat"`, or a τ time-extrapolated under `time_extrapolation="flat"`); `"Q-model:<model_id>"` (model source) |
+  | `BoxQuote`, `BoxRatePoint` | `"traded"` (dealer-run points included, with `tier = "dealer_run"`; owner question 34) |
+  | `BoxCurves` (mixed) | pillars `("traded",)`; interpolated values `("Q-model-free",)` |
+  | `DeviationReport` (mixed) | rates `("traded",)`; deviations `("traded", <curve label>)` |
+  | `hedge_cv_price`, `SELadder` | `"Q"`, model_id `"paths:hedge_cv:<estimator>"` |
+  | `VolSwapStrike`, `IVMoments`, `CappedVariance` | `"Q-model:heston"`, `model_dependent=True` |
+  | `BrockhausLong` | (label of k_var, label of the variance input) when they differ; `model_dependent=True`, `tag="[H]"` |
+
+  Every `to_record()` (`CalibrationResult`, `SliceFits`, `HestonFit`, `MertonFit`, `SABRFit`, `BoxRatePoint`,
+  `BoxCurves`, `DeviationReport`, `RecalibrationResult`) is plain JSON (arrays as lists, NaN as null, instants as ISO
+  text) and carries a valid `measure` / `measures` entry (HP §9 Group 4: no row written without a measure tag).
+- **Surface conventions (SF2–SF11).** Coordinates are forward log-moneyness k = ln(K/F) and total variance
+  w = σ²τ. The forward per expiry is the parity OLS on all filtered pairs (the code path shared with MFIV; the ATM-window
+  regression of HP §6 A3 is not adopted, ERRATA HP-31); `parity_weighting="wls_spread"` [X] is opt-in (pairs without a
+  finite spread are dropped and counted); DF from the snapshot r by default, or from a `DiscountCurve`. Per strike the
+  OTM leg (put for K < F, call for K ≥ F) is inverted in forward space (Black-76); a missing OTM quote is skipped and
+  counted, never filled through parity; `low_vega` nodes stay on the surface but are excluded from fits. Strike
+  interpolant of w(k): **PCHIP** by default (`"cubic"` natural spline and `"linear"` as declared alternatives);
+  **no extrapolation** by default (a query outside the node range raises ValueError naming K and the range);
+  `extrapolation="flat"` / `time_extrapolation="flat"` hold the edge IV and label `"Q-model:flat_wing"` [H]. Time:
+  w linear in τ at fixed k between bracketing slices; F, DF log-linear. Arbitrage is reported, never repaired
+  (`arbitrage="flag"` default, `"raise"` → `SurfaceArbitrageError`): node battery through `diagnostics.check_chain` at
+  the slice's own F and DF, Durrleman g < −1e-8 on a 401-point grid, price convexity, calendar (w non-decreasing in τ
+  at fixed k), Lee wing slope ≤ 2; a non-positive interpolated w is a `"butterfly_durrleman"` finding
+  (`n_nonpositive_w`). Proportional carry only. `snapshot_content_id` = `"sha256:"` + 16 hex of a canonical byte
+  string of every field the surface and fits read.
+- **Smile dynamics (GV-30).** `smile_dynamics_beta(skew, rule)`: sticky-strike 0, sticky-moneyness −skew,
+  sticky-local-vol +skew [H]; `skew_spot_vol_beta` needs an explicit `rule` and an exact slice τ. Units: decimal vol
+  per unit log-return of spot. The P3 / P4 / P6 engines remain sticky-strike (§8, §9; wiring sticky-delta is deferred,
+  owner question 24).
+- **Calibration harness (CH1–CH12).**
+  - Residual spaces `SPACES` = ("iv", "vega_scaled_price", "price"): `"iv"` (default) r_i = √w_i (IV_model − IV_mkt)
+    with exact inversion of model prices (SABR returns Black vols directly); `"vega_scaled_price"` [X] r_i = √w_i
+    (P_model − P_mkt)/vega_i; `"price"` r_i = √w_i (P_model − P_mkt). Vega-weighted IV least squares is price least
+    squares weighted by 1/vega (a noise-model choice, ERRATA MS-34); bug #15 is a quote-design problem (single expiry,
+    ITM-heavy), not a space problem.
+  - Weights `WEIGHT_KINDS` = ("vega" default, "unit", "spread"), normalized per slice; the kind is recorded and
+    decides the default SE.
+  - Optimizer: `scipy.optimize.least_squares(method="trf", jac="2-point", x_scale="jac", loss="linear")` with every
+    keyword explicit; `LOSSES = ("linear",)` (robust losses deferred with robust SEs). Starts: warm start, the model
+    seed (only without `x0` / `warm_start`), `x0`, then `n_starts` (default 5) normative Latin-hypercube draws.
+  - **SE kinds** `SE_KINDS` = ("auto", "classical", "sandwich"): classical s²(JᵀJ)⁻¹ with s² = SSR/(n − p); sandwich
+    HC1 on the weighted residuals; `"auto"` picks HC1 under vega weights and classical under unit / spread weights
+    (ERRATA MS-33); both are always stored. Parameters at a bound are snapped onto it and get SE NaN (`at_bound`); zero
+    Jacobian columns get SE NaN (`unidentified`). Quotes penalized at the solution are excluded from the SEs, cond_n,
+    dof and RMSE (`se_meta["n_penalized_at_solution"]`, `rmse_n_quotes`). SEs are local (Jacobian) approximations.
+  - **Identifiability:** column-normalized cond_n, singular values, weakest direction, correlations (flag |corr| >
+    0.95); `IdentifiabilityWarning` ("weakly_identified") once per result when cond_n > `COND_WARN` = 1e2, a finite
+    relative SE > 1, or a zero column; `result.identified` is its negation.
+  - **Failure policy:** market NaN IVs and non-node codes are dropped when the `QuoteSet` is built (counted); a
+    non-finite model IV is a finite penalty residual √w_i·`PENALTY_IV` (1.0 vol; ERRATA HP-33), counted, with
+    `penalized_at_solution` when it survives; result warnings also include `"no_residual_dof"`, `"not_converged"`,
+    `"quadrature_not_converged_at_solution"`, `"all_starts_failed"`. Statuses `RESULT_STATUS` = ("converged",
+    "not_converged", "all_starts_failed", "insufficient_quotes").
+  - **Scope:** the harness default is `"per_slice"` (plan §7); `fit_heston` and `fit_merton` default to `"joint"`
+    (ERRATA HP-30; per-slice Heston fits free (ξ, ρ, v0) with κ*, θ* fixed from a joint fit or the caller); SABR is
+    per slice. Heston bounds `HESTON_BOUNDS` (HP §6 A4) with `HESTON_BOUNDS_EQUITY` (MASTER §3.7) as a preset; bounds
+    outside the parameter domain raise naming bounds. `FellerWarning` once per fit whose parameters violate Feller
+    (warn, never constrain); pricing never warns (deviation 19).
+  - Every slice is priced with its own carry r_τ = −ln(DF)/τ, q_τ = r_τ − ln(F/S)/τ (VS-23, ME-15).
+- **Heston extensions (HE1–HE9).** `heston.price` and `heston.price_mc` are frozen; P7 features are new functions.
+  `price_grid` shares one adaptive node set and one CF table per T group (v0-clustered re-solves for cells that miss
+  `quad_tol`); its Greeks follow `heston.price` (vega = ∂V/∂√v0, `vega_kind="sqrt_v0"`) plus ε = −τSΔ and the extras
+  `rho_b` = −τV (dV/dr with b = r − q fixed; GV-02), `d_sqrt_theta`, `parallel_var` (v0 and θ shifted by the same
+  variance), `parallel_vol` (√v0 and √θ shifted by the same vol). **Four-way vega:** `vega_report` returns
+  {∂V/∂v0, ∂V/∂θ*, ∂V/∂ρ, ∂V/∂ξ} plus ∂V/∂κ*, `vega_sqrt_v0`, `d_sqrt_theta`, `parallel_var`, `parallel_vol`, ε, ρ_r,
+  ρ_b with a `units` text and a `vega_kinds` mapping per field; `GreekVector.vega` stays ∂V/∂√v0 and
+  `bs_vega_at_model_iv` (kind `"sigma"`) is an opt-in separate field; no new `VEGA_KINDS` entry. Forde-Jacquier
+  σ∞ (`long_maturity_atm_vol`, ERRATA MS-02) needs κ − ρξ > 0 (else NaN with a code). `simulate_paths` is
+  full-truncation Euler with ∫v and ∫√v dW_v and an explicit μ; `price_mc_vr` estimators `MC_ESTIMATORS` = ("plain",
+  "cv_terminal", "conditional", "conditional_cv"); the Euler bias is not removed (ERRATA HP-32; `step_bias=True`
+  reports a Brownian-coupled bias estimate). Every P7 function taking Heston `params` except `simulate_paths` refuses a
+  `"P"` `HestonParams` naming params.
+- **SABR (SB1–SB12).** Forward-based: `sabr.price(F, K, T, r, alpha, beta, rho, nu, right, greeks, *,
+  delta_convention)` prices Black-76 at σ_B; Δ and Γ are with respect to F (spot delta = e^{(r−q)T}·Δ_F), ρ at fixed F
+  = −T·V, ε is None. z/x(z) is evaluated in a cancellation-free form; a breakdown of the expansion gives NaN with
+  `"hagan_expansion_breakdown"`; α from σ_ATM is the increasing-branch root (ERRATA MS-35 and its review
+  clarification). **Delta conventions** `DELTA_CONVENTIONS` = ("alpha_fixed" default, "atm_fixed", "sticky_strike",
+  "bartlett" [X]); all four are in the extras; gamma is the central difference of the selected delta with
+  h_F = min(1e-4·F, 1e-3·F·σ_B·√T) (sticky-strike: the closed-form Black gamma). **Vega:** `GreekVector.vega` = the
+  Black vega ∂V/∂σ_B (`vega_kind="sigma"`, `vol_basis="model:sabr:sigma_b"`); `vega_hagan` (per 1.00 of σ_ATM),
+  `vega_alpha` (per 1.00 of α) and `vega_proportional` (the paper's approximation, ERRATA MS-36) are extras.
+  `rho_risk` / `nu_risk` are ∂V/∂ρ and ∂V/∂ν at fixed α (`sabr_risks(hold="atm")` holds σ_ATM); `vanna` / `volga`
+  keep their BS meanings and are None. β is fixed per fit (never co-fitted with ρ); ν ≤ `NU_MAX` = 5; F ≤ 0 or K ≤ 0
+  raises (shifted SABR deferred). The density check runs after every `fit_smile`. SABR is not registered in
+  `dlab.api` / `exposure.pricing.MODELS` (deviation 21).
+- **Recalibration and the calibrated-surface seam (RC1–RC3).** `recalibration_decomposition` splits a Heston P&L
+  into "market" (S, r, q, t) and "calibration" (the parameter change) by both stepwise orders and Shapley through
+  `attribution.revaluation`, with the order gap and a Taylor explanation; a genuine IV move reaches the P&L only through
+  recalibrated parameters and is labelled "calibration". `CalibratedSurfaceAdapter` is a strike-only, sticky-strike
+  `VolMarks` over one τ with the forward frozen at construction; model-source cells whose IV code is not "ok" are NaN
+  (`iv_info(K)` gives the code); `BSMarksPricer` does not forward `strike_range` (owner question 33).
+- **Box-spread rates (BX1–BX9).** European only by default (American raises unless `allow_american=True`, flagged
+  `"american_early_exercise"`). τ = `year_fraction(premium_settlement, payoff_settlement)` ACT/365F between two
+  caller-supplied UTC instants on every `BoxQuote` (ERRATA HP-10; no exchange calendar); rates are continuously
+  compounded ACT/365F, r = −ln(B/D)/τ; display conventions (simple ACT/360 and ACT/365, annual, semiannual / BEY) only
+  through `core.curves.convert_rate` / `df_to_rate`; the T-bill money-market BEY under six months is not implemented.
+  Lend from the package ask, borrow from the bid. QC flags `QC_FLAGS` with counts (nothing dropped silently; B ≥ D is
+  flagged, not rejected, ERRATA HP-29); tiers `TIERS` = ("firm", "last_sale", "box_index", "dealer_run"), the first
+  tier with a valid quote wins, never mixed; quotes with different premium settlements combine by their own-τ rates;
+  quotes dated after `asof` are ignored and counted. Curves through `core.curves.DiscountCurve.from_discount_factors`
+  only, time origin the common premium settlement. Literature box-vs-Treasury magnitudes are never test targets
+  (ERRATA HP-15). Defaults (`BoxConfig`): half-life 1800 s, stale after 86400 s, wide threshold 0.005, r_min −0.05,
+  `positive_rate_regime=False`, `pair_aggregation="median"`.
+- **Control variates (CV1–CV5).** `hedge_cv_price` estimators `CV_ESTIMATORS` = ("plain", "antithetic", "delta_cv",
+  "delta_gamma_cv", "combined") on exact GBM paths under Q; controls are the discrete Δ and Γ hedge errors with exact
+  conditional means (ERRATA MS-05 and its Γ clarification), all in time-T currency, discounted once; `beta="fixed"`
+  (1, ½) by default, `"regression"` in-sample OLS (O(1/M) bias flagged, `beta_se` recorded). **SE reporting:**
+  `stderr` per strike is the sample SE of the estimator (pair averages for the antithetic rungs, bug #5);
+  `se_ladder` reports SE and VRF = (SE_plain/SE_x)² at equal M on independent streams, and tests assert only the
+  robust orderings (ERRATA MS-38). σ√T ≥ Φ⁻¹(1 − 1/n_paths) gives NaN with `"degenerate_sample"` [H]; deterministic
+  cells return the closed-form limit with SE 0. MC Greeks go through `numerical_greeks` with a fixed seed.
+- **Vol-swap convexity (VC1–VC7).** The CIR law of ∫v lives in `varswaps.convexity` (cancellation-free Laplace
+  transform, closed-form moments); K_vol = E^Q[√X] exactly by quadrature, Brockhaus-Long [H] as a separate function
+  (not a one-sided bound, VS-08 clarification), E[min(X, c)] by Bromwich inversion [X]. Basis: continuous quadratic
+  variation per ACT/365F year (`basis = "continuous_qv_act365f"`); the discrete-monitoring floor is
+  `discrete_monitoring_ratio` (ERRATA VS-24) and is not inside `vol_swap_strike`. Jensen E^Q[√X] ≤ √E^Q[X] holds on
+  one definition, never against a model-free strip (VS-09, VS-19).
+- **Point in time.** A warm start or recalibration input dated after the quotes it is used with raises (CH10, RC2);
+  box quotes dated after `asof` are ignored and counted (BX4); `asof` and `snapshot_id` are recorded on every fit and
+  surface; simulations take an explicit μ and label. No backtest or forecaster is built in P7.
+- **Signature departures from the functional head** `(S, K, T, r, sigma, q=0.0, right="call", [style], <kwargs>,
+  greeks=False)`.
+
+  | Function | Departure | Reason |
+  |---|---|---|
+  | `heston.price_grid(S, K, T, r, q=0.0, right="call", *, params, v0=None, greeks=False, quad_tol=1e-12, max_nodes=2**18)` | no σ slot; parameters in a `HestonParams` | the `heston.price` head has no σ; parameters are a value object |
+  | `heston.vega_report(S, K, T, r, q=0.0, right="call", *, params, include_bs_vega=False, quad_tol=1e-12)` | as above; returns a report | a sensitivity report, not a price |
+  | `heston.price_mc_vr(S, K, T, r, q=0.0, right="call", *, params, estimator="conditional_cv", n_paths=40_000, n_steps=64, step_bias=False, seed=DEFAULT_SEED, batch_size=None)` | no σ, no greeks | MC Greeks via `numerical_greeks` with a fixed seed (MS-10) |
+  | `heston.simulate_paths(params, S0, T, n_steps, n_paths, *, mu, ...)` | path simulator | the `paths.simulate_paths` precedent |
+  | `sabr.price(F, K, T, r, alpha, beta, rho, nu, right="call", greeks=False, *, delta_convention="alpha_fixed")` | F in the S slot; SABR parameters replace σ; no q | the Black-76 forward form (SB2) |
+  | `sabr.hagan_vol(K, F, T, alpha, beta, rho, nu, *, return_info=False)` | a vol formula | spec §3.9 argument order σ_B(K, f) |
+  | `paths.hedge_cv_price(S, K, T, r, sigma, q=0.0, right="call", *, n_steps, ...)` | no greeks | MC Greeks via `numerical_greeks` (the `knock_out_call_mc` precedent) |
+  | `box_spreads.box_rate(B, D, tau)`, `box_payoff(S_T, k1, k2)` | not option pricers | rate and payoff kernels |
+  | `convexity.vol_swap_strike(T, *, params=None, kappa=None, theta=None, xi=None, v0=None, rho=None)` | not an option pricer | a model expectation |

@@ -1,9 +1,9 @@
 # Runbook: Phase 7 data-gated checks
 
-**Status:** G0 draft (2026-11-26), written at Phase 7 gate G0; final at the Phase 7 close-out (gate G10). Phase 7
-(Q calibration & rates) ships the code paths below and tests them on synthetic data. The runs on real data wait for a
-human to supply the data (Phase 7 interface contract §1.5 and §14; the contract is archived as
-`docs/contracts/phase7_contract.md` at G10). This runbook says:
+**Status:** final (2026-11-30, Phase 7 close-out, v0.8.0); G0 draft 2026-11-26. Phase 7 (Q calibration & rates)
+ships the code paths below and tests them on synthetic data. The runs on real data wait for a human to supply the data
+(Phase 7 interface contract §1.5 and §14; the contract is archived as `docs/contracts/phase7_contract.md`; the
+TRACEABILITY row is TR-P7-37). This runbook says:
 - what to collect, where to put it, how to run each check and how to read the result (sections 1–4);
 - the ERRATA id map fixed at G0 (section 5);
 - the G0 re-verification record of the upstream APIs Phase 7 relies on, and the G0 baselines (section 6);
@@ -18,13 +18,15 @@ annualized variance, ξ per √year. SABR: α in F^{1−β} units, ν annualized
 
 | section | data needed | skipped test that becomes live | owner of the test |
 |---|---|---|---|
-| 1. Real-chain surfaces and calibration | one SPX (European) EOD chain with bid / ask per strike and expiry | to be named by B1 / B4 at their gates (skip reason starting "data-gated", naming this runbook) | B1, B4 (lead at G10) |
-| 2. Box feeds | quoted box spreads (spread book, complex order book, box index or dealer runs) | to be named by B7 (`rates/`; the `BoxQuote` file loader runs on the synthetic fixture) | B7 (lead at G10) |
-| 3. Treasury CMT / OIS / SOFR curves | one dated curve per source | to be named by B7 | B7 (lead at G10) |
-| 4. Hagan (2002) market figures; ν / ρ term structure | a dated swaption or equity smile set | to be named by B5 | B5 (lead at G10) |
+| 1. Real-chain surfaces and calibration | one SPX (European) EOD chain with bid / ask per strike and expiry | none committed: the synthetic-data tests of `tests/vol/test_surface_*.py` and `tests/calibration/test_*_fit*.py` exercise the same code paths | lead / next owner of the data |
+| 2. Box feeds | quoted box spreads (spread book, complex order book, box index or dealer runs) | none committed: `tests/rates/test_box_loaders.py` runs the `BoxQuote` record loader on the synthetic fixture `tests/rates/fixtures/box_quotes_synthetic.json` | lead / next owner of the data |
+| 3. Treasury CMT / OIS / SOFR curves | one dated curve per source | none committed: `tests/rates/test_box_deviation.py` uses caller-built `DiscountCurve`s | lead / next owner of the data |
+| 4. Hagan (2002) market figures; ν / ρ term structure | a dated swaption or equity smile set | none committed: `tests/calibration/test_sabr_fit.py` fits synthetic Hagan smiles | lead / next owner of the data |
 
-Any skipped harness for these checks must use a skip reason that starts with "data-gated" and names this runbook
-(contract §11, `infra/test_p7_test_hygiene.py`).
+At close-out no Phase 7 test is skipped as data-gated: the builders wrote no harness that needs real data (the Phase 7 figure and notebook
+tests skip only where matplotlib is missing, as on the numpy-1.26 floor venv). A harness
+added later for these checks must use a skip reason that starts with "data-gated" and names this runbook (contract
+§11, `infra/test_p7_test_hygiene.py`).
 
 General rules for all four:
 
@@ -161,10 +163,63 @@ only, never importing the code under test); builders never edit `_p7_oracle/`. A
 
 | builder | module | functions | self-check |
 |---|---|---|---|
-| (none at G0) | | | |
+| B2 (calibration harness) | `src/dlab/tests/calibration/_oracle_b2.py` | the linear toy smile σ(k) = a + b·k as `toy_iv` and as a Black-76 `toy_price` (through `_p7_oracle.calib.black`), `TOY_TRUTH`, `TOY_BOUNDS`, `toy_quotes` (the CH-G1 design with exact market IVs) | closed forms; the harness tests compare against independent numpy OLS / WLS on the same quotes |
 
-## 8. Persistence schema draft (owner review; written at G10)
+The other builders needed no `_oracle_<builder>.py`: their references come from `_p7_oracle` or are written in the
+test, and shared test helpers are imported by name from other test files (B2, B4, B6). During the fix round the lead
+re-wrote the box waterfall reference `_p7_oracle.rates._two_sided` / `reference_waterfall` with the own-τ and
+per-quote crossed rules from the contract text (Amendments 13–14), test-first
+(`infra/test_p7_oracle_rates.py::test_waterfall_mixed_premium_settlements_combine_own_tau_rates`); the temporary
+bridge `tests/rates/_oracle_compat.py` was deleted.
 
-The `calib_params` and `box_rates` row layouts derived from `CalibrationResult.to_record()` and
-`BoxRatePoint.to_record()` (columns, types, the mandatory `measure` column, `asof`, `snapshot_id`, both box settlement
-instants). SQL persistence stays out of scope (contract §14). Written at G10 from the landed records.
+## 8. Persistence schema draft (owner review; written at close-out)
+
+Row layouts derived from the landed records `CalibrationResult.to_record()` and `BoxRatePoint.to_record()` (plain JSON:
+arrays as lists, NaN as null, instants as ISO-8601 UTC text). SQL persistence, nightly batches and Flask endpoints stay
+out of scope (contract §14); this is a draft for the owner, not code. Every row carries a measure tag (HP §9 Group 4:
+no row written without one); `infra/test_p7_labels.py` checks that every record is JSON with `allow_nan=False` and
+carries a valid `measure` / `measures` entry.
+
+**`calib_params`** (one row per fitted parameter set; a per-slice fit writes one row per slice from
+`SliceFits.to_record()["results"]`; `HestonFit` / `MertonFit` / `SABRFit` records nest the same result record):
+
+| column | type | from the record | note |
+|---|---|---|---|
+| `record_type`, `schema_version` | text, int | `record_type`, `schema_version` | `"CalibrationResult"` |
+| `model_id` | text | `model_id` | `heston`, `merton`, `sabr`, ... |
+| `measure` | text, not null | `measures["params"]` | `"Q-model:<model_id>"` |
+| `asof` | timestamp (UTC) | `asof` | point-in-time key; a warm start dated later is refused (CH10) |
+| `underlying`, `snapshot_id` | text | `underlying`, `snapshot_id` | `snapshot_id` = caller string or `"sha256:<16 hex>"` |
+| `scope`, `space`, `weights_kind`, `loss`, `se_kind` | text | same names | `per_slice` / `joint`; `iv` / `vega_scaled_price` / `price`; ... |
+| `slice_taus` | float[] | `slice_taus` | ACT/365F years |
+| `params`, `fixed` | json {name: float} | `params`, `fixed` | natural units (κ per year, θ and v0 variance, ...) |
+| `se`, `se_classical`, `se_sandwich` | json {name: float or null} | same names | null for at-bound / unidentified parameters |
+| `status`, `success`, `identified` | text, bool, bool | same names | `RESULT_STATUS` |
+| `cond_n`, `rmse_iv`, `rmse_vol_pts`, `rmse_weighted`, `cost` | float | same names | `rmse_vol_pts` = 100 × RMS IV error |
+| `at_bound`, `unidentified`, `warnings` | text[] | same names | e.g. `weakly_identified`, `penalized_at_solution`, `no_residual_dof`, `not_converged` |
+| `n_model_calls`, `n_residual_evals`, `n_penalized_evals` | int | same names | |
+| `seed_info` | json | `seed_info` | R3 replay |
+| `quotes` (child table) | per quote: `tau`, `k`, `right`, `weight`, `market_iv` (`"traded"`), `model_iv`, `iv_error`, `residuals` | the per-quote arrays | the record's `measures` gives each column's label |
+| `starts` (child table) | per start: `index`, `kind`, `x0`, `x`, `cost`, `success`, `status`, `nfev`, `n_model_calls` | `starts` | |
+
+The record also holds `jacobian`, `singular_values`, `weakest_direction`, `cov`, `corr`, `high_corr_pairs`, `units` and
+`diagnostics`; a store may keep them as one json column. The fitted `ModelSpec` is not serialized:
+`CalibrationResult.from_record(rec, model=...)` rebuilds a result and needs the model passed back for `model_smile`.
+
+**`box_rates`** (one row per payoff settlement; `BoxRatePoint.to_record()`):
+
+| column | type | from the record | note |
+|---|---|---|---|
+| `payoff_settlement`, `premium_settlement` | timestamp (UTC) | same names | τ runs between them (ERRATA HP-10); with mixed premium settlements the latest |
+| `tau`, `tau_source` | float, text | same names | `cash_flow_instants` or `snapshot_tau` |
+| `rate_bid`, `rate_mid`, `rate_ask` | float or null | same names | decimal per year; borrow (bid), lend (ask) |
+| `convention` | text | `convention` | `continuous_act365f` |
+| `measure` | text, not null | `measure` | `"traded"` (dealer-run points included) |
+| `tier` | text | `tier` | `TIERS` or `"none"` (no valid quote) |
+| `sources_used`, `assembly`, `qc_flags` | text[] | same names | `native_package` / `leg_combined` |
+| `n_quotes`, `staleness_s` | int, float | same names | |
+| `diagnostics` | json | `diagnostics` | status, flag and exclusion counts (`crossed` per quote, `crossed_pairs`), `next_valid_tier`, `n_future_dated` |
+
+An `asof` column (the call's as-of instant) should be added by the writer: the point carries its settlement instants
+but not the as-of of the waterfall run. Curves (`BoxCurves.to_record()`: origin, pillars, per-side times and DFs,
+measures) and deviations (`DeviationReport.to_record()`) can be stored as json next to the points.

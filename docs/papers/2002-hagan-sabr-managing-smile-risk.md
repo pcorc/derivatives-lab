@@ -96,6 +96,21 @@ Per-expiry model, not a term-structure model (dynamic SABR / effective media onl
 
 ---
 
+## dlab implementation (cross-links, Phase 7 — v0.8.0, 2026-11-30)
+
+Where the paper's results live in `dlab`, with their rows in [`../TRACEABILITY.md`](../TRACEABILITY.md). Conventions (forward-based signature, label `"Q-model:sabr"`, delta conventions and fit modes) are in [`../conventions.md`](../conventions.md) §12; corrections to the specs are the MS entries of `specs/ERRATA.md` (MS-09 and the Phase 7 additions MS-33 … MS-38). §1.5 item 3 above planned a `sabr_implied_vol(K, f, T, …)`; it shipped as `dlab.vol.sabr.hagan_vol(K, F, T, alpha, beta, rho, nu)`.
+
+| Paper result | `dlab` | TRACEABILITY |
+|---|---|---|
+| (S2)–(S3) Hagan implied vol, the ATM vol and the α ↔ σ_ATM cubic | `dlab.vol.sabr.hagan_vol`, `hagan_atm_vol`, `alpha_from_atm` (smallest positive root on the increasing branch; ERRATA MS-35 and its review-round clarification) | TR-P7-17 |
+| (S6) deltas and (S7) vega / vanna / volga risks | `dlab.vol.sabr.price` (Black-76 at σ_B; deltas α-fixed by default, σ_ATM-fixed, sticky-strike and Bartlett [X]), `sabr_risks` (rho_risk, nu_risk) | TR-P7-18 |
+| The wing-arbitrage guard rail (§1.5 item 3) and the backbone β | `dlab.vol.sabr.density_check` (`SABRDensityWarning`), `backbone_beta` | TR-P7-19 |
+| Calibration of (ρ, ν) with β fixed and σ_ATM given (§1.5 item 3) | `dlab.calibration.sabr.fit_smile` (`"atm"` and `"free"` modes; `dlab.vol.sabr.fit_smile` is the documented entry point) | TR-P7-20 |
+
+- *Not implemented:* shifted and normal SABR for near-zero or negative underlyings (deferred, catalog MS.C27); the market-data smile figures are data-gated (`../runbooks/phase7_data_gated.md`, TR-P7-37).
+
+---
+
 ## 1.7 Glossary Additions
 
 **Backbone** — the curve σ_ATM(f) traced as the forward moves; slope set by β. **Beta skew / vanna skew** — skew from the CEV backbone vs. skew from spot-vol correlation; observationally near-equivalent in one snapshot. **Volga (vol-gamma)** — second-order vol risk; the smile-curvature exposure, driven by ν; the paper's "adverse selection" intuition: far-from-the-money strikes are reached, on average, in high-vol states. **Vanna** — ∂²V/∂f∂σ; skew risk. **Level / annuity / PV01 measure** — the swaption numeraire under which the forward swap rate is a martingale. **Hedging chatter** — hedge churn caused by re-marking model parameters that lag the market; motivates the σ_ATM-fixed delta. **Effective media** — replacing time-dependent parameters with constants that reproduce the same option prices per expiry.

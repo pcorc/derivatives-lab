@@ -2459,3 +2459,17 @@ D = diag(‖J_j‖); SE = standard error; z_B(m, α) = Φ⁻¹(1 − α/(2m)). H
 
   dlab measures τ between the caller's premium and payoff settlement instants. American-leg boxes (own CRR-4000): K 90/110, T 1, r 5%, q 2%, σ 20%: 19.72577925 vs European 19.02458849 (−361.94 bp); K 95/105, T .25, r 5%, q 0: 10.08750296 > D = 10 at a positive rate (HP-29's B ≥ D flag fires as a style artifact).
 - **HP stale claims:** "calibration/least_squares.py EXISTS" (stale table): the module is created in Phase 7.
+
+### Review-round clarifications (2026-11-30; no new id, counts unchanged)
+
+The Phase 7 independent review found code defects, not new spec errors, so it adds no numbered entry. One finding
+(R1-SS-04) sharpens the correction text of an entry above.
+
+- **MS-35:** "below the first positive stationary point of the cubic" holds only when that stationary point is a local
+  maximum. With β = 1 the ATM relation is σ_ATM = c1·α + c2·α², c1 = 1 + (2 − 3ρ²)ν²T/24, c2 = ρνT/4. When c1 < 0
+  (it needs (3ρ² − 2)ν²T > 24) the first positive stationary point is a local minimum, and the valid root lies on the
+  increasing branch beyond it. Evidence (F 1, T 10, β 1, ρ .99, ν 3, σ_ATM .3): c1 −2.526125, c2 7.425, α 0.43343671
+  with correction factor c1 + c2·α = 0.69214 > 0 and hagan_atm_vol(α) = 0.3 to rounding. The literal rule returned NaN
+  with a negative "branch maximum" (−0.2149). Corrected rule: only a local maximum (g″ < 0) ends the increasing branch;
+  take the smallest positive root with g′ > 0 and a positive correction factor, else NaN with a reason
+  (`dlab.vol.sabr.alpha_from_atm`, fix round).

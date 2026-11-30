@@ -2,7 +2,7 @@
 
 > **Status:** APPROVED 2026-11-22 (owner decisions D1–D8 below). Living document: update the phase tracker,
 > and amend sections in place when a decision changes (record the change in CHANGELOG.md).
-> **Companion registers:** `specs/ERRATA.md` (298 verified corrections to the specs, as of Phase 6) ·
+> **Companion registers:** `specs/ERRATA.md` (309 verified corrections to the specs, as of Phase 7) ·
 > `specs/COMPONENT_CATALOG.md` (229 spec components with purpose / inputs / outputs / equations / dependencies /
 > acceptance) · `docs/TRACEABILITY.md` (spec → equation → function → test → output) · `AGENTS.md` (working rules).
 
@@ -15,8 +15,8 @@
 | 3 | Exposure & attribution engine | **complete** — committed e7113ce (2026-11-24, v0.4.0; 6140 passed / 20 skipped on numpy 2.5.5, 6104 passed / 22 skipped on 1.26.4; deviations in §4 Phase 3) |
 | 4 | Defined-outcome structures engine | **complete** — committed b47adc6 (2026-11-24, v0.5.0; 7345 passed / 23 skipped on numpy 2.5.5, 7267 passed / 27 skipped on 1.26.4; deviations in §4 Phase 4) |
 | 5 | Model-free variance, Merton-73, BS-73 corporate | **complete** — committed 2cc035c (2026-11-24, v0.6.0; 10293 passed / 25 skipped on numpy 2.5.5, 10161 passed / 35 skipped on 1.26.4; deviations in §4 Phase 5) |
-| 6 | P-measure volatility | **complete** (2026-11-26, branch `spec-integration/auto`, v0.7.0; 15465 passed / 1 flaky timing guard / 7 skipped on numpy 2.5.5, 15116 passed / 43 skipped on 1.26.4; deviations in §4 Phase 6) |
-| 7 | Q calibration & rates | not started |
+| 6 | P-measure volatility | **complete** — committed 38b665b (2026-11-26, v0.7.0; 15465 passed / 1 flaky timing guard / 7 skipped on numpy 2.5.5, 15116 passed / 43 skipped on 1.26.4; deviations in §4 Phase 6) |
+| 7 | Q calibration & rates | **complete** (2026-11-30, branch `spec-integration/auto`, v0.8.0; 18618 passed / 6 skipped / 0 failed on numpy 2.5.5, 18237 passed / 45 skipped / 0 failed on 1.26.4; deviations in §4 Phase 7) |
 | 8 | Reference replications & research labs | not started |
 
 ## Context
@@ -118,7 +118,7 @@ ValueError naming the argument) and D-measure (`PricingResult.measure` / `model_
 
 ### 1.4 Spec errata
 `specs/ERRATA.md` is authoritative: 34 claims verified **incorrect**, 89 correct only with a **caveat**,
-12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 158 **additional** errors found by the
+12 **confirmed concerns**, 5 **unverifiable** without the primary PDF, and 169 **additional** errors found by the
 adversarial reviewers. Its *Headline errata* table lists the 28 corrections with the largest effect on what gets
 built (e.g. DO-01 Heston cap 23.62% → 13.81%; GP-04 avg-mode double counting; RV-02 E10 exponent; BS-02 warrant
 factor; MS-03 Merton truncation). The same file records, per spec, stale claims about the repository and
@@ -171,9 +171,11 @@ src/dlab/
         schemas.py [X P3] TradeRow; BookRow position_id and Equity rows; io.py [X P3] book columns, attribution_to_frame
   models/ black_scholes.py [X P1/P2/P5] σ=0 fix, validation, black76_price, price_generalized(DF, T_eff)
           approximations.py [X P1] finite_difference.py [X P1] merton.py [X P1]
-          heston.py [X P1/P7] adaptive φ_max + graded panels, Lewis oracle, σ→0 branch, HestonParams, paths with ∫v
+          heston.py [X P1/P7] adaptive φ_max + graded panels, Lewis oracle, σ→0 branch; P7: HestonParams, price_grid
+                    (CF cache), vega_report, long_maturity_atm_vol, simulate_paths with ∫v, price_mc_vr
           monte_carlo.py [X P1] Greek SE, gamma bump
-          paths.py [N P5] path engine (GBM/ABM, explicit P-drift μ, jumps, bridge; §4 Phase 5 deviation 1)
+          paths.py [N P5] path engine (GBM/ABM, explicit P-drift μ, jumps, bridge; §4 Phase 5 deviation 1);
+                   [X P7] Δ / Γ hedge control variates and the SE ladder (§4 Phase 7 deviation 3)
           perpetuals.py, barriers.py, exercise.py [N P5] (Merton-73)   bachelier.py [N P8]
   greeks/ bsm.py [N P2] numerical.py [N P2] units.py [N P2] surfaces.py, shadow.py [N P6]
   vol/ implied.py [X P1 vectorized; P8 normal IV]  surface.py, sabr.py [N P7]
@@ -190,7 +192,8 @@ src/dlab/
   distributions/ laws, pricing, smile [N P6]
   volforecast/ base, innovations, recursions, garch, ewma, estimation, evaluation, bridge, providers, vrp [N P6]
   roughvol/ fbm, rfsv, scaling, bias, adapters, forecast, benchmarks, evaluate, longmemory [N P6]
-  calibration/ least_squares.py, heston.py, merton.py [N P7]   rates/box_spreads.py [N P7]
+  calibration/ least_squares.py, heston.py, merton.py [N P7]; sabr.py, synthetic.py [N P7, §4 Phase 7 deviation 1]
+  rates/box_spreads.py [N P7]   varswaps/convexity.py [N P7] (CIR integrated-variance law; §4 Phase 7 deviation 2)
   meanvar/ [N P8]  bachelier/ [N P8]  statarb/ hedge_ratios [X P1]; factors, cointegration [N P8]
   viz/ (lazy matplotlib; one module per domain) [N P3+]
   tests/ conftest.py, _helpers.py, fixtures/, <area>/test_*.py
@@ -532,7 +535,96 @@ Every component follows the same loop: tests first → implement → run → fix
 - `vol.surface`; `calibration` harness (bounded LS in IV space, vega weights, LHS multistart, Jacobian SEs, per-slice default).
 - Heston: `HestonParams`, vectorization over S/v0/τ with CF caching, four-way vega with unit labels, Forde-Jacquier long-T test, recalibration decomposition with non-tautological tests. Merton fit; SABR (α-fixed delta default, `rho_risk`/`nu_risk`).
 - `rates.box_spreads` (continuous ACT/365F, flag rather than reject B ≥ D); vol-swap convexity (exact CIR Laplace benchmark); MC delta+gamma control variates with an SE ladder.
-- From Phase 6 (contract §14, deviation 25): smile surfaces and Greek surfaces under smiles (with `vol.surface`); the skew-implied (sticky-delta / sticky-local-vol) spot-vol β (GV-30); multi-expiry (K, T) quote ladders and `CalibratedSurfaceAdapter`; Heston / Merton surface performance (CF caching); the `vol.implied_vol` R1 / D-inf conversion; mixed price / Greek labels at the structures PackagePricer seam (QL5).
+- From Phase 6 (contract §14, deviation 25): smile surfaces and Greek surfaces under smiles (with `vol.surface`); the skew-implied (sticky-delta / sticky-local-vol) spot-vol β (GV-30); multi-expiry (K, T) quote ladders and `CalibratedSurfaceAdapter`; Heston / Merton surface performance (CF caching); the `vol.implied_vol` R1 / D-inf conversion; mixed price / Greek labels at the structures PackagePricer seam (QL5). P7 ships the β helpers, per-contract IVs from `VolSurface.iv`, the one-expiry adapter and `heston.price_grid`; the rest moved to P8 (deviation 18 below).
+- **Done (2026-11-30, v0.8.0).** Build contract archived as `docs/contracts/phase7_contract.md`; rows TR-P7-* in
+  `docs/TRACEABILITY.md`; conventions in `docs/conventions.md` §12 (the §1 row "Box-spread / curve rates" is in force);
+  data-gated runbook `docs/runbooks/phase7_data_gated.md` (real SPX / SPY surfaces and calibration, box feeds, curve
+  loaders, the persistence schema draft); figures in `docs/figures/calibration/` (six) and
+  `docs/figures/variance_swaps/vs_f5_jensen_gap.png` (VS Figure 5); open owner questions in the CHANGELOG v0.8.0 entry.
+  Representative results (independent oracle package `tests/_p7_oracle/`: surface, calib, heston, sabr, rates, mc,
+  varswap):
+  - joint Heston fits over five expiries recover the HP §8 tolerances; single-slice five-parameter fits are reported
+    weakly identified (corr(θ*, v0) ≈ −0.9999, ERRATA HP-30), so per-slice Heston frees (ξ, ρ, v0) only;
+  - bug #15 is a real test: the sandwich SE(σ) of a single-expiry ITM price-space design is at least 2× that of a
+    multi-expiry OTM IV-space design (ERRATA MS-34);
+  - the exact CIR-Laplace vol-swap strike matches the Phase 7 goldens (K_vol 19.1621899526 / 17.5076365946 /
+    15.8913407685 vol pts at ξ .4 / .8 / 1.2) and VS Figure 5 shows the Jensen gap with the Taylor-unreliable band;
+  - SABR's α-fixed delta at K = F is 0.5720710 (the complex-step trap of the log form gives 0.5817065, MS-09
+    clarification); the MC Δ / Δ+Γ control-variate SE ladder orders as ERRATA MS-38 states;
+  - box rates are two-sided, flagged rather than rejected, and use each quote's own τ between its premium and
+    payoff settlement instants (HP-10 clarification; fix round R4-1).
+- **Deviations recorded at close-out** (contract §12; "§15 #n" is the Phase 7 contract's owner question n, listed in
+  the CHANGELOG v0.8.0 entry):
+  1. **`calibration/sabr.py` and `calibration/synthetic.py` are added;** §2.2 listed neither (SB1, CH12).
+  2. **The CIR integrated-variance law is in `varswaps/convexity.py`,** not `models/heston.py`; its only P7 consumer
+     is the vol-swap convexity (VC1, §15 #18).
+  3. **The hedge control variates are in `models/paths.py`,** not `monte_carlo.py` (CV1; Phase 5 deviation V1).
+  4. **`heston.price` is untouched;** vectorization and CF caching come through the new `heston.price_grid` (HE1, HE4,
+     §15 #17).
+  5. **Heston calibration defaults to joint** (`fit_heston`); §7's per-slice default is kept for the generic harness
+     (FT1, ERRATA HP-30, §15 #1). §7 is amended accordingly.
+  6. **Merton fits default to joint** (MASTER §7 Confirmed; §15 #2).
+  7. **SABR is forward-based and `GreekVector.vega` is the Black vega** (SB2, SB7; §15 #11, #14).
+  8. **Heston bounds follow HP §6 A4,** with MASTER §3.7 as the `HESTON_BOUNDS_EQUITY` preset (FT2, §15 #3).
+  9. **The parity forward keeps OLS by default;** HP A3's ATM window is not adopted, spread-weighted WLS is opt-in
+     (SF3, ERRATA HP-31, §15 #4).
+  10. **Bug #15 is tested through the quote design** (SE ordering), never through a seeded "implausible" fit (FT7,
+      ERRATA MS-34).
+  11. **The Heston CF ↔ MC acceptance is redesigned:** CF = MC only where the Euler bias is far below the SE, the weak
+      order elsewhere (HE9, ERRATA HP-32).
+  12. **The recalibration decomposition has two buckets** (market, calibration); the three-bucket surface-moved mode
+      is deferred (RC1, §15 #23).
+  13. **`CalibratedSurfaceAdapter` covers one expiry** (RC3, §15 #33).
+  14. **The capped variance swap is a pricing function only;** `mark_variance_swap` is unchanged and still NaN with
+      `CAP_REASON` (VC6, §15 #19).
+  15. **Spec file names map to repo modules:** HP's `heston_fit.py` → `calibration/heston.py`; `greeks/engine.py` →
+      `heston.vega_report` + `attribution/recalibration.py`.
+  16. **Signature departures from the AGENTS functional head** are recorded in the contract §0.3 table and
+      conventions §12 (forward-based SABR, `price_grid(..., *, params)`, the box and calibration APIs).
+  17. **Box τ runs between the caller's premium and payoff settlement instants** (both on `BoxQuote`); display
+      conventions (ACT/360, BEY) go through `core.curves` only (BX2, HP.C14, §15 #21, #32).
+  18. **Items moved out of P7 have a phase of record.** The Phase 8 bullets gain the SE-ladder chart, the Merton
+      IV-smile figure, smile-aware Greek surfaces along the spot axis (sticky-moneyness), multi-expiry (K, T) ladders,
+      mixed price / Greek labels at the PackagePricer seam, the three-bucket recalibration, capped-swap MTM wiring
+      (VS.C13), swap vega into `exposure` (VS.C14), sticky-delta / sticky-moneyness wiring into `attribution`,
+      `exposure` and `structures`, the `vol.implied_vol` R1 / D-inf conversion, the MS-31 fix in
+      `monte_carlo.price`, the T-bill money-market BEY, HP.C15 P-scenario VaR, the HP Phase 4 report templates, Heston
+      (1993) Table 1 and Figures 1–4, and `BSMarksPricer` forwarding `strike_range` to `solve_plug`. The Deferred list
+      gains shifted SABR, SVI / SSVI surfaces, β < 1 SABR Monte Carlo, the Heston cross-call CF cache and frozen node
+      sets, and robust losses (`soft_l1`) with IRLS / robust SEs (contract §14).
+  19. **`FellerWarning` is emitted by fits only, never by pricing** (HP §9 G1, HP.C04 and MASTER §5 ask pricing to
+      warn); `heston.price` is frozen and its diagnostics already carry the Feller flags (§15 #16).
+  20. **The optimizer is `scipy.optimize.least_squares` (trf, bounds),** not MASTER §3.7 / MS.C28's `minimize`
+      (L-BFGS-B or SLSQP): the residual-vector solver gives the Jacobian used for the SEs and the identifiability
+      diagnostics. An implementation choice, not a math correction, so no ERRATA entry.
+  21. **SABR is registered in neither `dlab.api._MODELS` nor `exposure.pricing.MODELS`** (MASTER §5 "single pricing
+      contract"): its signature is forward-based and an exposure book needs `params["sigma"]` (§15 #14).
+
+  The fix round adds eight:
+
+  22. **SABR non-sticky gamma step** is h_F = min(1e-4·F, 1e-3·F·σ_B·√T), not contract SB6's fixed 1e-4·F (review
+      R1-SS-05: the fixed step under-reads gamma at short expiries).
+  23. **`alpha_from_atm` ends the increasing branch only at a local maximum** (review R1-SS-04; recorded as an ERRATA
+      MS-35 review-round clarification).
+  24. **`sabr_model(mode="free")` keeps a forward-free α box** ([1e-3·min σ_ATM, 10·max σ_ATM], exact for β = 1) and
+      warns when σ_ATM·F^{1−β} falls outside it; `fit_smile` builds the contract's F-scaled box (review R1-SS-02; owner
+      decision pending).
+  25. **Quotes penalized at the solution are excluded** from the SEs, cond_n / SVD, the dof and the RMSEs (review
+      R2-CAL-1; extends ERRATA HP-33's penalty rule). New warnings `no_residual_dof` and `not_converged`.
+  26. **Box tier rules combine own-τ rates** across premium settlements (dealer-run and mid medians, firm best bid /
+      ask by rate, crossing in rate terms), and crossed counts are per quote plus `crossed_pairs` (review R4-1, R4-2,
+      R4-5; contract BX4 / BX5 wording).
+  27. **`parity_weighting="wls_spread"` drops locked or NaN-spread pairs** (counted) instead of raising for the whole
+      build (review R1-SS-03; SF2 "the sweep never raises").
+  28. **`HestonParams.replace` refuses `measure=` and `lam=`;** relabelling goes through `to_p` / `from_p` (review
+      R3-HMC-02).
+  29. **The adapter labels a time-extrapolated τ `"Q-model:flat_wing"`** (review R4-4; RC3).
+  - **Module additions** (no behaviour deviation): `dlab.calibration` has `least_squares`, `synthetic`, `heston`,
+    `merton` and `sabr`; `dlab.rates` has `box_spreads`; `vol` gains `surface` and `sabr`; `varswaps` gains
+    `convexity`; `attribution` gains `recalibration`; `viz` gains `calibration`.
+
+    Builder interpretations (extra fields, status codes, tolerances, `BoxQuote.snapshot_tau`, the box `"none"` tier,
+    the adapter's `iv_info`) are listed in the CHANGELOG v0.8.0 entry and the module docstrings.
 
 **Phase 8 — Reference replications & research labs.**
 - Bachelier (forward-space research API, discounted spot-space `api` route, explicit `sigma_n`, `allow_nonpositive_strike`, normal-vol scenario grid).
@@ -541,11 +633,12 @@ Every component follows the same loop: tests first → implement → run → fix
 - statarb `factors` (corr-PCA, Marchenko-Pastur) and `cointegration` (OU s-score).
 - Track A synthetic identification lab (Bonferroni or FDR across buckets); Track D 21-node relationship graph; GREEKS figures G1 and V1–V4.
 - From Phase 6 (contract §14, deviation 25): the G2 Helvia-trio rendering (GV.C04's acceptance) alongside G1 and V1–V4; regimes (GV.C05, G3 / G4 flip map); D5 (CRR → BS); shadow Greeks inside surfaces and the R6 shadow-gamma test; the HP.C15 P-scenario / VaR pipeline (P-shocks from `SimulatedGarch` / `RFSVPaths`); moving statarb's private OLS onto `econometrics.regression`.
+- From Phase 7 (contract §14, deviation 18): the MASTER Phase 4 charts (variance-reduction SE-ladder chart, Merton IV-smile generation figure); the HP Phase 4 report templates (box deviation by tenor, VRP history); Heston (1993) Table 1 and Figures 1–4 with the CF → density inversion and CF cumulants (HP.C03, HP.C17). Owner-gated, default P8: sticky-delta / sticky-moneyness wiring into `attribution`, `exposure` and `structures`; smile-aware Greek surfaces along the spot axis; multi-expiry (K, T) quote ladders; mixed price / Greek labels at the PackagePricer seam (QL5); the three-bucket recalibration; capped-swap mid-life MTM (VS.C13) and swap vega into `exposure` (VS.C14); the `vol.implied_vol` R1 / D-inf conversion; the MS-31 fix in `monte_carlo.price`; the T-bill money-market BEY; `BSMarksPricer` forwarding `strike_range` to `solve_plug`; SABR registration in `dlab.api._MODELS` / `exposure.pricing.MODELS`; a `FellerWarning` from `heston.price`.
 
 **Deferred / data-gated (documented with skipped tests and runbooks, not built):**
-- Real-data work (Phase 6 items in `docs/runbooks/phase6_data_gated.md`): RFSV on real RV, P-ratio tables, GARCH BIC heatmap, attribution A7 / A8 and the historical backtest, VRP history, Ticket-B reconciliation, CBOE VIX strip fixture, box feeds, curve loaders.
-- Application layer: SQL/Flask persistence.
-- Model extensions: BjS-2002, QE, Bates, Kou, LSM, PSOR (+ linearity BC), local-vol FDM (Hagan figures), EGARCH/APARCH/DCC, Duan / Heston-Nandi; from Phase 6: NIG / VG / GED / Kou / asymmetric Laplace innovation laws, the COS pricer and `cf()`, skew-t innovations, ARMA mean MLE, Ledoit-Wolf / factor covariance (unless P8 meanvar adopts one), rough Bergomi / rough Heston / leverage / hybrid scheme / Markovian lifts, discrete-BLUP kernel weights and a Table C.1 bias-corrected Ĥ.
+- Real-data work (Phase 6 items in `docs/runbooks/phase6_data_gated.md`; Phase 7 items in `docs/runbooks/phase7_data_gated.md`): RFSV on real RV, P-ratio tables, GARCH BIC heatmap, attribution A7 / A8 and the historical backtest, VRP history, Ticket-B reconciliation, CBOE VIX strip fixture, real SPX / SPY chain surfaces and calibration, box feeds (quoted spread book, complex order book, box index, dealer runs) and live adapters, Treasury CMT / OIS / SOFR curve loaders, HP-15 magnitudes, Hagan (2002) market figures, the CodeArmo SPX Merton replication.
+- Application layer: SQL/Flask persistence (`calib_params`, `box_rates`: P7 ships `to_record()` and the schema draft in the Phase 7 runbook), nightly batches, live box-feed adapters.
+- Model extensions: BjS-2002, QE, Bates, Kou, LSM, PSOR (+ linearity BC), local-vol FDM (Hagan figures), EGARCH/APARCH/DCC, Duan / Heston-Nandi; from Phase 6: NIG / VG / GED / Kou / asymmetric Laplace innovation laws, the COS pricer and `cf()`, skew-t innovations, ARMA mean MLE, Ledoit-Wolf / factor covariance (unless P8 meanvar adopts one), rough Bergomi / rough Heston / leverage / hybrid scheme / Markovian lifts, discrete-BLUP kernel weights and a Table C.1 bias-corrected Ĥ; from Phase 7: shifted SABR (MS.C27), parametric arbitrage-free surfaces (SVI / SSVI / eSSVI), Dupire local vol, arbitrage-free SABR (Hagan et al. 2014 PDE), Obloj's refinement, normal-vol SABR, the β < 1 SABR SDE Monte Carlo benchmark, Broadie-Kaya exact Heston paths, discrete-dividend Heston carry, de-Americanization of American chains, robust losses (`soft_l1`) with IRLS / robust SEs, the discrete-monitoring Var(σ²_R) term inside `vol_swap_strike` (VS-08 / VS-24), Tikhonov regularization toward a prior parameter set, analytic CF parameter gradients, Heston frozen node sets and a cross-call CF cache.
 - Other: Johansen; statarb backtest harness (costs, borrow, lag, capacity, rolling cointegration gate); Markowitz long/short, costs and rebalancing (outside spec scope); structural (E, σ_E) → (V, σ_V) inversion (Merton-1974 landing zone); second funding curve P′; Merton up/rebate barriers; 0DTE module.
 
 ---
@@ -587,7 +680,7 @@ Docstrings carry a `Sources:` line. `tools/trace_check.py` imports every listed 
 | GARCH: own QMLE vs `arch` | own QMLE; `arch` as a test oracle; external GARCH repo wrapped as a `PForecastProvider` only if supplied |
 | RFSV kernel truncation vs 500-day burn-in | K = 1000 days, renormalized under short history, documented penalty |
 | Markowitz solver | SLSQP (normalized Σ, ftol 1e-12) + active-set oracle; cvxpy optional |
-| Heston calibration scope / snap times | per-slice default, joint optional; snapshot time recorded in `OptionChainSnapshot.asof` |
+| Heston calibration scope / snap times | harness (`calibration.calibrate`): per-slice default, joint optional. Amended at P7: joint default for `fit_heston`; per-slice fits free (ξ, ρ, v0) with κ*, θ* fixed (ERRATA HP-30). Snapshot time recorded in `OptionChainSnapshot.asof` |
 | Bachelier Greek space | research: undiscounted forward space; `api`: discounted spot space; `vega_kind="normal_sigma"` |
 | Real data needed (blocks deferred items only) | first request: SPY/SPX EOD chain with bid/ask, SPY 5-minute RV, Treasury/SOFR curve. Also PDFs for BS-73, Bachelier, Heston-93 and GJR-14 to close the unverifiable items; holiday calendar source |
 
@@ -598,3 +691,4 @@ Docstrings carry a `Sources:` line. `tools/trace_check.py` imports every listed 
 - Phase 4 demo: `notebooks/defined_outcome.py` prints T1/T2/F1/F2 anchors (Heston 13.8086%) and writes F1–F7 to `docs/figures/defined_outcome/`.
 - Phase 5 demos: `notebooks/variance_swaps.py` (worked example, F1–F4), `notebooks/merton1973.py` (F1–F4) and `notebooks/bs1973.py` (Figure 1, hedging illustration, convergence study) write `docs/figures/variance_swaps/`, `docs/figures/merton1973/` and `docs/figures/bs1973/`.
 - Phase 6 demos: `notebooks/distributions_lab.py` (D1–D4), `notebooks/volforecast_lab.py` (GARCH / EWMA fits, the rolling-origin evaluation, the bridge and the VRP on synthetic data; text output) and `notebooks/rough_volatility.py` (the synthetic RFSV figure suite and P tables) write `docs/figures/distributions/`, `docs/figures/volforecast/` and `docs/figures/roughvol/`.
+- Phase 7 demos: `notebooks/q_calibration.py` (SABR fit and density, the four SABR deltas, the Merton fit, Heston identifiability per slice vs joint, the bug-#15 SE comparison, the synthetic box curve) writes six figures to `docs/figures/calibration/`; `notebooks/variance_swaps.py` adds VS Figure 5 (`vs_f5_jensen_gap.png`, the Jensen gap under Heston).
