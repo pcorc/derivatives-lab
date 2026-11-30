@@ -23,6 +23,9 @@ result       — AttributionConfig, AttributionResult (long format), Pivot (§9.
 events       — new / closed / intraperiod / fees / expiry buckets and cash lines (§9.4; GP.C16).
 report       — ``attribute`` orchestration, edge-case routing and explain diagnostics (§9.2–9.5;
                GP.C17).
+recalibration — Phase 7: the two-bucket market / calibration decomposition of a Heston book's value
+               change (market-first, calibration-first, Shapley; Phase 7 contract §7; GP.C20). It
+               imports ``dlab.models.heston`` only inside functions and never ``dlab.structures``.
 
 Conventions: raw Greeks per unit of underlying (dlab.core.result.GREEK_UNITS); every P&L component
 is currency for the whole position (N = n·M applied); Δt in ACT/365F calendar years; display scaling
@@ -97,6 +100,12 @@ from .report import (
     attribute,
     explain_diagnostics,
 )
+from .recalibration import (  # noqa: E402,I001  (Phase 7 §12: imported last)
+    MarketState,
+    RecalibrationResult,
+    RecalPositions,
+    recalibration_decomposition,
+)
 
 __all__ = [
     # _schema (§9.1)
@@ -123,4 +132,6 @@ __all__ = [
     # report (§9.2, §9.5)
     "attribute", "ExplainThresholds", "ExplainDiagnostics", "explain_diagnostics",
     "PROVISIONAL_LABEL",
+    # recalibration (Phase 7 contract §7, §12)
+    "recalibration_decomposition", "RecalibrationResult", "MarketState", "RecalPositions",
 ]

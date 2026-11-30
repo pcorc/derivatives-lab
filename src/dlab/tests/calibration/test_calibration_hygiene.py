@@ -23,8 +23,8 @@ may explain units.
   imports at module level only the standard library, numpy, scipy, ``dlab._util``, ``dlab.core``,
   ``dlab.data.schemas``, ``dlab.vol.implied``, ``dlab.vol.surface`` and ``dlab.greeks.bsm`` (CH1).
 
-Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check skips with the reason
-"G10: <modules> not landed yet" until gate G10, when the lead deletes the skip.
+Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check asserts that every expected module
+exists (the G0-to-G10 "G10: <modules> not landed yet" skip was deleted by the lead at gate G10).
 
 Sources: Phase 7 interface contract §0.1 (D2), §0.2 (L10), §0.3 CH1, FT3, §0.5, §1.3, §13.4; Phase 6 contract
 §1.3 (the scanner pattern); AGENTS.md hard rules.
@@ -36,8 +36,6 @@ import pathlib
 import sys
 import textwrap
 import tokenize
-
-import pytest
 
 from dlab.tests.econometrics.test_econometrics_hygiene import (
     MUL_OPS,
@@ -188,13 +186,6 @@ def missing(paths) -> list[str]:
     return [p.resolve().relative_to(ROOT).as_posix() for p in paths if not p.is_file()]
 
 
-def skip_until_landed(paths) -> None:
-    """The §1.3 vacuity skip: deleted by the lead at gate G10."""
-    absent = missing(paths)
-    if absent:
-        pytest.skip(f"G10: {', '.join(absent)} not landed yet")
-
-
 # --------------------------------------------------------------------------------------------- #
 # scanner self-checks (synthetic sources)
 # --------------------------------------------------------------------------------------------- #
@@ -288,7 +279,7 @@ EXEMPT = {"least_squares.py": frozenset({"VOL_POINTS"})}
 def test_calibration_files_exist_and_scan_is_not_vacuous():
     files, _ = scan(package_files("calibration"), exempt=EXEMPT, per_file=PER_FILE, **RULES)
     assert "calibration/__init__.py" in files, files
-    skip_until_landed([PACKAGE / m for m in EXPECTED])
+    assert not missing([PACKAGE / m for m in EXPECTED])
     assert {f"calibration/{m}" for m in EXPECTED} <= set(files), files
 
 

@@ -23,7 +23,8 @@ Submodules (Phase 5):
 
 varswaps     — variance-swap figures F1-F4 (payoff vs tangent and convexity gap, strip weights with
                the aggregate dollar gamma e^{-rT}, hedge P&L histograms with the E[acc] benchmark,
-               log-contract and strip replication error); F5 is deferred to P7 (catalog VS.C16).
+               log-contract and strip replication error) and, from Phase 7, F5 (the vol-swap
+               Jensen gap under the Heston variance law; catalog VS.C16).
 merton1973   — Merton (1973) Figures 1-4 (Eq. 21 call bounds, Eq. 46 perpetual call with a dollar
                dividend, Eq. 52 perpetual put with CRR boundary markers, Eq. 57 perpetual
                down-and-out call; catalog ME.C20).
@@ -39,13 +40,22 @@ roughvol      — the synthetic RFSV figure suite (scaling, increments, autocova
                 bias, σ paths, V(t), ACF, f(θ), m^δ / Table C.1, kernel weights, split-sample H;
                 Phase 6 contract §8.3; catalog RV.C11).
 
+Submodules (Phase 7):
+
+calibration   — Q-calibration figures: smile fits, Heston identifiability (joint vs per slice), the
+                SABR fit and density, SABR deltas under the four conventions, the bug #15 sandwich
+                standard errors and the two-sided box curves with deviations (Phase 7 contract
+                §10.1).
+
 Export names are unique across ``dlab.viz`` (prefixes ``vs_``, ``me73_``, ``bs73_``; Phase 5 contract
-§10; ``law_`` / ``Law`` and ``rough_`` / ``Rough``, Phase 6 contract §12).
+§10; ``law_`` / ``Law`` and ``rough_`` / ``Rough``, Phase 6 contract §12; ``cal_`` / ``Cal``, Phase 7
+contract §12).
 
 ``dlab/__init__`` never imports this package.
 
 Sources: Phase 3 interface contract §11, §12.1; Phase 4 interface contract §12, §13.1; Phase 5
-interface contract §10, §11; Phase 6 interface contract §4.5, §8.3, §12;
+interface contract §10, §11; Phase 6 interface contract §4.5, §8.3, §12; Phase 7 interface contract
+§10.1, §12;
 IMPLEMENTATION_PLAN.md §4 Phase 3 bullet 3, §4 Phase 4 bullet 2, §8; SPEC_GREEK_PNL_ATTRIBUTION
 §4.3–§4.5; SPEC_DEFINED_OUTCOME_STRUCTURES §4; specs/COMPONENT_CATALOG.md GP.C18, DO.C18; ERRATA
 GP-05, GP-06, DO-08, DO-09, DO-10, DO-25.
@@ -59,7 +69,8 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-#: exported name -> defining submodule (Phase 3 contract §11; Phase 4 §12; Phase 5 §10; Phase 6 §12)
+#: exported name -> defining submodule (Phase 3 contract §11; Phase 4 §12; Phase 5 §10; Phase 6 §12;
+#: Phase 7 §12)
 _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("COMPONENT_COLORS", "SignTable", "SignCell", "sign_table_data", "ValueCurve",
                      "value_curve_data", "Waterfall", "waterfall_data", "plot_sign_table",
@@ -76,7 +87,8 @@ _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("VsPayoffData", "vs_payoff_data", "VsStripWeightsData",
                      "vs_strip_weights_data", "VsGammaPnLData", "vs_gamma_pnl_data",
                      "VsReplicationErrorData", "vs_replication_error_data", "plot_vs_payoff",
-                     "plot_vs_strip_weights", "plot_vs_gamma_pnl", "plot_vs_replication_error"),
+                     "plot_vs_strip_weights", "plot_vs_gamma_pnl", "plot_vs_replication_error",
+                     "VsJensenGapData", "vs_jensen_gap_data", "plot_vs_jensen_gap"),
                     "varswaps"),
     **dict.fromkeys(("Me73Figure1Data", "me73_figure1_data", "Me73Figure2Data", "me73_figure2_data",
                      "Me73Figure3Data", "me73_figure3_data", "Me73Figure4Data", "me73_figure4_data",
@@ -104,6 +116,13 @@ _EXPORTS: dict[str, str] = {
                      "plot_rough_sigma_path", "plot_rough_vt", "plot_rough_acf",
                      "plot_rough_f_theta", "plot_rough_m_delta", "plot_rough_kernel_weights"),
                     "roughvol"),
+    **dict.fromkeys(("CalSmileFitData", "cal_smile_fit_data", "plot_cal_smile_fit",
+                     "CalIdentifiabilityData", "cal_identifiability_data",
+                     "plot_cal_identifiability", "CalSabrDensityData", "cal_sabr_density_data",
+                     "plot_cal_sabr_density", "CalSabrDeltasData", "cal_sabr_deltas_data",
+                     "plot_cal_sabr_deltas", "CalBug15Data", "cal_bug15_data", "plot_cal_bug15",
+                     "CalBoxCurveData", "cal_box_curve_data", "plot_cal_box_curve"),
+                    "calibration"),
 }
 
 __all__ = list(_EXPORTS)

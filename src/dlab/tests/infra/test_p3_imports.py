@@ -44,7 +44,8 @@ PACKAGES = ("dlab.exposure", "dlab.attribution", "dlab.viz")
 INIT_ORDER = {
     "exposure": ("book", "pricing", "aggregation", "translate", "quality", "scenarios"),
     "attribution": ("_schema", "taylor", "variance", "infographic", "states", "revaluation",
-                    "result", "events", "report"),
+                    "result", "events", "report",
+                    "recalibration"),          # Phase 7 contract §12 (G10): imported last
 }
 
 

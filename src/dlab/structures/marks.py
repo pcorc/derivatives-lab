@@ -28,8 +28,9 @@ Public API
         (absolute vol, 0.01 = 1 vol point); a negative result raises naming K and dv. The
         structures pricer applies bumps per ROLE (ERRATA DO-03): a fixed leg sees base(K_i) + dv at
         its own strike only, the cap role sees base(K) + dv at every trial strike.
-    CalibratedSurfaceAdapter      stub: raises NotImplementedError (calibrated surfaces are plan
-        Phase 7; QuoteLadder lives in ``structures.ladder`` (Phase 6)).
+    CalibratedSurfaceAdapter(source, *, tau, name="calibrated_surface")   [M] (Phase 7, RC3)
+        One expiry of a ``vol.surface.VolSurface`` or of a calibrated fit as strike-only marks
+        (duck-typed source; QuoteLadder lives in ``structures.ladder`` (Phase 6)).
 
 Shapes and input policy (owner decision R1; contract §0.2 D-inf)
     A scalar K gives a Python float; any K with ndim >= 1 gives a float64 array of K's shape
@@ -369,14 +370,140 @@ class ShiftedMarks:
 
 
 # --------------------------------------------------------------------------------------------- #
-# deferred
+# CalibratedSurfaceAdapter [M] (Phase 7, RC3)
 # --------------------------------------------------------------------------------------------- #
+def _is_surface_source(source: Any) -> bool:
+    return all(callable(getattr(source, a, None)) for a in ("iv", "forward", "strike_range"))
+
+
+def _is_model_source(source: Any) -> bool:
+    return all(callable(getattr(source, a, None)) for a in ("model_smile", "forward"))
+
+
 class CalibratedSurfaceAdapter:
-    """Stub (catalog DO.C03): a calibrated Heston / Merton / SABR surface exposed as VolMarks is
-    plan Phase 7. Constructing it raises NotImplementedError."""
+    """[M] One expiry of an implied-vol surface or of a calibrated model as strike-only VolMarks
+    (Phase 7 contract RC3; catalog DO.C03; SPEC_DEFINED_OUTCOME_STRUCTURES §2.4, §5.2).
 
-    name = "calibrated_surface"
+    ``source`` (duck-typed; no module-level import of ``vol`` / ``calibration``):
+      * a surface: anything with ``iv(K, tau)``, ``forward(tau)`` and ``strike_range(tau)`` (a
+        ``vol.surface.VolSurface``): sigma(K) = ``source.iv(K, tau)``. No silent extrapolation:
+        the surface's own SF6 policy applies (``extrapolation=None`` raises ValueError naming K
+        outside ``strike_range``; ``"flat"`` holds the edge IV). measure "Q-model-free" for a
+        surface built with ``extrapolation=None``, "Q-model:flat_wing" for ``"flat"`` (its marks
+        may be extrapolated values); model_id the surface's.
+      * a calibrated model: anything with ``model_smile(K, tau, return_info=...)`` and
+        ``forward(tau)`` (CalibrationResult, SliceFits, HestonFit, MertonFit, SABRFit; ``tau`` must
+        be a fitted slice, else the source raises naming tau): sigma(K) = ``model_smile(K, tau)``,
+        any K > 0. A K whose model price is not invertible (e.g. the 1%-strike deep leg, where the
+        model price equals forward intrinsic to ~1e-12) gives NaN, never a silent value: every
+        cell whose ``implied_vol`` code is not "ok" (``low_vega`` included, although
+        ``implied_vol`` returns a number there) is NaN, and the code is returned by ``iv_info``.
+        measure "Q-model:<model_id>"; ``strike_range`` None.
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        raise NotImplementedError("calibrated surfaces: plan Phase 7 (calibration to marks; a "
-                                  "calibrated surface will be another VolMarks)")
+    ``tau`` (> 0, ACT/365F years) selects the expiry; the forward is read once at construction and
+    frozen (``forward``; ERRATA DO-17, S9). Marks never see spot (sticky strike): another
+    ``BSMarksPricer`` spot leaves sigma(K) unchanged. ``shifted(dv)`` returns ``ShiftedMarks``.
+    Input policy and shapes as ``PerLegMarks`` (R1; K <= 0 or +/-inf raises naming K; NaN -> NaN;
+    masked arrays raise). Immutable; ``kind`` is "surface" or "model".
+
+    Labels (ERRATA GP-27): ``BSMarksPricer`` keeps its own "Q" label (its price is Black-Scholes at
+    the marks); the marks carry the source label in ``measure``.
+
+    Limitation (owner question 33): ``BSMarksPricer`` does not forward ``strike_range`` to
+    ``solve_plug``'s bracket guard, so a caller must keep the plug bracket inside
+    ``adapter.strike_range`` and give the deep leg (0.01 L) its own mark (``leg_marks={"deep": ...}``;
+    by ERRATA DO-26 the deep leg is forward intrinsic to <= 3e-8 for sigma <= 0.8, so the choice
+    does not matter); otherwise the surface raises ValueError naming K mid-solve. One expiry only.
+
+    Units: K and ``forward`` currency per share; sigma annualized decimal; tau ACT/365F years.
+    Sources: Phase 7 contract §0.3 RC3, §7; catalog DO.C03; SPEC_DEFINED_OUTCOME_STRUCTURES §2.4,
+    §5.2; ERRATA DO-17, DO-26, GP-27.
+    """
+
+    __slots__ = ("source", "name", "tau", "forward", "measure", "model_id", "strike_range", "kind",
+                 "diagnostics")
+
+    def __init__(self, source: Any, *, tau: Any, name: str = "calibrated_surface") -> None:
+        from types import MappingProxyType
+
+        from ..core.result import validate_measure
+
+        t = _real(tau, "tau", lo=0.0, lo_open=True)
+        nm = _name(name, "CalibratedSurfaceAdapter.name")
+        diag: dict[str, Any] = {"source_type": type(source).__name__}
+        srange: tuple[float, float] | None = None
+        if _is_surface_source(source):
+            kind = "surface"
+            extrap = getattr(source, "extrapolation", None)
+            if extrap is None:
+                measure = "Q-model-free"
+            elif extrap == "flat":
+                measure = "Q-model:flat_wing"
+            else:
+                raise ValueError(f"source: unsupported surface extrapolation {_short(extrap)} "
+                                 "(None or 'flat')")
+            model_id = getattr(source, "model_id", None) or "vol_surface"
+            lo, hi = source.strike_range(t)
+            srange = (float(lo), float(hi))
+            diag["extrapolation"] = extrap
+        elif _is_model_source(source):
+            kind = "model"
+            model_id = getattr(source, "model_id", None)
+            if model_id is None:
+                model_id = getattr(getattr(source, "result", None), "model_id", None)
+            if model_id is None:                 # ask the source (it validates tau too)
+                _, info = source.model_smile(float(source.forward(t)), t, return_info=True)
+                model_id = info.get("model_id")
+            measure = "Q-model:" + str(model_id)
+        else:
+            raise ValueError("source must be a vol surface (iv, forward, strike_range) or a "
+                             "calibrated fit (model_smile, forward), got "
+                             f"{type(source).__name__}")
+        if not (isinstance(model_id, str) and model_id):
+            raise ValueError(f"source: cannot determine a model_id for {type(source).__name__}")
+        measure = validate_measure(measure)
+        F = source.forward(t)
+        if isinstance(F, np.ndarray) and F.size == 1:
+            F = F.reshape(-1)[0]
+        F = _real(F, "forward (from source)", lo=0.0, lo_open=True)
+        if kind == "model":                       # a fitted slice? (the source raises naming tau)
+            source.model_smile(F, t)
+        for key, value in (("source", source), ("name", nm), ("tau", t), ("forward", F),
+                           ("measure", measure), ("model_id", model_id), ("strike_range", srange),
+                           ("kind", kind), ("diagnostics", MappingProxyType(diag))):
+            object.__setattr__(self, key, value)
+
+    def __setattr__(self, key: str, value: Any) -> None:
+        raise AttributeError(f"CalibratedSurfaceAdapter is immutable (cannot set {key!r})")
+
+    def __repr__(self) -> str:
+        return (f"CalibratedSurfaceAdapter(name={self.name!r}, kind={self.kind!r}, "
+                f"tau={self.tau!r}, forward={self.forward!r}, measure={self.measure!r})")
+
+    def iv_info(self, K: Any) -> tuple[Any, dict[str, Any]]:
+        """(sigma(K), info) under the rules of ``__call__``. info["code"] holds the per-cell reason
+        code (model sources: "ok", the ``implied_vol`` code of a non-invertible model price, or
+        "nan_input"; surface sources: "ok" / "nan_input"), plus ``measure`` and ``model_id``."""
+        Ka, scalar = _strikes(K)
+        arg = float(Ka) if scalar else Ka
+        if self.kind == "surface":
+            v = np.asarray(self.source.iv(arg, self.tau), dtype=np.float64)
+            code = np.where(np.isnan(Ka), "nan_input", "ok")
+        else:
+            v, info = self.source.model_smile(arg, self.tau, return_info=True)
+            code = np.broadcast_to(np.asarray(info["code"]).astype(str), np.shape(v))
+            # only an "ok" inversion is a mark: implied_vol can return a number with a warning
+            # code (e.g. "low_vega" at the 1%-strike deep leg, whose price is forward intrinsic
+            # to ~1e-12), which would be a silent, meaningless value (RC3)
+            v = np.where(code == "ok", np.asarray(v, dtype=np.float64), np.nan)
+        v = v.reshape(Ka.shape)
+        code = np.broadcast_to(code, Ka.shape)
+        codes = str(code.reshape(-1)[0]) if scalar else np.array(code, dtype=str)
+        out = to_output(v, scalar, shape=Ka.shape)
+        return out, {"code": codes, "measure": self.measure, "model_id": self.model_id}
+
+    def __call__(self, K: Any) -> Any:
+        return self.iv_info(K)[0]
+
+    def shifted(self, dv: float) -> ShiftedMarks:
+        return ShiftedMarks(base=self, dv=dv)

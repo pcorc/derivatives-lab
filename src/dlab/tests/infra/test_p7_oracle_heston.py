@@ -513,13 +513,17 @@ RTOL = {
 }
 LOOSE = {("HE-G4", "dxi_at_zero"): (1e-7, 0.0), ("HE-G4", "dxi_first_order"): (1e-6, 0.0),
          ("HE-G7", "p_star"): (1e-6, 0.0), ("RC-G1", "delta"): (1e-7, 1e-12),
+         # rel_err = |gap/pred - 1| inherits the relative roundoff of the delta gap (|gap| 5.5e-7 at K 90, step
+         # 1/8, against ~4e-12 FD-delta noise): measured 8.8e-6 apart between numpy 2.5.5 and the 1.26 floor
+         ("RC-G2", ("order_gap_delta", "rel_err")): (0.0, 5e-5),
          ("RC-G2", "order_gap_delta"): (1e-4, 1e-10), ("RC-G2", "order_gap_price"): (1e-6, 1e-12),
          ("RC-G2", "residual_ratios"): (1e-6, 0.0)}   # ratios of second-order residuals (1e-3 … 1e-2)
 
 
 def _tol(gid, path):
     for (g, key), tol in LOOSE.items():
-        if g == gid and key in path:
+        keys = key if isinstance(key, tuple) else (key,)
+        if g == gid and all(k in path for k in keys):
             return tol
     return RTOL[gid]
 

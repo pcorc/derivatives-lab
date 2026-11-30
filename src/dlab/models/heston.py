@@ -154,12 +154,16 @@ Limitations:
 """
 from __future__ import annotations
 
+import dataclasses
 import math
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any, Mapping
 
 import numpy as np
 from scipy.special import ndtr
 
-from .._util.arrays import as_float_array
+from .._util.arrays import all_scalar, as_float_array, as_real_array, finalize
 from .._util.rng import DEFAULT_SEED, make_rng
 from .._util.validate import (
     central_bump,
@@ -167,7 +171,7 @@ from .._util.validate import (
     check_lognormal_inputs,
     check_right,
 )
-from ..core.result import GreekVector, PricingResult
+from ..core.result import GreekVector, PricingResult, validate_measure
 from .monte_carlo import _check_count, _r1, _strikes
 
 _MEASURE = "Q-model:heston"
@@ -857,4 +861,1409 @@ def price_mc(
     diag.update({"mean_negative_variance_fraction": neg_frac / n_steps,
                  "feller_2kt_minus_xi2": feller, "feller_satisfied": feller_ok,
                  "warnings": warnings})
+    return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)
+
+
+# ===========================================================================
+# Phase 7 additions (contract §4): parameter object, Feller warning, grid engine with CF caching and
+# Greeks (HE4, HE5), four-way vega report (HE6), Forde-Jacquier limit (HE7), paths with Int v (HE8) and
+# variance-reduced Monte Carlo (HE9). Appended only: price, price_mc and every kernel above are
+# unchanged (HE1). Sources: SPEC_heston_pq_box_rates §3.1, §3.4, §3.8, §5, §6 A1, A5, §9 Groups 1-2;
+# SPEC_DERIVATIVES_LAB §6.7, §9; catalog HP.C02, HP.C04, HP.C05, HP.C08, HP.C12, HP.C16; ERRATA HP-03,
+# HP-11, HP-13, HP-17, HP-18, HP-28, HP-32, HP-33, MS-02, MS-27, GV-02, DO-01. Each public name below
+# carries its equations, units, tag and limitations.
+# ===========================================================================
+
+class FellerWarning(UserWarning):
+    """A calibrated Heston parameter set violates the Feller condition 2 kappa theta >= xi^2.
+
+    Emitted once per calibration result (``dlab.calibration.heston``; contract HE3 / FT6), never at
+    ``HestonParams`` construction and never by a pricer (pricing reports the flags in its diagnostics;
+    deviation (19), owner question 16). Sources: catalog HP.C04, MS.C19; Phase 7 contract HE3."""
+
+
+HESTON_PARAM_NAMES = ("kappa", "theta", "xi", "rho", "v0")
+_P_LABEL = "P"
+_PARAM_LABELS = (_MEASURE, _P_LABEL)
+
+
+def _param_scalar(name: str, x) -> float:
+    """One finite real Heston contract term (HE2: NaN, +/-inf, bools, arrays and non-numbers raise
+    ValueError naming ``name``; kappa, theta, xi, rho, v0 are scalars that change the CF tables)."""
+    if isinstance(x, (bool, np.bool_)):
+        raise ValueError(f"{name} must be a real number, not a bool, got {x!r}")
+    if isinstance(x, np.ndarray):
+        if x.ndim != 0:
+            raise ValueError(f"{name} must be a scalar (Heston parameters are not vectorized; "
+                             f"only S, K, T, r, q, right and v0 broadcast), got shape {x.shape}")
+        if x.dtype.kind not in "fiu":
+            raise ValueError(f"{name} must be a real number, got {x!r}")
+        x = x.item()
+    if not isinstance(x, (int, float, np.integer, np.floating)):
+        raise ValueError(f"{name} must be a real number, got {x!r}")
+    v = float(x)
+    if not math.isfinite(v):
+        raise ValueError(f"{name} must be finite (NaN and +/-inf are refused in Heston parameters), "
+                         f"got {v!r}")
+    return v
+
+
+def _check_param_domain(kappa: float, theta: float, xi: float, rho: float, v0: float) -> None:
+    if not kappa > 0.0:
+        raise ValueError(f"kappa must be > 0, got {kappa!r}")
+    if not theta > 0.0:
+        raise ValueError(f"theta must be > 0, got {theta!r}")
+    if not xi >= 0.0:
+        raise ValueError(f"xi must be >= 0, got {xi!r}")
+    if not -1.0 < rho < 1.0:
+        raise ValueError(f"rho must lie in (-1, 1), got {rho!r}")
+    if not v0 > 0.0:
+        raise ValueError(f"v0 must be > 0, got {v0!r}")
+
+
+@dataclass(frozen=True, kw_only=True)
+class HestonParams:
+    """Heston parameter set: a frozen, hashable value type (contract HE2; catalog HP.C12).
+
+    Fields (repo names; ERRATA HP reader flags: ``xi`` is the vol-of-vol, never ``sigma``):
+    kappa (mean-reversion speed, per year, > 0), theta (long-run variance, annualized decimal^2, > 0),
+    xi (vol-of-vol, variance-of-variance per sqrt(year), >= 0), rho (spot / variance correlation, in
+    (-1, 1)), v0 (spot variance, annualized, > 0); ``measure`` "Q-model:heston" (risk-neutral, starred
+    kappa*, theta*: the calibrated set; default) or "P" (after ``to_p``); ``lam`` the vol risk premium
+    lambda of Heston (1993) Eq. 27, required (finite) iff the measure is "P" (lambda is never a fitted or
+    Q-side field: HP §3.1, §7 C2); ``provenance`` free text or None. Every numeric field is stored as a
+    Python float; NaN, +/-inf, bools, arrays and non-numbers raise ValueError naming the field. No
+    warning at construction (calibration builds thousands of candidates; Feller is reported by the
+    ``feller_*`` properties and warned once per fitted result, HE3).
+
+    Eq. 27 (through ``dlab.measures``): kappa* = kappa_P + lambda, theta* = kappa_P theta_P /
+    (kappa_P + lambda); xi, rho, v0 unchanged; kappa theta and so the Feller margin are invariant.
+
+    Tag [R-exact] (Eq. 27 wrappers). Sources: SPEC_heston_pq_box_rates §5 (HestonParams), §3.1, §7 C2;
+    catalog HP.C12; Phase 7 contract HE2.
+    """
+
+    kappa: float
+    theta: float
+    xi: float
+    rho: float
+    v0: float
+    measure: str = _MEASURE
+    lam: float | None = None
+    provenance: str | None = None
+
+    def __post_init__(self) -> None:
+        vals = [_param_scalar(n, getattr(self, n)) for n in HESTON_PARAM_NAMES]
+        _check_param_domain(*vals)
+        for n, v in zip(HESTON_PARAM_NAMES, vals):
+            object.__setattr__(self, n, v)
+        if not isinstance(self.measure, str) or self.measure not in _PARAM_LABELS:
+            raise ValueError(f"measure must be one of {_PARAM_LABELS}, got {self.measure!r}")
+        if self.measure == _P_LABEL:
+            if self.lam is None:
+                raise ValueError("lam (the Eq. 27 vol risk premium) is required when measure is 'P'")
+            object.__setattr__(self, "lam", _param_scalar("lam", self.lam))
+        elif self.lam is not None:
+            raise ValueError("lam must be None for a Q-labelled HestonParams (lambda is never a Q-side "
+                             "or fitted field; use to_p(lam, provenance=...))")
+        if self.provenance is not None and not isinstance(self.provenance, str):
+            raise ValueError(f"provenance must be a str or None, got {self.provenance!r}")
+
+    @property
+    def feller_margin(self) -> float:
+        """2 kappa theta - xi^2 (the same under P and Q: kappa theta and xi are invariant)."""
+        return float(_feller(self.kappa, self.theta, self.xi)[0])
+
+    @property
+    def feller_ok(self) -> bool:
+        """The inclusive rule of ``heston._feller``: margin >= -1e-12 max(2 kappa theta, xi^2)."""
+        return bool(_feller(self.kappa, self.theta, self.xi)[1])
+
+    @property
+    def kappa_minus_rho_xi(self) -> float:
+        """kappa - rho xi: the share-measure mean-reversion speed (< 0: ERRATA HP-18 regime)."""
+        return float(self.kappa - self.rho * self.xi)
+
+    def as_kwargs(self) -> dict[str, float]:
+        """The five model keywords, for ``heston.price``, ``PricerSpec("heston", params=...)`` and
+        ``HestonPricer`` (always all five: the scalar engines' defaults would apply silently)."""
+        return {n: getattr(self, n) for n in HESTON_PARAM_NAMES}
+
+    def replace(self, **changes) -> HestonParams:
+        """A validated copy with ``changes`` applied (unknown names raise TypeError)."""
+        return dataclasses.replace(self, **changes)
+
+    def to_p(self, lam, *, provenance) -> HestonParams:
+        """P-measure parameters given lambda (Eq. 27 through ``measures.heston_q_to_p``):
+        kappa_P = kappa* - lambda, theta_P = kappa* theta* / (kappa* - lambda); xi, rho, v0 unchanged.
+        Needs a Q-labelled instance (ValueError naming measure) and kappa* - lambda > 0 (ValueError
+        naming lam)."""
+        if self.measure != _MEASURE:
+            raise ValueError(f"to_p needs a Q-labelled HestonParams (measure {_MEASURE!r}), "
+                             f"got measure {self.measure!r}")
+        lam = _param_scalar("lam", lam)
+        from .. import measures
+
+        try:
+            out = measures.heston_q_to_p(self.kappa, self.theta, lam)
+        except ValueError as exc:
+            raise ValueError(f"lam = {lam!r} is outside the Eq. 27 domain: {exc}") from None
+        return HestonParams(kappa=out["kappa"], theta=out["theta"], xi=self.xi, rho=self.rho,
+                            v0=self.v0, measure=_P_LABEL, lam=lam, provenance=provenance)
+
+    @classmethod
+    def from_p(cls, *, kappa, theta, lam, xi, rho, v0, provenance) -> HestonParams:
+        """Risk-neutral parameters from P-measure (kappa, theta) and lambda (Eq. 27 through
+        ``measures.heston_p_to_q``): kappa* = kappa + lambda, theta* = kappa theta / (kappa + lambda).
+        The result is Q-labelled with ``lam`` None; kappa + lambda <= 0 raises naming lam."""
+        kappa_p = _param_scalar("kappa", kappa)
+        theta_p = _param_scalar("theta", theta)
+        lam = _param_scalar("lam", lam)
+        _check_param_domain(kappa_p, theta_p, _param_scalar("xi", xi), _param_scalar("rho", rho),
+                            _param_scalar("v0", v0))
+        from .. import measures
+
+        try:
+            out = measures.heston_p_to_q(kappa_p, theta_p, lam)
+        except ValueError as exc:
+            raise ValueError(f"lam = {lam!r} is outside the Eq. 27 domain: {exc}") from None
+        return cls(kappa=out["kappa_star"], theta=out["theta_star"], xi=xi, rho=rho, v0=v0,
+                   provenance=provenance)
+
+
+def _grid_params(params) -> HestonParams:
+    """A Q-labelled HestonParams from ``params`` (a HestonParams, or a duck-typed object exposing
+    kappa, theta, xi, rho, v0; one without ``measure`` counts as Q). "P" raises naming params."""
+    if params is None:
+        raise ValueError("params is required: a Q-labelled HestonParams (kappa, theta, xi, rho, v0)")
+    if isinstance(params, HestonParams):
+        if params.measure != _MEASURE:
+            raise ValueError(f"params is labelled {params.measure!r}: Heston prices need risk-neutral "
+                             f"parameters (measure {_MEASURE!r}); convert with HestonParams.from_p")
+        return params
+    missing = [n for n in HESTON_PARAM_NAMES if not hasattr(params, n)]
+    if missing:
+        raise ValueError(f"params must be a HestonParams or expose {HESTON_PARAM_NAMES}; "
+                         f"{type(params).__name__} lacks {missing}")
+    label = getattr(params, "measure", None)
+    if label is not None and not (isinstance(label, str) and label.startswith("Q")):
+        raise ValueError(f"params is labelled {label!r}: Heston prices need risk-neutral parameters")
+    return HestonParams(**{n: getattr(params, n) for n in HESTON_PARAM_NAMES})
+
+
+def _log_cf_CD(z, tau, kappa, theta, xi, rho):
+    """(C(z), D(z)) with log phi(z) = C + D v0: the algebra of ``_log_cf_x`` (same branches, same
+    operations), split so one table serves every v0 of a T group (HE4). C and D do not depend on v0,
+    S, K, r or q."""
+    z = np.atleast_1d(np.asarray(z, dtype=complex))
+    iz = 1j * z
+    qz = z * (z + 1j)
+    xi2 = xi * xi
+    beta = kappa - rho * xi * iz
+    d = np.sqrt(beta * beta + xi2 * qz)
+    s = beta + d
+    m_dir = beta - d
+    st = np.abs(s) >= np.abs(m_dir)
+    dr = ~st
+    A = np.empty_like(z)
+    D = np.empty_like(z)
+    Lx = np.empty_like(z)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore", under="ignore"):
+        ss = s[st]
+        As = -qz[st] / ss
+        gs = xi2 * As / ss
+        E = _cexpm1(-d[st] * tau)
+        W = qz[st] * E / (ss * ss * (1.0 - gs))
+        w = xi2 * W
+        ratio = np.ones_like(w)
+        nz = w != 0
+        ratio[nz] = _clog1p(w[nz]) / w[nz]
+        A[st] = As
+        Lx[st] = W * ratio
+        D[st] = As * (-E) / (1.0 - gs * (1.0 + E))
+        if np.any(dr):
+            m = m_dir[dr]
+            sd = -xi2 * qz[dr] / m
+            Ad = m / xi2
+            gd = m / sd
+            e = np.exp(-d[dr] * tau)
+            A[dr] = Ad
+            Lx[dr] = np.log((1.0 - gd * e) / (1.0 - gd)) / xi2
+            D[dr] = Ad * (1.0 - e) / (1.0 - gd * e)
+        C = kappa * theta * (A * tau - 2.0 * Lx)
+    return C, D
+
+
+def _cf_tables(u, T, p4):
+    """One CF-table pass (HE4 / HE-G3): C(u), D(u) of both Gil-Pelaez integrands (z = u - i and z = u)
+    on one node set for one (T, kappa, theta, xi, rho)."""
+    C1, D1 = _log_cf_CD(u - 1j, T, *p4)
+    C2, D2 = _log_cf_CD(u, T, *p4)
+    return C1, D1, C2, D2
+
+
+_V_GROUP_MAX = 16          # unique v0 values of a group up to which phi is formed once per v0 (matmul path)
+
+
+def _integrate_tables(k, v, u, wu, tables, cf_check=False, weights=None):
+    """(1/pi) Int Im[e^{iuk} phi_j(u) W_j(u)] / u du per element (j = 1: z = u - i, j = 2: z = u) from
+    cached CF tables (C1, D1, C2, D2), phi_j = exp(C_j + D_j v0). ``weights`` (W1, W2) defaults to 1
+    (prices); (D1, D2) gives d/dv0 and (C1/theta, C2/theta) d/dtheta (HE6). Elements are grouped by
+    exact v0: up to _V_GROUP_MAX unique values phi is formed once per v0 and the strikes go through one
+    sin/cos matrix product; beyond that (bumped v0 per element) the integrand is formed per element.
+    With ``cf_check`` also returns (bound (2,), excess) as ``_integrals``."""
+    C1, D1, C2, D2 = tables
+    W1, W2 = (None, None) if weights is None else weights
+    wr = wu / u
+    n = k.size
+    out = np.full((n, 2), np.nan)
+    excess = np.zeros(2)
+    step = max(1, _CHUNK // max(u.size, 1))
+    vu, inv = np.unique(v, return_inverse=True)
+    inv = np.asarray(inv).reshape(-1)
+    if vu.size <= _V_GROUP_MAX:
+        for m, vm in enumerate(vu):
+            phi1 = np.exp(C1 + D1 * vm)
+            phi2 = np.exp(C2 + D2 * vm)
+            if cf_check:
+                excess = np.maximum(excess, [np.max(np.abs(phi1)) - 1.0, np.max(np.abs(phi2)) - 1.0])
+            if W1 is not None:
+                phi1, phi2 = phi1 * W1, phi2 * W2
+            a = np.stack([wr * phi1.real, wr * phi2.real], axis=1)
+            b = np.stack([wr * phi1.imag, wr * phi2.imag], axis=1)
+            sel = np.flatnonzero(inv == m)
+            for i0 in range(0, sel.size, step):
+                idx = sel[i0:i0 + step]
+                arg = np.outer(k[idx], u)
+                out[idx] = np.sin(arg) @ a + np.cos(arg) @ b
+    else:
+        for i0 in range(0, n, step):
+            sl = slice(i0, i0 + step)
+            vv = v[sl, None]
+            ph = 1j * (k[sl, None] * u[None, :])
+            for j, (C, D, W) in enumerate(((C1, D1, W1), (C2, D2, W2))):
+                L = C[None, :] + D[None, :] * vv
+                if cf_check:
+                    excess[j] = max(excess[j], math.exp(float(np.max(L.real))) - 1.0)
+                f = np.exp(L + ph)
+                if W is not None:
+                    f = f * W[None, :]
+                out[sl, j] = f.imag @ wr
+    out /= np.pi
+    if not cf_check:
+        return out
+    excess = np.maximum(excess, 0.0)
+    return out, excess * (np.sum(wr) / np.pi), float(np.max(excess))
+
+
+def _grid_integrals(k, v, u, wu, T, p4):
+    """``_integrals`` for a T group: one CF-table pass (``_cf_tables``), then the per-element integrals.
+
+    Returns ((n, 2) integrals, CF bound (2,), CF modulus excess, tables)."""
+    tables = _cf_tables(u, T, p4)
+    I, cfb, cfx = _integrate_tables(k, v, u, wu, tables, cf_check=True)
+    return I, cfb, cfx, tables
+
+
+def _grid_adaptive(S, K, T, r, q, v, p4, quad_tol, max_nodes):
+    """``_adaptive`` for one T group (HE4): one node set covers every element.
+
+    u_max is the larger of the ladder choices at the smallest and largest v0 of the group (log |phi| is
+    linear in v0, so the extremes bound the decay; the smallest v0 is the demanding one, ERRATA HP-11,
+    HP-17), the panel width follows max |k| over the group and max |d log phi / du| at both v0
+    extremes (DO-01), the head depth HP-18 (independent of v0). Each refinement is a new node set and
+    so one more CF-table pass for the whole group. Returns (I (n, 2), est (n,), info); info carries the
+    final ``nodes`` (u, w) and their ``tables`` (C1, D1, C2, D2) for the Greek bumps."""
+    k = np.log(S / K) + (r - q) * T
+    n = K.size
+    info = {"n_cf_table_passes": 0, "n_refinements": 0, "cf_modulus_excess": math.nan,
+            "u_max": math.nan, "n_nodes": 0, "nodes": None, "tables": None}
+    nan_out, inf_est = np.full((n, 2), np.nan), np.full(n, np.inf)
+    vmin, vmax = float(np.min(v)), float(np.max(v))
+    pmin, pmax = (*p4, vmin), (*p4, vmax)
+    levels = _head_levels(T, pmin)
+    if levels > _MAX_HEAD_LEVELS:
+        kmrx = p4[0] - p4[3] * p4[2]
+        info["failure"] = (f"|kappa - rho*xi| * T = {-kmrx * T:.4g} is beyond the resolvable HP-18 "
+                           f"range ({_MAX_HEAD_DEFICIT:g})")
+        return nan_out, inf_est, info
+    um_a, tail_a = _choose_umax(T, pmin, quad_tol)
+    um_b, tail_b = (um_a, tail_a) if vmax == vmin else _choose_umax(T, pmax, quad_tol)
+    if um_a is None or um_b is None:
+        info["failure"] = "characteristic function does not decay below tolerance on the u_max ladder"
+        return nan_out, inf_est, info
+    u_max, tail = max(um_a, um_b), max(tail_a, tail_b)
+    rate = _cf_rate(T, pmin, u_max)
+    if vmax != vmin:
+        rate = max(rate, _cf_rate(T, pmax, u_max))
+    kmax = float(np.max(np.abs(k))) if n else 0.0
+    h_target = _PANEL_PHASE / max(kmax + rate, 1e-300)
+    edges = _initial_edges(u_max, h_target, max_nodes, levels)
+    u, w = _nodes(edges)
+    I, cfb, cfx, tables = _grid_integrals(k, v, u, w, T, p4)
+    passes = 1
+    scale_q, scale_r = S * np.exp(-q * T), K * np.exp(-r * T)
+    est = inf_est
+    n_ref = 0
+    while n_ref < _MAX_REFINE:
+        fine = _split(edges)
+        if _N_GL * (fine.size - 1) > max_nodes:
+            break
+        uf, wf = _nodes(fine)
+        If, cfb_f, cfx_f, tables_f = _grid_integrals(k, v, uf, wf, T, p4)
+        passes += 1
+        n_ref += 1
+        dI = np.abs(If - I)
+        cfb, cfx = np.maximum(cfb, cfb_f), max(cfx, cfx_f)
+        est = (scale_q * (dI[:, 0] + cfb[0]) + scale_r * (dI[:, 1] + cfb[1])
+               + tail * (scale_q + scale_r))
+        edges, u, w, I, tables = fine, uf, wf, If, tables_f
+        if np.all(est <= quad_tol * (scale_q + scale_r)):
+            break
+    info.update(n_cf_table_passes=passes, n_refinements=n_ref, cf_modulus_excess=cfx,
+                u_max=float(u_max), n_nodes=int(u.size), head_levels=levels, nodes=(u, w), tables=tables)
+    return I, est, info
+
+
+def _int_var_cells(kappa, theta, v0, T):
+    """``_int_var`` per cell (arrays v0, T > 0)."""
+    kt = kappa * T
+    small = kt <= 1e-10
+    frac = np.where(small, 1.0 - 0.5 * kt, -np.expm1(-kt) / np.where(small, 1.0, kt))
+    return theta * T + (v0 - theta) * T * frac
+
+
+def _grid_right(right):
+    """(is_call bool array, input ndim) from a string or an array of strings."""
+    if isinstance(right, str):
+        check_right(right)
+        return np.asarray(right == "call"), 0
+    try:
+        ra = np.asarray(right)
+    except (TypeError, ValueError):
+        raise ValueError(f"right must be 'call' or 'put' (or an array of them), got {right!r}") from None
+    if ra.dtype.kind not in "UO":
+        raise ValueError(f"right must be 'call' or 'put' (or an array of them), got {right!r}")
+    for val in set(ra.ravel().tolist()):
+        if not isinstance(val, str):
+            raise ValueError(f"right must be 'call' or 'put', got {val!r}")
+        check_right(val)
+    return ra == "call", ra.ndim
+
+
+#: sensitivity units of the grid engine: ``_UNITS`` plus the Phase 7 extras (HE5; ERRATA HP-28, GV-02)
+_GRID_UNITS = {
+    **_UNITS,
+    "epsilon": "dV/dq per 1.00 of dividend yield (r held fixed); analytic -tau S delta",
+    "rho_b": "dV/db with r and q shifted together (carry b = r - q fixed): -tau V, per 1.00 of rate "
+             "(ERRATA GV-02)",
+    "d_sqrt_theta": "dV/d(sqrt theta) per 1.00 of long-run vol sqrt(theta) (= 2 sqrt(theta) dtheta)",
+    "parallel_var": "dV per 1.00 of variance added to both v0 and theta (= dv0 + dtheta; raises "
+                    "E^Q[Int v dt] by exactly dv tau)",
+    "parallel_vol": "dV per 1.00 of vol added to both sqrt(v0) and sqrt(theta) (= 2 sqrt(v0) dv0 + "
+                    "2 sqrt(theta) dtheta)",
+}
+_GRID_EXTRAS = ("dv0", "dtheta", "dxi", "drho", "dkappa", "rho_b", "d_sqrt_theta", "parallel_var",
+                "parallel_vol")
+_GREEK_KEYS = ("delta", "gamma", "vega", "theta", "rho", "epsilon", "dv0", "dtheta", "dxi", "drho", "dkappa")
+
+
+def _bump_cells(x, h, lower=None, upper=None):
+    """Vectorized ``central_bump``: (up, dn, width) with legs clipped to [lower, upper]."""
+    up, dn = x + h, x - h
+    if upper is not None:
+        up = np.minimum(up, upper)
+    if lower is not None:
+        dn = np.maximum(dn, lower)
+    return up, dn, up - dn
+
+
+def _assemble_cells(S, K, T, r, q, is_call, I):
+    """Gil-Pelaez assembly per element (T scalar or array)."""
+    dq, dr = np.exp(-q * T), np.exp(-r * T)
+    call = S * dq * (0.5 + I[:, 0]) - K * dr * (0.5 + I[:, 1])
+    put = K * dr * (0.5 - I[:, 1]) - S * dq * (0.5 - I[:, 0])
+    return np.where(is_call, call, put)
+
+
+def _xi0_cells(S, K, T, r, q, v, kappa, theta, is_call):
+    """xi = 0: Black-Scholes at the deterministic average variance per element. Returns (price, d1)."""
+    sd = np.sqrt(np.maximum(_int_var_cells(kappa, theta, v, T), 0.0))
+    lk = np.log(S / K) + (r - q) * T
+    d1 = lk / sd + 0.5 * sd
+    d2 = d1 - sd
+    dq, dr = np.exp(-q * T), np.exp(-r * T)
+    call = S * dq * ndtr(d1) - K * dr * ndtr(d2)
+    put = K * dr * ndtr(-d2) - S * dq * ndtr(-d1)
+    return np.where(is_call, call, put), d1
+
+
+def _bump_schedule(S, T, v, p4):
+    """The bump steps of ``heston._greeks`` (HE5): per element for S, v0, r; shared for T and the
+    scalar parameters. Returns a dict of (up, dn, width)."""
+    kappa, theta, xi, rho = p4
+    hS = S * np.minimum(1e-4, 1e-2 * np.sqrt(_int_var_cells(kappa, theta, v, T)))
+    sv = np.sqrt(v)
+    return {
+        "S": _bump_cells(S, hS, lower=0.5 * S),
+        "sqrt_v0": _bump_cells(sv, 1e-3 * sv, lower=0.5 * sv),
+        "T": central_bump(T, 1e-3 * T, lower=0.5 * T),          # h_T = 1e-3 T <= 0.01 T (MS-27)
+        "r": None,                                               # filled per call (needs r)
+        "v0": _bump_cells(v, np.minimum(1e-4, 1e-2 * v), lower=0.5 * v),
+        "theta": central_bump(theta, min(1e-4, 1e-2 * theta), lower=0.5 * theta),
+        # absolute floor 1e-6 (review r8[5]); below it the lower leg sits at xi = 0
+        "xi": central_bump(xi, max(min(1e-4, 1e-2 * xi), _XI_STEP_FLOOR), lower=0.0),
+        "rho": central_bump(rho, min(1e-4, 0.25 * (1.0 - abs(rho))), lower=-1.0 + 0.5 * (1.0 + rho),
+                            upper=1.0 - 0.5 * (1.0 - rho)),
+        "kappa": central_bump(kappa, min(1e-4, 1e-2 * kappa), lower=0.5 * kappa),
+    }
+
+
+def _bumped_greeks(V, S, T, r, q, v, p4, px, delta):
+    """Central differences of the value function ``V(S=, T=, r=, v=, p4=)`` (HE5); delta analytic."""
+    kappa, theta, xi, rho = p4
+    b = _bump_schedule(S, T, v, p4)
+    s_up, s_dn, _ = b["S"]
+    hu, hd = s_up - S, S - s_dn
+    gamma = 2.0 * ((V(S=s_up) - px) / hu - (px - V(S=s_dn)) / hd) / (hu + hd)
+    a_, b_, w_ = b["sqrt_v0"]
+    vega = (V(v=a_ * a_) - V(v=b_ * b_)) / w_
+    a_, b_, w_ = b["T"]
+    theta_g = -(V(T=a_) - V(T=b_)) / w_
+    a_, b_, w_ = _bump_cells(r, 1e-4)
+    rho_g = (V(r=a_) - V(r=b_)) / w_
+    a_, b_, w_ = b["v0"]
+    dv0 = (V(v=a_) - V(v=b_)) / w_
+    out = {"delta": delta, "gamma": gamma, "vega": vega, "theta": theta_g, "rho": rho_g,
+           "epsilon": -T * S * delta, "dv0": dv0}
+    for name, i in (("dtheta", 1), ("dxi", 2), ("drho", 3), ("dkappa", 0)):
+        a_, b_, w_ = b[{1: "theta", 2: "xi", 3: "rho", 0: "kappa"}[i]]
+        up, dn = list(p4), list(p4)
+        up[i], dn[i] = a_, b_
+        out[name] = (V(p4=tuple(up)) - V(p4=tuple(dn))) / w_
+    return out
+
+
+def _group_greeks_cf(S, K, T, r, q, v, is_call, p4, nodes, tables, I, px, ctr):
+    """HE5 Greeks of one T group on its base nodes. The CF tables are reused for the S, r, q and v0
+    bumps (log phi = C + D v0 does not depend on S, K, r, q); T and each of kappa, theta, xi, rho cost two
+    table passes (up and down legs): 10 per group, counted in ``ctr``."""
+    u, w = nodes
+
+    def V(S=S, T=T, r=r, v=v, p4=p4):
+        if T == T0 and p4 is P0:
+            tabs = tables
+        else:
+            tabs = _cf_tables(u, T, p4)
+            ctr[0] += 1
+        k = np.log(S / K) + (r - q) * T
+        return _assemble_cells(S, K, T, r, q, is_call, _integrate_tables(k, v, u, w, tabs))
+
+    T0, P0 = T, p4
+    dq = np.exp(-q * T)
+    delta = np.where(is_call, dq * (0.5 + I[:, 0]), -dq * (0.5 - I[:, 0]))
+    return _bumped_greeks(V, S, T, r, q, v, p4, px, delta)
+
+
+def _group_greeks_xi0(S, K, T, r, q, v, is_call, p4, px, quad_tol, max_nodes, ctr):
+    """HE5 Greeks of one T group at xi = 0: the Black-Scholes closed form for every leg except the upper
+    xi leg (xi = 1e-6), which is solved adaptively; its lower leg (xi = 0) is integrated on the SAME
+    nodes (the CF is exact and cancellation-free at xi = 0), so quadrature errors cancel in dxi."""
+    kappa, theta, xi, rho = p4
+
+    def V(S=S, T=T, r=r, v=v, p4=p4):
+        return _xi0_cells(S, K, T, r, q, v, p4[0], p4[1], is_call)[0]
+
+    _, d1 = _xi0_cells(S, K, T, r, q, v, kappa, theta, is_call)
+    dq = np.exp(-q * T)
+    delta = np.where(is_call, dq * ndtr(d1), -dq * ndtr(-d1))
+    out = _bumped_greeks(V, S, T, r, q, v, p4, px, delta)
+    # dxi: one-sided at xi = 0+ (upper leg adaptive, lower leg on its nodes)
+    up, _, width = central_bump(0.0, _XI_STEP_FLOOR, lower=0.0)
+    pu = (kappa, theta, up, rho)
+    I_u, est, info = _grid_adaptive(S, K, T, r, q, v, pu, quad_tol, max_nodes)
+    ctr[0] += info["n_cf_table_passes"]
+    if info["nodes"] is None:
+        out["dxi"] = np.full(S.size, np.nan)
+        return out
+    u, w = info["nodes"]
+    tabs0 = _cf_tables(u, T, (kappa, theta, 0.0, rho))
+    ctr[0] += 1
+    k = np.log(S / K) + (r - q) * T
+    I_0 = _integrate_tables(k, v, u, w, tabs0)
+    scale = S * np.exp(-q * T) + K * np.exp(-r * T)
+    d = (_assemble_cells(S, K, T, r, q, is_call, I_u) - _assemble_cells(S, K, T, r, q, is_call, I_0)) / width
+    out["dxi"] = np.where(est <= _hard_tol(quad_tol) * scale, d, np.nan)
+    return out
+
+
+def _analytic_cf_derivs(S, K, T, r, q, v, nodes, tables, theta):
+    """dV/dv0 and dV/dtheta from d log phi / dv0 = D and d log phi / dtheta = C / theta on the base nodes
+    (HE6; the same for calls and puts)."""
+    u, w = nodes
+    C1, D1, C2, D2 = tables
+    k = np.log(S / K) + (r - q) * T
+    dq, dr = np.exp(-q * T), np.exp(-r * T)
+    Iv = _integrate_tables(k, v, u, w, tables, weights=(D1, D2))
+    It = _integrate_tables(k, v, u, w, tables, weights=(C1 / theta, C2 / theta))
+    return S * dq * Iv[:, 0] - K * dr * Iv[:, 1], S * dq * It[:, 0] - K * dr * It[:, 1]
+
+
+def _grid_core(S, K, T, r, q, right, params, v0, greeks, quad_tol, max_nodes, *, analytic=False):
+    """The engine behind ``price_grid`` and ``vega_report``: validation, broadcasting and the per-T-group
+    solves. Returns a dict with flat arrays (``px``, ``est``, ``conv``, ``greeks`` dict or None,
+    ``dv0_analytic`` / ``dtheta_analytic`` when asked), ``diag``, ``shape``, ``scalar`` and inputs."""
+    p = _grid_params(params)
+    if not isinstance(greeks, (bool, np.bool_)):
+        raise ValueError(f"greeks must be a bool, got {greeks!r}")
+    greeks = bool(greeks)
+    if (isinstance(quad_tol, (bool, np.bool_)) or not isinstance(quad_tol, (int, float, np.floating))
+            or not 0.0 < quad_tol <= 1e-4):
+        raise ValueError(f"quad_tol must be in (0, 1e-4], got {quad_tol!r}")
+    quad_tol = float(quad_tol)
+    max_nodes = _check_count("max_nodes", max_nodes, 8 * _N_GL)
+
+    arrs = {n: as_real_array(x, n) for n, x in (("S", S), ("K", K), ("T", T), ("r", r), ("q", q))}
+    check_lognormal_inputs(S=arrs["S"], K=arrs["K"], T=arrs["T"], r=arrs["r"], q=arrs["q"])
+    is_call, right_ndim = _grid_right(right)
+    if v0 is None:
+        v_arr = np.asarray(p.v0, dtype=float)
+        scalar = all_scalar(*arrs.values()) and right_ndim == 0
+    else:
+        v_arr = as_real_array(v0, "v0")
+        check_finite_or_nan(v0=v_arr)
+        with np.errstate(invalid="ignore"):
+            if np.any(v_arr <= 0.0):
+                raise ValueError("v0 must be > 0 (NaN marks a missing cell)")
+        scalar = all_scalar(*arrs.values(), v_arr) and right_ndim == 0
+    shape = np.broadcast_shapes(*(np.shape(a) for a in (*arrs.values(), is_call, v_arr)))
+    Sb, Kb, Tb, rb, qb = (np.broadcast_to(a, shape).astype(float).ravel() for a in arrs.values())
+    cb = np.broadcast_to(is_call, shape).ravel()
+    vb = np.broadcast_to(v_arr, shape).astype(float).ravel()
+    n = Sb.size
+
+    kappa, theta, xi, rho = p.kappa, p.theta, p.xi, p.rho
+    p4 = (kappa, theta, xi, rho)
+    feller, feller_ok = _feller(kappa, theta, xi)
+    kmrx = kappa - rho * xi
+    diag = {
+        "engine": "grid", "model": "heston_cf", "measure": _MEASURE, "method": "gil_pelaez_p1p2",
+        "quadrature": "closed_form_bs_xi0" if xi == 0.0 else "adaptive_composite_gauss_legendre",
+        "feller_2kt_minus_xi2": feller, "feller_satisfied": feller_ok,
+        "kappa_minus_rho_xi": kmrx, "kappa_minus_rho_xi_negative": bool(kmrx < 0.0),
+        "vega_kind": _VEGA_KIND, "sensitivity_units": dict(_GRID_UNITS), "warnings": [],
+        "quad_tol": quad_tol, "quad_nan_threshold": _hard_tol(quad_tol),
+        "n_cf_table_passes": 0, "n_refinements": {}, "u_max": {}, "n_nodes": {},
+        "cf_modulus_excess": math.nan,
+    }
+    if kmrx < 0.0:
+        diag["warnings"].append(
+            f"kappa - rho*xi = {kmrx:.6g} < 0: share-measure variance has negative mean reversion and "
+            "the P1 integrand peaks sharply near u ~ exp(-|kappa - rho*xi| T) (ERRATA HP-18); resolved "
+            "by deeper graded head panels, check quad_error_estimate")
+
+    px = np.full(n, np.nan)
+    est = np.full(n, np.nan)
+    conv = np.zeros(n, dtype=bool)
+    G = {key: np.full(n, np.nan) for key in _GREEK_KEYS} if greeks else None
+    an_v = np.full(n, np.nan) if analytic else None
+    an_t = np.full(n, np.nan) if analytic else None
+    ctr = [0]
+    live = ~(np.isnan(Sb) | np.isnan(Kb) | np.isnan(Tb) | np.isnan(rb) | np.isnan(qb) | np.isnan(vb))
+    sign = np.where(cb, 1.0, -1.0)
+
+    expiry = live & (Tb <= _T_EXPIRY)
+    if np.any(expiry):
+        px[expiry] = np.maximum(sign[expiry] * (Sb[expiry] - Kb[expiry]), 0.0)
+        est[expiry], conv[expiry] = 0.0, True
+        if greeks:
+            e = np.flatnonzero(expiry)
+            diff = sign[e] * (Sb[e] - Kb[e])
+            at_k = Sb[e] == Kb[e]
+            itm = np.where(diff > 0, 1.0, np.where(at_k, 0.5, 0.0))
+            G["delta"][e] = sign[e] * itm
+            G["gamma"][e] = np.where(at_k, np.nan, 0.0)
+            for key in ("vega", "rho", "epsilon", "dv0", "dtheta", "dxi", "drho", "dkappa"):
+                G[key][e] = 0.0
+            diag["warnings"].append("theta is undefined at expiry: reported as NaN")
+            if np.any(at_k):
+                diag["warnings"].append(
+                    f"T = 0 at S = K ({int(np.count_nonzero(at_k))} cell(s)): gamma is a Dirac mass at the "
+                    "payoff kink and is reported as NaN (R2); delta uses the half convention")
+        if analytic:
+            an_v[expiry], an_t[expiry] = 0.0, 0.0
+    zero_s = live & ~expiry & (Sb == 0.0)
+    if np.any(zero_s):
+        z = np.flatnonzero(zero_s)
+        dr0 = np.exp(-rb[z] * Tb[z])
+        px[z] = np.where(cb[z], 0.0, Kb[z] * dr0)
+        est[z], conv[z] = 0.0, True
+        if greeks:
+            G["delta"][z] = np.where(cb[z], 0.0, -np.exp(-qb[z] * Tb[z]))
+            G["theta"][z] = np.where(cb[z], 0.0, rb[z] * Kb[z] * dr0)
+            G["rho"][z] = np.where(cb[z], 0.0, -Tb[z] * Kb[z] * dr0)
+            for key in ("gamma", "vega", "epsilon", "dv0", "dtheta", "dxi", "drho", "dkappa"):
+                G[key][z] = 0.0
+        if analytic:
+            an_v[z], an_t[z] = 0.0, 0.0
+    rest = np.flatnonzero(live & ~expiry & ~zero_s)
+
+    if rest.size and xi == 0.0:
+        T_rest = Tb[rest]
+        for t in np.unique(T_rest):
+            g = rest[T_rest == t]
+            t = float(t)
+            s_, k_, r_, q_, v_, c_ = Sb[g], Kb[g], rb[g], qb[g], vb[g], cb[g]
+            val, d1 = _xi0_cells(s_, k_, t, r_, q_, v_, kappa, theta, c_)
+            px[g] = val
+            est[g], conv[g] = 0.0, True
+            if greeks:
+                gg = _group_greeks_xi0(s_, k_, t, r_, q_, v_, c_, p4, val, quad_tol, max_nodes, ctr)
+                for key in _GREEK_KEYS:
+                    G[key][g] = gg[key]
+            if analytic:
+                sd = np.sqrt(_int_var_cells(kappa, theta, v_, t))
+                vega_bs = s_ * np.exp(-q_ * t) * np.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
+                dvbar = vega_bs * math.sqrt(t) / (2.0 * sd / math.sqrt(t))     # dV/d(vbar)
+                w0 = -math.expm1(-kappa * t) / (kappa * t) if kappa * t > 1e-10 else 1.0 - 0.5 * kappa * t
+                an_v[g], an_t[g] = dvbar * w0, dvbar * (1.0 - w0)
+    elif rest.size:
+        failures, unconverged, cf_max = [], 0, 0.0
+        T_rest = Tb[rest]
+        for t in np.unique(T_rest):
+            g = rest[T_rest == t]
+            t = float(t)
+            s_, k_, r_, q_, v_, c_ = Sb[g], Kb[g], rb[g], qb[g], vb[g], cb[g]
+            I, e, info = _grid_adaptive(s_, k_, t, r_, q_, v_, p4, quad_tol, max_nodes)
+            ctr[0] += info["n_cf_table_passes"]
+            diag["n_refinements"][t] = int(info["n_refinements"])
+            diag["u_max"][t] = info["u_max"]
+            diag["n_nodes"][t] = info["n_nodes"]
+            if math.isfinite(info["cf_modulus_excess"]):
+                cf_max = max(cf_max, info["cf_modulus_excess"])
+            scale = s_ * np.exp(-q_ * t) + k_ * np.exp(-r_ * t)
+            bad = ~(e <= _hard_tol(quad_tol) * scale)
+            val = _assemble_cells(s_, k_, t, r_, q_, c_, I)
+            val[bad] = np.nan
+            px[g] = val
+            est[g] = e
+            ok = ~bad & (e <= quad_tol * scale)
+            conv[g] = ok
+            if "failure" in info:
+                failures.append(f"T = {t:.6g}: {info['failure']}")
+            unconverged += int(np.count_nonzero(~ok))
+            fin = np.flatnonzero(~bad)
+            if fin.size and info["nodes"] is not None and (greeks or analytic):
+                gi = g[fin]
+                args = (s_[fin], k_[fin], t, r_[fin], q_[fin], v_[fin])
+                if greeks:
+                    gg = _group_greeks_cf(*args, c_[fin], p4, info["nodes"], info["tables"], I[fin],
+                                          val[fin], ctr)
+                    for key in _GREEK_KEYS:
+                        G[key][gi] = gg[key]
+                if analytic:
+                    an_v[gi], an_t[gi] = _analytic_cf_derivs(*args, info["nodes"], info["tables"], theta)
+        diag["cf_modulus_excess"] = cf_max
+        for f in failures:
+            diag["warnings"].append(f"{f}: every cell of that T group is NaN")
+        if unconverged:
+            diag["warnings"].append(
+                f"quadrature did not reach quad_tol={quad_tol:g} within max_nodes={max_nodes} on "
+                f"{unconverged} cell(s); cells above the NaN threshold {_hard_tol(quad_tol):g}*(S e^-qT "
+                "+ K e^-rT) are NaN (see quad_error_estimate)")
+        if cf_max > _CF_EXCESS_WARN:
+            diag["warnings"].append(
+                f"characteristic function evaluation error detected: max |phi| - 1 = {cf_max:.3g} > 0 "
+                "on the quadrature nodes; its bound is included in quad_error_estimate")
+
+    diag["n_cf_table_passes"] = int(ctr[0])
+    nan_px = np.isnan(px)
+    diag["nan_cells"] = int(np.count_nonzero(nan_px))
+    if greeks:
+        for key in _GREEK_KEYS:
+            G[key][nan_px] = np.nan
+        diag["greeks_nodes"] = "same quadrature nodes as the base price"
+    return {"px": px, "est": est, "conv": conv, "G": G, "an_v": an_v, "an_t": an_t, "diag": diag,
+            "shape": shape, "scalar": bool(scalar), "S": Sb, "K": Kb, "T": Tb, "r": rb, "q": qb, "v": vb,
+            "is_call": cb, "params": p}
+
+
+def _grid_extras(G, px, T, v, theta):
+    """The HE5 extras dict from the raw Greek arrays (flat)."""
+    st = math.sqrt(theta)
+    return {"dv0": G["dv0"], "dtheta": G["dtheta"], "dxi": G["dxi"], "drho": G["drho"],
+            "dkappa": G["dkappa"], "rho_b": -T * px, "d_sqrt_theta": 2.0 * st * G["dtheta"],
+            "parallel_var": G["dv0"] + G["dtheta"],
+            "parallel_vol": 2.0 * np.sqrt(v) * G["dv0"] + 2.0 * st * G["dtheta"]}
+
+
+def price_grid(S, K, T, r, q=0.0, right="call", *, params, v0=None, greeks=False, quad_tol=_QUAD_TOL,
+               max_nodes=_MAX_NODES) -> PricingResult:
+    """Heston European prices (and opt-in Greeks) on a broadcast grid, with characteristic-function caching.
+
+    Broadcasts S, K, T, r, q, ``right`` (a string or an array of strings) and an optional ``v0``
+    override (array OK; default ``params.v0``) to one shape (R1: all-0-d input gives Python floats,
+    any ndim >= 1 input arrays of the broadcast shape). kappa, theta, xi, rho come from ``params`` (a
+    Q-labelled ``HestonParams``, or a duck-typed object with those attributes and no "P" label; a "P"
+    HestonParams raises ValueError naming params) and stay scalar: they change the CF tables.
+
+    Engine (HE4; the quadrature of ``heston.price``, module docstring, run once per T group): log phi =
+    C(u) + D(u) v0 with C, D independent of v0, S, K, r, q. Per unique T one node set covers every
+    element of the group (u_max from the v0 extremes, panel width from max |k| and max |d log phi/du|
+    over the group, head depth by HP-18); the tables C, D of both integrands are computed once per
+    (T, node set) and reused by every S, K, r, q, v0 of the group. Each adaptive doubling is a new node
+    set and one more table pass for the whole group: ``diagnostics["n_refinements"][T]``; the pass count
+    never scales with the element count. Per-element error estimate, NaN screening at max(1e-7,
+    quad_tol)(S e^{-qT} + K e^{-rT}), the xi = 0 Black-Scholes branch (average variance per v0), the
+    T <= 1e-12 payoff and the S = 0 limits are those of ``heston.price``. No cross-call cache.
+
+    Greeks (``greeks=True``; HE5, raw calculus as ``heston.price``): delta analytic (e^{-qT} P1; put
+    -e^{-qT}(1 - P1)); gamma, theta (dV/dt per calendar year), rho (dV/dr, q fixed), vega = dV/d sqrt(v0)
+    (``vega_kind = "sqrt_v0"``) and the extras dv0, dtheta, dxi, drho, dkappa by central bumps on the
+    base nodes (h = min(h_abs, 1% of the parameter), the actual step as denominator, xi floor 1e-6,
+    theta step 1e-3 T; ERRATA MS-27). The S, r, q and v0 bumps reuse the group's CF tables; T and each of
+    kappa, theta, xi, rho cost two table passes (10 per T group). New in Phase 7: ``GreekVector.epsilon``
+    = dV/dq = -tau S delta (analytic; the identity rho_r + epsilon = -tau V holds up to the rho bump's
+    error) and the extras ``rho_b`` = -tau V (GV-02), ``d_sqrt_theta`` = 2 sqrt(theta) dtheta,
+    ``parallel_var`` = dv0 + dtheta, ``parallel_vol`` = 2 sqrt(v0) dv0 + 2 sqrt(theta) dtheta; units in
+    ``diagnostics["sensitivity_units"]`` (HP-28). At xi = 0 every leg is the closed form except the
+    upper xi leg (xi = 1e-6, adaptive; its xi = 0 partner is integrated on the same nodes): dxi is the
+    one-sided derivative at xi = 0+. At T <= 1e-12 gamma at S = K is NaN with a warning (R2) and theta
+    is NaN; a NaN-priced cell has NaN Greeks.
+
+    Diagnostics: engine "grid", quad_converged (per cell: estimate <= quad_tol x scale; False on NaN
+    cells), quad_error_estimate (per cell, currency per share; NaN on NaN-input cells, 0 on closed-form
+    cells), n_cf_table_passes (every ``_cf_tables`` evaluation of the call, Greek legs included),
+    n_refinements, u_max and n_nodes (mappings T -> value), nan_cells, feller_2kt_minus_xi2,
+    feller_satisfied, kappa_minus_rho_xi (+ _negative), vega_kind, sensitivity_units, warnings. Pricing
+    never emits ``FellerWarning`` (HE3). Measure "Q-model:heston", model_id "heston".
+
+    Input policy: +/-inf raises ValueError naming the argument, bools and non-numbers too; S >= 0,
+    K > 0, T >= 0, v0 > 0; NaN propagates cell by cell.
+
+    Tag [M]. Sources: SPEC_heston_pq_box_rates §3.8, §9 Group 1; IMPLEMENTATION_PLAN §4 Phase 7 bullet 2;
+    catalog HP.C01, HP.C02 (gaps c, d), HP.C08; Phase 7 contract HE4, HE5; ERRATA HP-11, HP-13, HP-17,
+    HP-18, HP-28, HP-33, DO-01, GV-02, MS-27.
+    Limitations: the elements of a T group share one node set, so a group mixing very deep and near
+    strikes pays the deepest strike's panel width for all; v0 values are grouped exactly (one phi
+    evaluation per unique v0 per pass, per element beyond 16 unique values); Greeks are finite
+    differences on the base nodes and inherit the price accuracy; worthless options can come back
+    O(1e-14 S) negative (HP-33).
+    """
+    out = _grid_core(S, K, T, r, q, right, params, v0, greeks, quad_tol, max_nodes)
+    shape, scalar, diag = out["shape"], out["scalar"], out["diag"]
+    diag["quad_converged"] = out["conv"].reshape(shape)
+    diag["quad_error_estimate"] = out["est"].reshape(shape)
+    gv = None
+    if out["G"] is not None:
+        G = {k_: v_.reshape(shape) for k_, v_ in out["G"].items()}
+        extras = _grid_extras(out["G"], out["px"], out["T"], out["v"], out["params"].theta)
+        gv = GreekVector(delta=G["delta"], gamma=G["gamma"], vega=G["vega"], theta=G["theta"],
+                         rho=G["rho"], extras=extras, epsilon=G["epsilon"], vega_kind=_VEGA_KIND)
+        if not scalar:
+            gv.extras = {k_: v_.reshape(shape) for k_, v_ in extras.items()}
+    res = PricingResult(out["px"].reshape(shape), gv, diagnostics=diag, measure=_MEASURE, model_id="heston")
+    return finalize(res, scalar, shape=None if scalar else shape,
+                    diagnostics_keys=("quad_converged", "quad_error_estimate"))
+
+
+# ---------------------------------------------------------------------------
+# HE6 four-way vega report, HE7 Forde-Jacquier limit
+# ---------------------------------------------------------------------------
+
+_REPORT_FIELDS = ("price", "dv0", "dtheta", "drho", "dxi", "dkappa", "vega_sqrt_v0", "d_sqrt_theta",
+                  "parallel_var", "parallel_vol", "epsilon", "rho_r", "rho_b", "model_iv",
+                  "bs_vega_at_model_iv")
+_REPORT_UNITS = {
+    "price": "currency per share",
+    "dv0": _UNITS["dv0"],
+    "dtheta": _UNITS["dtheta"],
+    "drho": _UNITS["drho"],
+    "dxi": _UNITS["dxi"],
+    "dkappa": _UNITS["dkappa"],
+    "vega_sqrt_v0": _UNITS["vega"],
+    "d_sqrt_theta": _GRID_UNITS["d_sqrt_theta"],
+    "parallel_var": _GRID_UNITS["parallel_var"],
+    "parallel_vol": _GRID_UNITS["parallel_vol"],
+    "epsilon": _GRID_UNITS["epsilon"],
+    "rho_r": _UNITS["rho"],
+    "rho_b": _GRID_UNITS["rho_b"],
+    "model_iv": "Black-Scholes implied vol of the Heston price, decimal per year (label Q-model:heston, "
+                "GP-27)",
+    "bs_vega_at_model_iv": "dBS/dsigma per 1.00 of implied vol at the Heston-implied vol (vega_kind "
+                           "'sigma'; a separate field, never GreekVector.vega)",
+}
+_REPORT_VEGA_KINDS = {f: None for f in _REPORT_FIELDS}
+_REPORT_VEGA_KINDS.update(vega_sqrt_v0=_VEGA_KIND, bs_vega_at_model_iv="sigma")
+
+
+def _ro_array(x):
+    a = np.array(x, dtype=float, copy=True)
+    a.setflags(write=False)
+    return a
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class HestonVegaReport:
+    """The four-way Heston vega {dV/dv0, dV/dtheta*, dV/drho, dV/dxi} plus dV/dkappa*, vega_sqrt_v0,
+    d_sqrt_theta, parallel_var, parallel_vol, epsilon, rho_r, rho_b, and (opt-in) the Heston-implied vol
+    and the Black-Scholes vega at it (contract HE6). Fields follow R1 over the broadcast inputs (Python
+    floats for all-scalar input, read-only arrays otherwise); ``units`` (text per field, HP-28) and
+    ``vega_kinds`` (``"sqrt_v0"`` for vega_sqrt_v0, ``"sigma"`` for bs_vega_at_model_iv, None for the
+    others: they are not ``GreekVector.vega`` kinds) are read-only mappings. Measure "Q-model:heston".
+    ``diagnostics`` carries the grid diagnostics plus ``dv0_analytic`` / ``dtheta_analytic`` (the CF
+    derivatives on the same nodes) and their maximum gaps to the bumped values."""
+
+    price: Any
+    dv0: Any
+    dtheta: Any
+    drho: Any
+    dxi: Any
+    dkappa: Any
+    vega_sqrt_v0: Any
+    d_sqrt_theta: Any
+    parallel_var: Any
+    parallel_vol: Any
+    epsilon: Any
+    rho_r: Any
+    rho_b: Any
+    model_iv: Any
+    bs_vega_at_model_iv: Any
+    units: Mapping[str, str]
+    vega_kinds: Mapping[str, str | None]
+    measure: str = _MEASURE
+    diagnostics: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+
+
+def _out(x, scalar, shape):
+    return float(np.asarray(x).reshape(-1)[0]) if scalar else _ro_array(np.asarray(x).reshape(shape))
+
+
+def vega_report(S, K, T, r, q=0.0, right="call", *, params, include_bs_vega=False,
+                quad_tol=_QUAD_TOL) -> HestonVegaReport:
+    """Four-way Heston vega report (contract HE6; SPEC_heston_pq_box_rates §3.8 "four-way vega").
+
+    One ``price_grid(..., greeks=True)`` solve (same broadcasting, R1, input policy and node sets): dv0 =
+    dV/dv0, dtheta = dV/dtheta*, drho = dV/drho, dxi = dV/dxi (the spec's four-way vega), dkappa =
+    dV/dkappa*, vega_sqrt_v0 = dV/d sqrt(v0) (the ``GreekVector.vega`` of the grid, kind "sqrt_v0"),
+    d_sqrt_theta = 2 sqrt(theta) dtheta, parallel_var = dv0 + dtheta, parallel_vol = 2 sqrt(v0) dv0 +
+    2 sqrt(theta) dtheta, epsilon = dV/dq (analytic -tau S delta), rho_r = dV/dr (q fixed), rho_b = -tau V
+    (GV-02). dv0 and dtheta are cross-checked against the analytic CF derivatives on the same nodes
+    (d log phi/dv0 = D, d log phi/dtheta = C/theta): ``diagnostics["dv0_analytic"]``,
+    ``["dtheta_analytic"]`` (closed form at xi = 0). ``include_bs_vega=True`` [X] adds ``model_iv`` (the
+    Black-Scholes implied vol of the Heston price, by ``dlab.vol.implied_vol``; NaN where not invertible,
+    code in ``diagnostics["model_iv_code"]``) and ``bs_vega_at_model_iv`` (BS vega per 1.00 sigma at that
+    vol, kind "sigma"), separately labelled fields that never replace ``GreekVector.vega``; without it
+    both are NaN. No new ``VEGA_KINDS`` entry; display units only through ``dlab.greeks.units``.
+
+    A "P"-labelled ``params`` raises ValueError naming params. Units in ``units`` (carried in the result,
+    HP-28). Tag [M] ([X] for bs_vega_at_model_iv). Sources: SPEC_heston_pq_box_rates §3.8, §6 A5; catalog
+    HP.C08; Phase 7 contract HE5, HE6; P3 / P6 deferrals (four-way vega); ERRATA HP-28, GV-02, GP-27,
+    MS-27.
+    """
+    if not isinstance(include_bs_vega, (bool, np.bool_)):
+        raise ValueError(f"include_bs_vega must be a bool, got {include_bs_vega!r}")
+    out = _grid_core(S, K, T, r, q, right, params, None, True, quad_tol, _MAX_NODES, analytic=True)
+    shape, scalar, diag, G, px = out["shape"], out["scalar"], out["diag"], out["G"], out["px"]
+    ex = _grid_extras(G, px, out["T"], out["v"], out["params"].theta)
+    vals = {"price": px, "dv0": G["dv0"], "dtheta": G["dtheta"], "drho": G["drho"], "dxi": G["dxi"],
+            "dkappa": G["dkappa"], "vega_sqrt_v0": G["vega"], "d_sqrt_theta": ex["d_sqrt_theta"],
+            "parallel_var": ex["parallel_var"], "parallel_vol": ex["parallel_vol"],
+            "epsilon": G["epsilon"], "rho_r": G["rho"], "rho_b": ex["rho_b"]}
+    n = px.size
+    iv = np.full(n, np.nan)
+    bsv = np.full(n, np.nan)
+    if include_bs_vega:
+        from ..vol.implied import implied_vol
+
+        Sb, Kb, Tb, rb, qb = out["S"], out["K"], out["T"], out["r"], out["q"]
+        rights = np.where(out["is_call"], "call", "put")
+        codes = np.full(n, "nan_input", dtype=object)
+        for rt in ("call", "put"):
+            sel = np.flatnonzero(rights == rt)
+            if sel.size == 0:
+                continue
+            ivs, info = implied_vol(px[sel], Sb[sel], Kb[sel], Tb[sel], rb[sel], qb[sel], rt,
+                                    return_info=True)
+            iv[sel] = np.asarray(ivs, dtype=float).reshape(sel.size)
+            bsv[sel] = np.asarray(info["vega"], dtype=float).reshape(sel.size)
+            codes[sel] = np.asarray(info["code"], dtype=object).reshape(sel.size)
+        bsv[np.isnan(iv)] = np.nan
+        diag["model_iv_code"] = codes.reshape(shape) if not scalar else str(codes[0])
+    vals["model_iv"], vals["bs_vega_at_model_iv"] = iv, bsv
+    an_v, an_t = out["an_v"], out["an_t"]
+    with np.errstate(invalid="ignore"):
+        gap_v = np.abs(an_v - G["dv0"])
+        gap_t = np.abs(an_t - G["dtheta"])
+    diag["dv0_analytic"] = _out(an_v, scalar, shape)
+    diag["dtheta_analytic"] = _out(an_t, scalar, shape)
+    diag["dv0_analytic_max_abs_gap"] = float(np.max(gap_v)) if np.any(np.isfinite(gap_v)) else math.nan
+    diag["dtheta_analytic_max_abs_gap"] = float(np.max(gap_t)) if np.any(np.isfinite(gap_t)) else math.nan
+    diag["quad_converged"] = _out(out["conv"].astype(float), scalar, shape) if scalar else \
+        out["conv"].reshape(shape).copy()
+    if scalar:
+        diag["quad_converged"] = bool(out["conv"][0])
+    diag["quad_error_estimate"] = _out(out["est"], scalar, shape)
+    diag["include_bs_vega"] = bool(include_bs_vega)
+    fields = {f: _out(vals[f], scalar, shape) for f in _REPORT_FIELDS}
+    return HestonVegaReport(**fields, units=MappingProxyType(dict(_REPORT_UNITS)),
+                            vega_kinds=MappingProxyType(dict(_REPORT_VEGA_KINDS)), measure=_MEASURE,
+                            diagnostics=MappingProxyType(diag))
+
+
+FJ_CODES = ("ok", "kappa_minus_rho_xi_nonpositive")
+
+
+def long_maturity_atm_vol(params, *, return_info=False):
+    """Forde-Jacquier long-maturity limit of the Heston implied vol (contract HE7; ERRATA MS-02).
+
+    sigma_inf^2 = 8 Lambda*(0) = 4 kappa theta / (a + sqrt(a^2 + xi^2 (1 - rho^2))), a = 2 kappa - rho xi:
+    the cancellation-free form of 4 kappa theta / (xi^2 (1 - rho^2)) [sqrt(a^2 + xi^2 (1 - rho^2)) - a]
+    (Forde and Jacquier 2011; Lambda(p) the limit cumulant function, Lambda* its Legendre transform). The
+    limit is the implied vol of every fixed log-moneyness as T -> infinity; it equals sqrt(theta) only as
+    xi -> 0 and does not depend on v0. It requires kappa - rho xi > 0 (the share-measure variance mean
+    reverts); otherwise NaN with code "kappa_minus_rho_xi_nonpositive". This replaces the spec's "long-T
+    price -> BS(theta*)" (SPEC_DERIVATIVES_LAB §6.7). Never sqrt(theta) for xi > 0.
+
+    ``params``: a Q-labelled ``HestonParams`` or a duck-typed object (no "P" label); a "P" label raises
+    ValueError naming params (the limit is a Q implied vol). Returns a Python float (decimal vol per
+    year), or ``(sigma_inf, info)`` with ``return_info=True``: info has code, sigma_inf_sq,
+    kappa_minus_rho_xi, a, measure "Q-model:heston". Tag [R-exact]. Sources: SPEC_DERIVATIVES_LAB §6.7;
+    SPEC_heston_pq_box_rates §6 A1; catalog HP.C05; ERRATA MS-02.
+    """
+    if not isinstance(return_info, (bool, np.bool_)):
+        raise ValueError(f"return_info must be a bool, got {return_info!r}")
+    p = _grid_params(params)
+    kappa, theta, xi, rho = p.kappa, p.theta, p.xi, p.rho
+    kmrx = kappa - rho * xi
+    a = 2.0 * kappa - rho * xi
+    if kmrx > 0.0:
+        s2 = 4.0 * kappa * theta / (a + math.sqrt(a * a + xi * xi * (1.0 - rho * rho)))
+        sig, code = math.sqrt(s2), "ok"
+    else:
+        s2, sig, code = math.nan, math.nan, "kappa_minus_rho_xi_nonpositive"
+    if not return_info:
+        return sig
+    return sig, {"code": code, "sigma_inf_sq": s2, "kappa_minus_rho_xi": kmrx, "a": a,
+                 "measure": _MEASURE, "formula": "4 kappa theta / (a + sqrt(a^2 + xi^2 (1 - rho^2)))"}
+
+
+# ---------------------------------------------------------------------------
+# HE8 paths with Int v, HE9 variance-reduced Monte Carlo estimators
+# ---------------------------------------------------------------------------
+
+MC_ESTIMATORS = ("plain", "cv_terminal", "conditional", "conditional_cv")
+PATH_STORE = ("terminal", "full")
+_PATH_UNITS = {
+    "times": "years (ACT/365F) from the start of the paths",
+    "S_T": "currency per share",
+    "v_T": "annualized variance (decimal^2), the Euler state (may be negative under full truncation)",
+    "int_v": "Int_0^T v_t^+ dt: annualized variance x years (left point, the scheme's own variance)",
+    "int_sqrt_v_dWv": "Int_0^T sqrt(v_t^+) dW_v: sqrt(variance x years) (sum of sqrt(v_k^+ dt) Z_v,k)",
+    "S": "currency per share",
+    "v": "annualized variance (decimal^2)",
+    "mu": "decimal per year (continuous drift of S)", "r": "decimal per year (continuous)",
+    "q": "decimal per year (continuous)",
+}
+_Q_PATH_LABELS = ("Q", _MEASURE)
+_BATCH_CELLS = 2**22       # default normals per child per batch (the paths.DEFAULT_BATCH_CELLS size)
+
+
+def _real_scalar(x, name):
+    if isinstance(x, (bool, np.bool_)):
+        raise ValueError(f"{name} must be a real number, not a bool, got {x!r}")
+    if np.ndim(x) != 0:
+        raise ValueError(f"{name} must be a scalar, got shape {np.shape(x)}")
+    v = float(as_float_array(x, name))
+    if not math.isfinite(v):
+        raise ValueError(f"{name} must be finite, got {v!r}")
+    return v
+
+
+def _path_params(params, label, lam):
+    """The parameters to simulate under ``label`` (HE8): Q-labelled params under a P label need an
+    explicit lam (Eq. 27, kappa_P = kappa* - lam, theta_P = kappa* theta* / (kappa* - lam)); P-labelled
+    params under a Q label are converted with their own lam; lam is refused where it does not apply."""
+    if isinstance(params, HestonParams):
+        p = params
+    else:
+        missing = [nm for nm in HESTON_PARAM_NAMES if not hasattr(params, nm)]
+        if params is None or missing:
+            raise ValueError(f"params must be a HestonParams or expose {HESTON_PARAM_NAMES}")
+        pl = getattr(params, "measure", None)
+        if pl is not None and not (isinstance(pl, str) and pl.startswith("Q")):
+            raise ValueError(f"params: a duck-typed parameter object labelled {pl!r} is not supported; "
+                             "pass a HestonParams")
+        p = HestonParams(**{nm: getattr(params, nm) for nm in HESTON_PARAM_NAMES})
+    q_target = label.startswith("Q")
+    if p.measure == _MEASURE:
+        if q_target:
+            if lam is not None:
+                raise ValueError("lam applies only to Q parameters simulated under a P label; got lam with "
+                                 f"measure {label!r}")
+            return p
+        if lam is None:
+            raise ValueError(f"lam is required to simulate Q-labelled params under measure {label!r} "
+                             "(Eq. 27: kappa_P = kappa* - lam, theta_P = kappa* theta* / (kappa* - lam); "
+                             "lam = 0 is allowed but must be explicit)")
+        return p.to_p(lam, provenance=p.provenance)
+    # P-labelled parameters
+    if lam is not None:
+        raise ValueError("lam must be None for P-labelled params (their own lam is used)")
+    if not q_target:
+        return p
+    return HestonParams.from_p(kappa=p.kappa, theta=p.theta, lam=p.lam, xi=p.xi, rho=p.rho, v0=p.v0,
+                               provenance=p.provenance)
+
+
+def _euler_batch(kappa, theta, xi, rho, v0, S0, T, mu, zv, zp, store_full=False):
+    """Full-truncation Euler on given normals (b, n_steps) (HE8; the ``price_mc`` scheme): v+ = max(v, 0),
+    a = sqrt(v+ dt), Z_s = rho Z_v + sqrt(1 - rho^2) Z_perp; ln S += (mu - v+/2) dt + a Z_s; Int v += v+ dt;
+    Int sqrt(v+) dW_v += a Z_v; v += kappa (theta - v+) dt + xi a Z_v."""
+    M, N = zv.shape
+    dt = T / N
+    x = np.full(M, math.log(S0))
+    v = np.full(M, float(v0))
+    iv = np.zeros(M)
+    iw = np.zeros(M)
+    c = math.sqrt(1.0 - rho * rho)
+    neg = 0.0
+    if store_full:
+        Sp, vp_ = np.empty((M, N + 1)), np.empty((M, N + 1))
+        Sp[:, 0], vp_[:, 0] = S0, v0
+    for k in range(N):
+        vp = np.maximum(v, 0.0)
+        neg += float(np.count_nonzero(v < 0.0))
+        a = np.sqrt(vp * dt)
+        zs = rho * zv[:, k] + c * zp[:, k]
+        x = x + (mu - 0.5 * vp) * dt + a * zs
+        iv = iv + vp * dt
+        iw = iw + a * zv[:, k]
+        v = v + kappa * (theta - vp) * dt + xi * a * zv[:, k]
+        if store_full:
+            Sp[:, k + 1], vp_[:, k + 1] = np.exp(x), v
+    out = {"S_T": np.exp(x), "v_T": v, "int_v": iv, "int_sqrt_v_dWv": iw, "neg_count": neg}
+    if store_full:
+        out["S"], out["v"] = Sp, vp_
+    return out
+
+
+def _batch_rows(n_paths, n_steps, batch_size):
+    if batch_size is None:
+        return max(1, min(n_paths, _BATCH_CELLS // max(n_steps, 1)))
+    return min(n_paths, _check_count("batch_size", batch_size, 1))
+
+
+def _run_euler(p, S0, T, mu, n_steps, n_paths, children, rows, store_full=False):
+    """Run the Euler scheme over batches; each batch draws (b, n_steps) row-major from each child
+    (child 0: Z_v, child 1: Z_perp), so results do not depend on the batch size (V3)."""
+    keys = ("S_T", "v_T", "int_v", "int_sqrt_v_dWv") + (("S", "v") if store_full else ())
+    parts = {k_: [] for k_ in keys}
+    neg, done, n_batches = 0.0, 0, 0
+    while done < n_paths:
+        m = min(rows, n_paths - done)
+        zv = children[0].standard_normal((m, n_steps))
+        zp = children[1].standard_normal((m, n_steps))
+        res = _euler_batch(p.kappa, p.theta, p.xi, p.rho, p.v0, S0, T, mu, zv, zp, store_full)
+        for k_ in keys:
+            parts[k_].append(res[k_])
+        neg += res["neg_count"]
+        done += m
+        n_batches += 1
+    out = {k_: np.concatenate(v_, axis=0) for k_, v_ in parts.items()}
+    out["mean_negative_variance_fraction"] = neg / (n_paths * n_steps)
+    out["n_batches"] = n_batches
+    return out
+
+
+def _run_coupled(p, S0, T, mu, n_steps, n_paths, children, rows):
+    """HE9 Brownian-coupled pair on children (2, 3): a fine run at 2 n_steps and an n_steps run on the
+    summed fine normals Z_c,k = (Z_2k + Z_2k+1)/sqrt(2) per stream, batch by batch."""
+    fine_parts, coarse_parts = [], []
+    done = 0
+    r2 = math.sqrt(2.0)
+    while done < n_paths:
+        m = min(rows, n_paths - done)
+        zv = children[0].standard_normal((m, 2 * n_steps))
+        zp = children[1].standard_normal((m, 2 * n_steps))
+        fine_parts.append(_euler_batch(p.kappa, p.theta, p.xi, p.rho, p.v0, S0, T, mu, zv, zp))
+        cv_ = (zv[:, 0::2] + zv[:, 1::2]) / r2
+        cp_ = (zp[:, 0::2] + zp[:, 1::2]) / r2
+        coarse_parts.append(_euler_batch(p.kappa, p.theta, p.xi, p.rho, p.v0, S0, T, mu, cv_, cp_))
+        done += m
+    keys = ("S_T", "int_v", "int_sqrt_v_dWv")
+    fine = {k_: np.concatenate([d[k_] for d in fine_parts]) for k_ in keys}
+    coarse = {k_: np.concatenate([d[k_] for d in coarse_parts]) for k_ in keys}
+    return coarse, fine
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class HestonPaths:
+    """Full-truncation Euler Heston paths with the integrated variance (contract HE8; plan §2.2 "paths with
+    Int v"). Arrays are read-only: ``times`` (n_steps + 1,), ``S_T``, ``v_T``, ``int_v`` (= sum v_k^+ dt),
+    ``int_sqrt_v_dWv`` (= sum sqrt(v_k^+ dt) Z_v,k) of shape (n_paths,), and ``S``, ``v`` of shape
+    (n_paths, n_steps + 1) when ``store="full"`` (else None). ``params`` are the parameters actually
+    simulated (P-labelled under a P label), ``measure`` the caller's label, ``units`` per field and
+    ``diagnostics`` (seed per R3, streams, batch, Feller flags, warnings, lam)."""
+
+    times: np.ndarray
+    S_T: np.ndarray
+    v_T: np.ndarray
+    int_v: np.ndarray
+    int_sqrt_v_dWv: np.ndarray
+    S: np.ndarray | None
+    v: np.ndarray | None
+    params: HestonParams
+    mu: float
+    r: float | None
+    q: float | None
+    measure: str
+    scheme: str
+    units: Mapping[str, str]
+    diagnostics: Mapping[str, Any]
+
+
+def _feller_warning_text(p):
+    return (f"Feller condition violated (2 kappa theta = {2.0 * p.kappa * p.theta:.6g} < xi^2 = "
+            f"{p.xi ** 2:.6g}): full-truncation Euler is biased here; use more steps or the CF price as "
+            "the reference (ERRATA HP-32)")
+
+
+def simulate_paths(params, S0, T, n_steps, n_paths, *, mu, measure="P", r=None, q=None, lam=None,
+                   store="terminal", seed=DEFAULT_SEED, batch_size=None) -> HestonPaths:
+    """Heston paths by full-truncation Euler with Int v dt and Int sqrt(v+) dW_v (contract HE8).
+
+    Scheme (the ``price_mc`` scheme; bug catalog #9 / #10 stay fixed: the asset leg uses the simulated
+    v+, positivity by truncation, never abs): dt = T / n_steps, v+ = max(v, 0), a = sqrt(v+ dt),
+    Z_s = rho Z_v + sqrt(1 - rho^2) Z_perp,
+        ln S_{k+1} = ln S_k + (mu - v+/2) dt + a Z_s,   v_{k+1} = v_k + kappa (theta - v+) dt + xi a Z_v,
+        Int v += v+ dt (left point, the scheme's own variance),   Int sqrt(v+) dW_v += a Z_v.
+    V2: ``mu`` (the expected return of S, per year) is required. ``measure`` defaults to "P"; a Q label
+    ("Q" or "Q-model:heston") needs r and q and |mu - (r - q)| <= 1e-15 max(1, |r - q|) (ValueError
+    naming mu). Parameters: Q-labelled ``params`` under a P label need an explicit ``lam`` (Eq. 27:
+    kappa_P = kappa* - lam, theta_P = kappa* theta* / (kappa* - lam); lam = 0 allowed but explicit;
+    ValueError naming lam otherwise); P-labelled params under a Q label use their own lam. Streams (V3):
+    ``make_rng(seed)`` then ``spawn(2)``: child 0 draws Z_v, child 1 draws Z_perp, each batch (b, n_steps)
+    row-major, so results do not depend on ``batch_size`` (default: about 2^22 normals per child per
+    batch). ``seed`` per R3 (``seed=None`` draws and records entropy; ``diagnostics["seed"]`` replays).
+
+    Feller violation runs (finite) with the flags and a "biased" warning in ``diagnostics["warnings"]``
+    (HP-32; never a ``FellerWarning``). Returns ``HestonPaths`` (outside R1). Tag [M]. Sources:
+    SPEC_heston_pq_box_rates §3.4, §5 (paths with Int v), §9 Group 2; catalog HP.C16; IMPLEMENTATION_PLAN
+    §2.2; Phase 7 contract HE8, V2, V3; ERRATA HP-03, HP-32.
+    Limitations: Euler bias O(dt) (larger under Feller violation, HP-32); QE is deferred; ``store="full"``
+    holds two (n_paths, n_steps + 1) arrays.
+    """
+    if store not in PATH_STORE:
+        raise ValueError(f"store must be one of {PATH_STORE}, got {store!r}")
+    label = validate_measure(measure)
+    if not (label in _Q_PATH_LABELS or label == "P" or label.startswith("P-forecast:")):
+        raise ValueError(f"measure {label!r} is not a label of simulated Heston paths: use 'P', "
+                         "'P-forecast:<model>', 'Q' or 'Q-model:heston'")
+    if mu is None:
+        raise ValueError("mu is required (contract V2: an explicit drift on every path model)")
+    mu = _real_scalar(mu, "mu")
+    S0 = _real_scalar(S0, "S0")
+    if not S0 > 0.0:
+        raise ValueError(f"S0 must be > 0, got {S0!r}")
+    T = _real_scalar(T, "T")
+    if not T > 0.0:
+        raise ValueError(f"T must be > 0, got {T!r}")
+    n_steps = _check_count("n_steps", n_steps, 1)
+    n_paths = _check_count("n_paths", n_paths, 1)
+    r = None if r is None else _real_scalar(r, "r")
+    q = None if q is None else _real_scalar(q, "q")
+    lam = None if lam is None else _real_scalar(lam, "lam")
+    if label.startswith("Q"):
+        if r is None:
+            raise ValueError(f"r is required with measure {label!r} (risk-neutral paths need mu = r - q)")
+        if q is None:
+            raise ValueError(f"q is required with measure {label!r} (risk-neutral paths need mu = r - q)")
+        b = r - q
+        if abs(mu - b) > 1e-15 * max(1.0, abs(b)):
+            raise ValueError(f"mu = {mu!r} must equal r - q = {b!r} under measure {label!r} "
+                             "(|mu - (r - q)| <= 1e-15 max(1, |r - q|))")
+    p = _path_params(params, label, lam)
+    rows = _batch_rows(n_paths, n_steps, batch_size)
+    rng, seed_info = make_rng(seed)
+    children = rng.spawn(2)
+    full = store == "full"
+    res = _run_euler(p, S0, T, mu, n_steps, n_paths, children, rows, store_full=full)
+    feller, feller_ok = _feller(p.kappa, p.theta, p.xi)
+    warnings_ = [] if feller_ok else [_feller_warning_text(p)]
+    diag = {**seed_info, "streams": {"Z_v": "make_rng(seed).spawn(2)[0]", "Z_perp": "make_rng(seed).spawn(2)[1]",
+                                     "layout": "(batch, n_steps) row-major per child"},
+            "batch_size": rows, "n_batches": res["n_batches"], "n_paths": n_paths, "n_steps": n_steps,
+            "feller_2kt_minus_xi2": feller, "feller_satisfied": feller_ok,
+            "kappa_minus_rho_xi": p.kappa - p.rho * p.xi, "lam": lam,
+            "mean_negative_variance_fraction": res["mean_negative_variance_fraction"],
+            "warnings": tuple(warnings_)}
+    times = _ro_array(np.linspace(0.0, T, n_steps + 1))
+    return HestonPaths(times=times, S_T=_ro_array(res["S_T"]), v_T=_ro_array(res["v_T"]),
+                       int_v=_ro_array(res["int_v"]), int_sqrt_v_dWv=_ro_array(res["int_sqrt_v_dWv"]),
+                       S=_ro_array(res["S"]) if full else None, v=_ro_array(res["v"]) if full else None,
+                       params=p, mu=mu, r=r, q=q, measure=label, scheme="full_truncation_euler",
+                       units=MappingProxyType(dict(_PATH_UNITS)), diagnostics=MappingProxyType(diag))
+
+
+def _bs_cells(Seff, K, T, r, q, sig, is_call):
+    """Black-Scholes call or put (of the requested right, never parity on the call) per path x strike."""
+    sig = np.maximum(sig, 1e-300)
+    sd = sig * math.sqrt(T)
+    with np.errstate(divide="ignore"):
+        d1 = (np.log(Seff / K) + (r - q) * T) / sd + 0.5 * sd
+    d2 = d1 - sd
+    dq, dr = math.exp(-q * T), math.exp(-r * T)
+    if is_call:
+        return Seff * dq * ndtr(d1) - K * dr * ndtr(d2)
+    return K * dr * ndtr(-d2) - Seff * dq * ndtr(-d1)
+
+
+def _cv_samples(Y, X, mean_x):
+    """In-sample control variate: beta = cov(Y, X)/var(X) per strike column; Y - beta (X - mean_x)."""
+    Xc = X - X.mean()
+    var = float(Xc @ Xc)
+    if not var > 0.0:
+        return Y.copy(), np.zeros(Y.shape[1])
+    beta = (Xc @ (Y - Y.mean(axis=0))) / var
+    return Y - beta[None, :] * (X - mean_x)[:, None], beta
+
+
+def _estimator_samples(paths, S, K, T, r, q, rho, is_call, estimator):
+    """Per-path samples (M, nK) of one HE9 estimator and its beta (None for plain / conditional)."""
+    disc = math.exp(-r * T)
+    ST = paths["S_T"]
+    if estimator in ("plain", "cv_terminal"):
+        pay = disc * (np.maximum(ST[:, None] - K[None, :], 0.0) if is_call
+                      else np.maximum(K[None, :] - ST[:, None], 0.0))
+        if estimator == "plain":
+            return pay, None
+        return _cv_samples(pay, disc * ST, S * math.exp(-q * T))
+    Iv, Iw = paths["int_v"], paths["int_sqrt_v_dWv"]
+    Seff = S * np.exp(rho * Iw - 0.5 * rho * rho * Iv)
+    sig = np.sqrt((1.0 - rho * rho) * Iv / T)
+    cond = _bs_cells(Seff[:, None], K[None, :], T, r, q, sig[:, None], is_call)
+    if estimator == "conditional":
+        return cond, None
+    return _cv_samples(cond, Seff, S)
+
+
+def _mean_se(Y):
+    M = Y.shape[0]
+    return Y.mean(axis=0), Y.std(axis=0, ddof=1) / math.sqrt(M)
+
+
+def price_mc_vr(S, K, T, r, q=0.0, right="call", *, params, estimator="conditional_cv", n_paths=40_000,
+                n_steps=64, step_bias=False, seed=DEFAULT_SEED, batch_size=None) -> PricingResult:
+    """Variance-reduced Heston Monte Carlo on full-truncation Euler paths (contract HE9 [X]; catalog HP.C16;
+    ERRATA HP-32). Vectorized over K only (S, T, r, q scalars, as ``price_mc``); ``right`` one string.
+
+    Paths: ``simulate_paths`` under Q (mu = r - q; streams children 0, 1 of ``make_rng(seed).spawn``).
+    Estimators (``MC_ESTIMATORS``; per path, time-0 currency):
+    - "plain": e^{-rT} payoff(S_T);
+    - "cv_terminal": control variate e^{-rT} S_T with known mean S e^{-qT}; in-sample beta (O(1/M) bias);
+    - "conditional" (Willard / Romano-Touzi mixing): ln S_T | v-path ~ N(ln S + (r - q)T - I_v/2 + rho I_W,
+      (1 - rho^2) I_v) with I_v = Int v, I_W = Int sqrt(v+) dW_v, so E[payoff | v] = BS(S_eff, K, T, r,
+      sigma_eff, q) with S_eff = S exp(rho I_W - rho^2 I_v / 2), sigma_eff^2 T = (1 - rho^2) I_v: the BS
+      call or put of the requested right (never a put by parity on the conditional call);
+    - "conditional_cv" (default): the conditional estimator with the control S_eff - S (an exact discrete
+      martingale of the scheme: E[exp(rho sum a_k Z_k - rho^2 sum a_k^2 / 2)] = 1 for predictable a_k);
+      in-sample beta (O(1/M) bias).
+    price = sample mean, ``stderr`` = sample sd / sqrt(n_paths) per strike. ``step_bias=True`` leaves the
+    price unchanged and adds a Brownian-coupled pair on children 2, 3: a fine run at 2 n_steps and an
+    n_steps run on the summed fine normals Z_c,k = (Z_2k + Z_2k+1)/sqrt(2); it reports d = P_n - P_2n with
+    its paired SE (``diagnostics["step_bias"]``; ``diagnostics["step_bias_coupling"] = "coupled"``), plus
+    the SE an independent-run difference would have (documentation).
+
+    Diagnostics: estimator, beta (per strike) and beta_source ("in_sample", O(1/M) bias), cv_mean (the
+    control's known mean), seed per R3, n_paths, n_steps, batch, Feller flags and the ``price_mc``
+    "biased" warning when Feller fails (HP-32: test CF = MC only where the bias is far below the SE).
+    T <= 1e-12 returns the payoff with SE 0, S = 0 the limits; NaN inputs give NaN. Measure
+    "Q-model:heston", model_id "heston_mc:<estimator>"; R1 over K. A "P"-labelled ``params`` raises
+    ValueError naming params. Tag [X]. Sources: SPEC_heston_pq_box_rates §9 Group 2; SPEC_DERIVATIVES_LAB
+    §6.7, §9; catalog HP.C16; Phase 7 contract HE9; ERRATA HP-32, MS-10 (MC Greeks via numerical_greeks
+    with a fixed seed).
+    Limitations: in-sample betas carry an O(1/M) bias; the Euler bias is not removed (see step_bias).
+    """
+    p = _grid_params(params)
+    if estimator not in MC_ESTIMATORS:
+        raise ValueError(f"estimator must be one of {MC_ESTIMATORS}, got {estimator!r}")
+    if not isinstance(step_bias, (bool, np.bool_)):
+        raise ValueError(f"step_bias must be a bool, got {step_bias!r}")
+    check_right(right)
+    named = {"S": S, "T": T, "r": r, "q": q}
+    vals = {}
+    for name, x in named.items():
+        if isinstance(x, (bool, np.bool_)):
+            raise ValueError(f"{name} must be a real number, not a bool, got {x!r}")
+        if np.ndim(x) != 0:
+            raise ValueError(f"heston.price_mc_vr is vectorized over K only: {name} must be a scalar "
+                             f"(got shape {np.shape(x)})")
+        vals[name] = float(as_float_array(x, name))
+    S, T, r, q = vals["S"], vals["T"], vals["r"], vals["q"]
+    check_lognormal_inputs(S=S, T=T, r=r, q=q)
+    if isinstance(K, (bool, np.bool_)):
+        raise ValueError("strike K must be a real number, not a bool")
+    K, K_shape = _strikes(K)
+    check_lognormal_inputs(K=K)
+    n_paths = _check_count("n_paths", n_paths, 2)
+    n_steps = _check_count("n_steps", n_steps, 1)
+    rows = _batch_rows(n_paths, n_steps, batch_size)
+    rng, seed_info = make_rng(seed)
+    is_call = right == "call"
+    feller, feller_ok = _feller(p.kappa, p.theta, p.xi)
+    model_id = f"heston_mc:{estimator}"
+    diag = {"model": "heston_mc_vr", "measure": _MEASURE, "scheme": "full_truncation_euler",
+            "estimator": estimator, "n_paths": n_paths, "n_steps": n_steps, "batch_size": rows, **seed_info,
+            "feller_2kt_minus_xi2": feller, "feller_satisfied": feller_ok,
+            "kappa_minus_rho_xi": p.kappa - p.rho * p.xi, "warnings": []}
+    label = dict(measure=_MEASURE, model_id=model_id)
+    nK = K.size
+    if any(math.isnan(x) for x in (S, T, r, q)):
+        nan = np.full(nK, np.nan)
+        diag["error"] = "NaN input"
+        return _r1(PricingResult(nan, stderr=nan.copy(), diagnostics=diag, **label), K_shape)
+    if T <= _T_EXPIRY or S == 0.0:
+        sign = 1.0 if is_call else -1.0
+        if T <= _T_EXPIRY:
+            px = np.maximum(sign * (S - K), 0.0)
+            diag.update(sampling="deterministic_limit", note="T->0 payoff (no simulation)")
+        else:
+            px = np.zeros(nK) if is_call else K * math.exp(-r * T)
+            diag.update(sampling="deterministic_limit", note="S = 0 limit (no simulation)")
+        se = np.where(np.isnan(px), np.nan, 0.0)
+        return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)
+    children = rng.spawn(4 if step_bias else 2)
+    paths = _run_euler(p, S, T, r - q, n_steps, n_paths, children[:2], rows)
+    Kf = np.where(np.isnan(K), 1.0, K)
+    Y, beta = _estimator_samples(paths, S, Kf, T, r, q, p.rho, is_call, estimator)
+    px, se = _mean_se(Y)
+    px = np.where(np.isnan(K), np.nan, px)
+    se = np.where(np.isnan(K), np.nan, se)
+    if beta is not None:
+        diag["beta"] = beta.reshape(K_shape) if K_shape else float(beta[0])
+        diag["beta_source"] = "in_sample (O(1/M) bias)"
+        diag["cv_mean"] = S * math.exp(-q * T) if estimator == "cv_terminal" else S
+        diag["control"] = "exp(-rT) S_T" if estimator == "cv_terminal" else "S_eff - S"
+    diag["mean_negative_variance_fraction"] = paths["mean_negative_variance_fraction"]
+    if not feller_ok:
+        diag["warnings"].append(_feller_warning_text(p))
+    if step_bias:
+        coarse, fine = _run_coupled(p, S, T, r - q, n_steps, n_paths, children[2:4], rows)
+        yc, _ = _estimator_samples(coarse, S, Kf, T, r, q, p.rho, is_call, estimator)
+        yf, _ = _estimator_samples(fine, S, Kf, T, r, q, p.rho, is_call, estimator)
+        pn, se_n = _mean_se(yc)
+        p2n, se_2n = _mean_se(yf)
+        d, se_d = _mean_se(yc - yf)
+
+        def _shape(a):
+            a = np.where(np.isnan(K), np.nan, a)
+            return a.reshape(K_shape).copy() if K_shape else float(a[0])
+
+        diag["step_bias"] = {"n_steps": n_steps, "fine_n_steps": 2 * n_steps, "P_n": _shape(pn),
+                             "se_n": _shape(se_n), "P_2n": _shape(p2n), "se_2n": _shape(se_2n),
+                             "d": _shape(d), "se_d": _shape(se_d),
+                             "se_independent": _shape(np.sqrt(se_n ** 2 + se_2n ** 2)),
+                             "streams": "make_rng(seed).spawn(4)[2:4]"}
+        diag["step_bias_coupling"] = "coupled"
     return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)

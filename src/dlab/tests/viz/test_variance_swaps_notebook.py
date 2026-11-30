@@ -5,7 +5,8 @@ that cannot encode σ (cp1252; the notebook switches stdout to UTF-8), writes
 ``vs_f1_payoff_convexity.png`` … ``vs_f4_replication_error.png`` into ``$DLAB_FIGURE_DIR`` (here
 ``tmp_path``; never ``docs/``) and prints, in order: the worked example of SPEC_variance_swaps §8
 Phase 1 (G05 notional → G01 accrual → expiry payoff → G06 mark → the §4.6 payoff table), then the
-key numbers of Figures 1-4, and says Figure 5 is Phase 7. The printed numbers are compared with
+key numbers of Figures 1-4, then (Phase 7, contract §10.1) builds Figure 5, the Jensen gap
+``vs_f5_jensen_gap.png``, whose numbers are checked by ``viz/test_varswaps_f5_figure.py``. The printed numbers are compared with
 the ``_p5_oracle`` constants (rtol 1e-8; never with the code under test). The notebook never
 imports ``dlab.tests``.
 
@@ -38,7 +39,8 @@ matplotlib = pytest.importorskip("matplotlib")
 REPO = pathlib.Path(__file__).resolve().parents[4]
 NOTEBOOK = REPO / "notebooks" / "variance_swaps.py"
 FIGURES = ("vs_f1_payoff_convexity.png", "vs_f2_strip_weights.png", "vs_f3_gamma_pnl.png",
-           "vs_f4_replication_error.png")
+           "vs_f4_replication_error.png",
+           "vs_f5_jensen_gap.png")          # Phase 7 G10 (contract §10.1): F5 is produced
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 NUM = r"[-+]?[\d,]*\.?\d+(?:[eE][-+]?\d+)?"
 
@@ -90,7 +92,7 @@ def test_notebook_sections_are_in_order(run):
     pos = [stdout.find(h) for h in heads]
     assert all(p >= 0 for p in pos), dict(zip(heads, pos))
     assert pos == sorted(pos)
-    assert "Phase 7" in stdout and "not produced" in stdout
+    assert "Phase 7" in stdout and "not produced" not in stdout     # Phase 7 G10: F5 is produced
 
 
 def test_worked_example_numbers_equal_the_oracle(run):

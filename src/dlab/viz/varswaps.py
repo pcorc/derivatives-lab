@@ -1,11 +1,11 @@
-"""Variance swaps: Figures 1-4 of SPEC_variance_swaps §4 as plot data.
+"""Variance swaps: Figures 1-5 of SPEC_variance_swaps §4 as plot data.
 
 Purpose
     SPEC_variance_swaps §4 proposes five figures that regenerate from module code alone (catalog
     VS.C16). This module computes their data from ``dlab.varswaps`` (and, in part B,
     ``dlab.measures`` and ``dlab.greeks.bsm``) as pure-numpy objects with a caption stating every
     parameter, a measure label and units. No number shown is typed in by hand. Figure 5 (the
-    Jensen gap under Heston) is deferred to Phase 7.
+    Jensen gap under Heston) was added in Phase 7 from ``dlab.varswaps.convexity``.
 
 API (Phase 5 interface contract §10)
     plot data (pure numpy; frozen, eq=False; caption, units and measure each):
@@ -24,8 +24,12 @@ API (Phase 5 interface contract §10)
     ``dlab.viz.attribution.save_figure``): plot_vs_payoff(d, *, ax=None),
     plot_vs_strip_weights(d), plot_vs_gamma_pnl(d, *, ax=None), plot_vs_replication_error(d).
     ``notebooks/variance_swaps.py`` writes F1-F4 to ``$DLAB_FIGURE_DIR`` or
-    ``docs/figures/variance_swaps/`` and prints the worked example. Figure 5 (the Jensen gap
-    under Heston) is Phase 7.
+    ``docs/figures/variance_swaps/`` and prints the worked example.
+    Figure 5 (Phase 7 interface contract §10.1):
+    vs_jensen_gap_data(*, kappa=2.0, theta=0.04, v0=0.04, T=1.0, xi=None, atm_iv=True)
+        -> VsJensenGapData           (K_var, exact K_vol, Brockhaus-Long K_vol vs ξ; ρ = 0 ATM IV)
+    plot_vs_jensen_gap(data, *, ax=None, path=None); ``notebooks/variance_swaps.py`` writes
+    ``vs_f5_jensen_gap.png``.
 
 Equations
     Figure 1 (contract units: K and σ_R in vol pts, K² in var pts = vol pts²):
@@ -52,6 +56,10 @@ Equations
         c = σ² (vs σ², O(√Δt)) (ERRATA VS-07), by 96-node Gauss-Hermite with a cancellation-free
         Taylor tail; strip error σ²_MF − σ² of a flat chain on arange(lo, hi, ΔK): O(ΔK²),
         biased high (ERRATA VS-03, VS-14), with the strip's Richardson estimate (HP-20).
+    Figure 5: X = (1/T)∫v dt under the Heston (CIR) variance; K_var = 100 √(E X), K_vol = 100 E√X
+        (exact, by the CIR Laplace transform: ``varswaps.convexity.vol_swap_strike``), Brockhaus-Long
+        K_var − Var(σ_R²)/(8 K_var³) with the exact Var X [H] (VS-08); gap K_var − K_vol ≥ 0 (Jensen,
+        VS-19), ≈ c ξ² as ξ → 0 (VS-24); ATM IV of the ρ = 0 Heston call ≈ K_vol (Carr-Lee, VS-10).
 
 Units
     Figure 1: vol_grid and the strike in vol pts; strike_var_pts in var pts; notional_vega
@@ -68,6 +76,7 @@ Measures (contract §0.5: VS figure data carry their source's labels)
     runs on physical paths; the hedge Greeks are Q, ``diagnostics["greeks_measure"]``). Figure 4
     is mixed: the replication fields carry the paths' label ("P", chosen drift μ), the strip
     fields the MFIV labels ("Q-model-free"; the truncation estimate "Q-model:bs_flat_edge").
+    Figure 5: "Q-model:heston" on every value field (``measures``; model-dependent strikes).
 
 Parameters (owner question §14 #25)
     K 20 vol pts and N_vega 100,000 (F1, G05); S 100, T 0.5, σ 0.2, r = q = 0 (F2, G31); S0 = K
@@ -84,7 +93,8 @@ Import rules (contract §10)
 Sources: Phase 5 interface contract §10 (VS F1-F4 rows), §3.1-§3.2, §4.2, §4.6, §5.1-§5.2, §0.5,
     §0.3 V5, V6, V8, V13, V14; SPEC_variance_swaps §4 Figures 1-4, §3.2-§3.5, §8 Phase 4;
     specs/COMPONENT_CATALOG.md VS.C16; ERRATA VS-03, VS-06, VS-07, VS-11 (with the Phase 5
-    clarification: aggregate = e^{−rT}), VS-14, VS-15 (clarification: exact E[acc]), HP-20;
+    clarification: aggregate = e^{−rT}), VS-14, VS-15 (clarification: exact E[acc]), HP-20; Phase 7
+    interface contract §10.1-§10.2 (F5), ERRATA VS-08, VS-10, VS-19, VS-24, HP-03 (F5);
     verified spec claims VS1, VS2, VS14. Tag [M] (contract math and the replication / hedging
     harnesses; the spec's figures are proposals, not paper figures); the exact rms line is
     derived (VS-07).
@@ -101,12 +111,14 @@ Limitations
     * Figures 3 and 4 are Monte Carlo: their values are not pinned (only benchmarks, slopes and
       the exact lines are tested); the defaults (F3 3 × 2e4 × 252, F4 up to 2e3 × 2520 paths) are
       for the notebook. F3 uses independent streams per σ_real (no common random numbers).
-    * Figure 5 (Jensen gap under Heston) is deferred to Phase 7 (needs integrated-variance paths).
+    * Figure 5 assumes continuous monitoring (the discrete floor is ``discrete_monitoring_ratio``,
+      VS-24) and Heston variance dynamics; its strikes are model-dependent.
     * Figures are static (no hover layer); every plotted number is in the data object.
 """
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -128,6 +140,7 @@ from .bs1973 import (
     _plain_ticks,
     _plot_kit,
     _require_data,
+    _ro,
     _scalar,
     _seal,
     _single_axes,
@@ -140,6 +153,7 @@ __all__ = [
     "VsPayoffData", "vs_payoff_data", "VsStripWeightsData", "vs_strip_weights_data",
     "VsGammaPnLData", "vs_gamma_pnl_data", "VsReplicationErrorData", "vs_replication_error_data",
     "plot_vs_payoff", "plot_vs_strip_weights", "plot_vs_gamma_pnl", "plot_vs_replication_error",
+    "VsJensenGapData", "vs_jensen_gap_data", "plot_vs_jensen_gap",
 ]
 
 #: default Figure 1 grid: σ_R ∈ [0, _F1_VOL_MAX_OVER_K · K] vol pts (the default cap level is 2.5K)
@@ -1167,4 +1181,235 @@ def plot_vs_replication_error(d):
         axs.set_ylabel("strip error (decimal variance)")
         axs.set_title("strip: O(ΔK²), biased high", loc="left", fontsize=9.5)
         axs.legend(loc="upper left")
+    return fig
+
+
+# --------------------------------------------------------------------------------------------- #
+# Figure 5: the Jensen gap K_var − K_vol under Heston (Phase 7; contract §10.1, ERRATA VS-08, VS-19)
+# --------------------------------------------------------------------------------------------- #
+_F5_XI_LO, _F5_XI_HI, _F5_N_XI = 0.05, 1.2, 24        # default ξ grid: linspace(0.05, 1.2, 24)
+_F5_S = 100.0                                         # ATM IV cell: S = K = 100, r = q = 0 (VC-G8)
+_F5_MEASURE = "Q-model:heston"
+_F5_PARAMS_NOTE = "chosen: the VC-G1 Heston cell of the Phase 7 contract, owner question §14 #25"
+
+_F5_UNITS: Mapping[str, str] = MappingProxyType({
+    "xi": "Heston vol-of-vol ξ, variance-of-variance per sqrt(year) (decimal)",
+    "k_var": f"{_VS_UNITS['vol_pts']}: K_var = 100 sqrt(E X), the fair variance-swap strike as a vol "
+             f"(continuous QV, ACT/365F; ξ does not enter)",
+    "k_vol_exact": f"{_VS_UNITS['vol_pts']}: K_vol = 100 E sqrt(X), the exact volatility-swap strike (CIR "
+                   f"Laplace transform; varswaps.convexity.vol_swap_strike)",
+    "k_vol_bl": f"{_VS_UNITS['vol_pts']}: the Brockhaus-Long Taylor strike K_var − Var(σ_R²)/(8 K_var³) "
+                f"with the exact CIR variance [H]",
+    "gap_exact": f"{_VS_UNITS['vol_pts']}: K_var − K_vol (exact), the Jensen / convexity gap (≥ 0)",
+    "gap_bl": f"{_VS_UNITS['vol_pts']}: K_var − K_vol_BL (the Brockhaus-Long adjustment)",
+    "sd_over_mean": "dimensionless: sd(X)/E(X), the Taylor-reliability ratio (unreliable from 0.5)",
+    "taylor_unreliable": "bool per ξ: sd(X)/E(X) ≥ 0.5 (VolSwapStrike.taylor_unreliable)",
+    "atm_iv": f"{_VS_UNITS['vol_pts']}: ATM (K = S = 100, r = q = 0) Black-Scholes implied vol of the "
+              f"ρ = 0 Heston call (heston.price + vol.implied_vol)",
+    "feller_xi": "Heston vol-of-vol at the Feller boundary sqrt(2 κ θ) (decimal per sqrt(year))",
+    "kappa": "Heston mean-reversion speed κ, per year",
+    "theta": "Heston long-run variance θ, decimal annualized variance",
+    "v0": "Heston spot variance v0, decimal annualized variance",
+    "T": "years (ACT/365F): swap tenor",
+})
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class VsJensenGapData:
+    """VS Figure 5: the exact volatility-swap strike K_vol, its Brockhaus-Long approximation and the
+    variance-swap strike K_var against the Heston vol-of-vol ξ (the Jensen gap K_var − K_vol ≥ 0).
+
+    Arrays (n,) over ``xi``: ``k_vol_exact``, ``k_vol_bl``, ``gap_exact``, ``gap_bl``, ``sd_over_mean``,
+    ``taylor_unreliable`` (bool) and ``atm_iv`` (None when not requested). Scalars: ``k_var`` (ξ does
+    not enter), ``feller_xi`` = sqrt(2κθ), ``kappa``, ``theta``, ``v0``, ``T``. Every strike is in vol pts.
+    ``measures`` maps each value field to "Q-model:heston" (the strikes are model-dependent, VS §3.7).
+    Read-only; scalars are Python floats.
+    """
+
+    xi: np.ndarray
+    k_var: float
+    k_vol_exact: np.ndarray
+    k_vol_bl: np.ndarray
+    gap_exact: np.ndarray
+    gap_bl: np.ndarray
+    sd_over_mean: np.ndarray
+    taylor_unreliable: np.ndarray
+    atm_iv: np.ndarray | None
+    feller_xi: float
+    kappa: float
+    theta: float
+    v0: float
+    T: float
+    series_labels: Mapping[str, str]
+    caption: str
+    measures: Mapping[str, tuple[str, ...]]
+    units: Mapping[str, str] = _F5_UNITS
+    diagnostics: Mapping[str, Any] = EMPTY
+
+    def __post_init__(self) -> None:
+        arrays = ["xi", "k_vol_exact", "k_vol_bl", "gap_exact", "gap_bl", "sd_over_mean"]
+        if self.atm_iv is not None:
+            arrays.append("atm_iv")
+        object.__setattr__(self, "taylor_unreliable", _ro(self.taylor_unreliable, bool))
+        _seal(self, tuple(arrays), ("k_var", "feller_xi", "kappa", "theta", "v0", "T"))
+        _same(self, tuple(arrays) + ("taylor_unreliable",))
+        _labels(self)
+
+
+def _f5_xi_grid(xi: Any) -> tuple[np.ndarray, str]:
+    if xi is None:
+        return (np.linspace(_F5_XI_LO, _F5_XI_HI, _F5_N_XI),
+                f"default: linspace({_F5_XI_LO:g}, {_F5_XI_HI:g}, {_F5_N_XI})")
+    a = _vector(xi, "xi")
+    if not np.all(a >= 0.0):
+        raise ValueError(f"xi must be >= 0 (Heston vol-of-vol), got {a.tolist()}")
+    if not np.all(np.diff(a) > 0.0):
+        raise ValueError(f"xi must be strictly increasing (a plot axis), got {a.tolist()}")
+    return a, "caller"
+
+
+def _f5_atm_iv(kappa: float, theta: float, v0: float, T: float, xi: np.ndarray) -> tuple[np.ndarray, list]:
+    """ρ = 0 Heston ATM implied vols in vol pts (``heston.price`` + ``vol.implied_vol``) and their codes."""
+    from ..models import heston as _heston
+    from ..varswaps.conventions import to_vol_points
+    from ..vol.implied import implied_vol
+
+    out = np.empty(xi.size)
+    codes = []
+    for i, x in enumerate(xi):
+        res = _heston.price(_F5_S, _F5_S, T, 0.0, 0.0, "call", kappa=kappa, theta=theta, xi=float(x), rho=0.0,
+                            v0=v0)
+        px = float(np.asarray(res.price, dtype=float).reshape(-1)[0])
+        iv, info = implied_vol(px, _F5_S, _F5_S, T, 0.0, 0.0, "call", return_info=True)
+        out[i] = float(np.asarray(iv, dtype=float).reshape(-1)[0])
+        codes.append(str(np.asarray(info["code"]).reshape(-1)[0]))
+    return np.asarray(to_vol_points(out), dtype=np.float64), codes
+
+
+def vs_jensen_gap_data(*, kappa=2.0, theta=0.04, v0=0.04, T=1.0, xi=None, atm_iv=True) -> VsJensenGapData:
+    """Figure 5 plot data: K_var, the exact K_vol and the Brockhaus-Long K_vol against ξ under Heston.
+
+    ``kappa``, ``theta``, ``v0``, ``T``: finite and > 0 (figure settings; NaN, ±inf, bool, str and None
+    raise ValueError naming the argument). ``xi=None`` uses linspace(0.05, 1.2, 24); otherwise a strictly
+    increasing array of finite ξ ≥ 0 (ξ = 0 gives K_vol = K_var exactly). Every strike comes from
+    ``dlab.varswaps.convexity.vol_swap_strike`` (exact K_vol by the CIR Laplace transform; its
+    ``brockhaus_long`` field with the exact Var X), never re-implemented. ``atm_iv=True`` adds the ρ = 0
+    Heston ATM implied vol (S = K = 100, r = q = 0) by ``models.heston.price`` + ``vol.implied_vol``
+    (Carr-Lee: ATM IV ≈ K_vol, ERRATA VS-10). ρ does not enter the strikes (VC1). A strike whose
+    quadrature warns is NaN (``diagnostics["status"]``), never a silent number.
+    """
+    from ..varswaps import convexity as _cx
+
+    kappa = _scalar(kappa, "kappa", positive=True)
+    theta = _scalar(theta, "theta", positive=True)
+    v0 = _scalar(v0, "v0", positive=True)
+    T = _scalar(T, "T", positive=True)
+    if not isinstance(atm_iv, (bool, np.bool_)):
+        raise ValueError(f"atm_iv must be True or False, got {atm_iv!r}")
+    grid, grid_note = _f5_xi_grid(xi)
+    n = grid.size
+    k_vol = np.empty(n)
+    k_bl = np.empty(n)
+    sdm = np.empty(n)
+    unreliable = np.empty(n, dtype=bool)
+    status: list[str] = []
+    k_var = math.nan
+    for i, x in enumerate(grid):
+        vs = _cx.vol_swap_strike(T, kappa=kappa, theta=theta, xi=float(x), v0=v0)
+        k_vol[i], k_bl[i], sdm[i] = vs.k_vol, vs.brockhaus_long, vs.sd_over_mean
+        unreliable[i] = bool(vs.taylor_unreliable)
+        k_var = vs.k_var                                 # ξ does not enter K_var
+        status.append(str(vs.diagnostics["status"]))
+    feller_xi = math.sqrt(2.0 * kappa * theta)
+    if atm_iv:
+        atm, atm_codes = _f5_atm_iv(kappa, theta, v0, T, grid)
+    else:
+        atm, atm_codes = None, []
+
+    series_labels = {
+        "k_var": "K_var = 100 sqrt(E X)",
+        "k_vol_exact": "K_vol exact = 100 E sqrt(X)",
+        "k_vol_bl": "Brockhaus-Long K_var − Var(σ_R²)/(8 K_var³) [H]",
+        "atm_iv": "ρ = 0 Heston ATM implied vol",
+        "feller_xi": "Feller boundary ξ = sqrt(2κθ)",
+        "taylor_unreliable": "sd(X)/E(X) ≥ 0.5: Taylor unreliable",
+    }
+    i_max = n - 1
+    caption = (
+        f"Variance swaps Figure 5 (Jensen gap under Heston): variance-swap strike K_var = 100 sqrt(E X) "
+        f"= {k_var:.6f} vol pts against the exact volatility-swap strike K_vol = 100 E sqrt(X) and its "
+        f"Brockhaus-Long approximation, for vol-of-vol ξ ∈ [{grid[0]:g}, {grid[-1]:g}] ({n} points), "
+        f"X = (1/T)∫v dt; Heston κ {kappa:g}, θ {theta:g}, v0 {v0:g}, T {_years(T)} y ({_F5_PARAMS_NOTE}); ρ "
+        f"does not enter the strikes; continuous monitoring, ACT/365F; the gap K_var − K_vol is "
+        f"{k_var - k_vol[i_max]:.4f} vol pts at ξ {grid[i_max]:g} (Brockhaus-Long "
+        f"{k_var - k_bl[i_max]:.4f}); Feller boundary ξ = sqrt(2κθ) = {feller_xi:.4g}"
+        + ("; dots: the ρ = 0 Heston ATM implied vol (S = K = 100, r = q = 0)" if atm_iv else "")
+        + "; measure Q-model:heston (model-dependent)")
+    fields_q = ("k_var", "k_vol_exact", "k_vol_bl", "gap_exact", "gap_bl", "sd_over_mean")
+    measures = {f: (_F5_MEASURE,) for f in fields_q + (("atm_iv",) if atm_iv else ())}
+    diagnostics = {
+        "kernels": "dlab.varswaps.convexity.vol_swap_strike (exact K_vol, K_var, Brockhaus-Long with exact "
+                   "Var X); dlab.models.heston.price + dlab.vol.implied_vol (ATM IV)",
+        "parameters": _F5_PARAMS_NOTE,
+        "xi_grid": grid_note,
+        "status": tuple(status),
+        "atm_iv_codes": tuple(atm_codes),
+        "atm_cell": {"S": _F5_S, "K": _F5_S, "r": 0.0, "q": 0.0, "rho": 0.0} if atm_iv else None,
+        "feller_satisfied": tuple(bool(x * x <= 2.0 * kappa * theta) for x in grid),
+        "tags": {"k_vol_exact": "[M]", "k_vol_bl": "[H]"},
+    }
+    return VsJensenGapData(
+        xi=grid, k_var=k_var, k_vol_exact=k_vol, k_vol_bl=k_bl, gap_exact=k_var - k_vol,
+        gap_bl=k_var - k_bl, sd_over_mean=sdm, taylor_unreliable=unreliable, atm_iv=atm,
+        feller_xi=feller_xi, kappa=kappa, theta=theta, v0=v0, T=T, series_labels=series_labels,
+        caption=caption, measures=measures, diagnostics=diagnostics)
+
+
+def plot_vs_jensen_gap(data, *, ax=None, path=None):
+    """Draw VS Figure 5: K_var (secondary ink, flat), the exact K_vol (slot 1), the Brockhaus-Long
+    K_vol (slot 2, dashed) and the ρ = 0 ATM implied vol (slot 3 dots, when present) against ξ; the
+    Feller boundary sqrt(2κθ) as a muted vertical marker and the Taylor-unreliable region (sd(X)/E(X)
+    ≥ 0.5) as a neutral band; the end-of-grid gaps labelled directly. ``path``: also save the figure
+    there (``viz.attribution.save_figure``; format from the suffix). Returns the Figure."""
+    _require_data(data, VsJensenGapData, "vs_jensen_gap_data", "data")
+    if path is not None and not isinstance(path, (str, os.PathLike)):
+        raise ValueError(f"path must be None, a str or path-like, got {type(path).__name__}")
+    d = data
+    plt, figure, PALETTE, INK, RC = _plot_kit()
+    with plt.rc_context(dict(RC)):
+        fig, ax = _single_axes(plt, figure, ax, 7.6, 4.8, d.caption)
+        lo, hi = float(d.xi[0]), float(d.xi[-1])
+        bad = np.flatnonzero(d.taylor_unreliable)
+        if bad.size:
+            span = ax.axvspan(float(d.xi[bad[0]]), hi, color=INK["neutral"], lw=0, zorder=0,
+                              label=d.series_labels["taylor_unreliable"])
+            span.set_gid("band:taylor_unreliable")
+        ax.axhline(d.k_var, color=INK["secondary"], lw=1.4, zorder=2, gid="line:k_var",
+                   label=f"{d.series_labels['k_var']} = {d.k_var:.4f}")
+        ax.plot(d.xi, d.k_vol_exact, color=PALETTE[0], lw=2.0, zorder=4, gid="line:k_vol_exact",
+                label=d.series_labels["k_vol_exact"])
+        ax.plot(d.xi, d.k_vol_bl, color=PALETTE[1], lw=1.6, ls=(0, (5, 3)), zorder=3, gid="line:k_vol_bl",
+                label=d.series_labels["k_vol_bl"])
+        if d.atm_iv is not None:
+            ax.plot(d.xi, d.atm_iv, "o", color=PALETTE[2], ms=4.5, mec=INK["surface"], mew=0.8, zorder=5,
+                    gid="point:atm_iv", label=d.series_labels["atm_iv"])
+        if lo <= d.feller_xi <= hi:
+            ax.axvline(d.feller_xi, color=INK["muted"], lw=1.0, ls=(0, (2, 2)), zorder=1, gid="line:feller",
+                       label=f"{d.series_labels['feller_xi']} = {d.feller_xi:.4g}")
+        i = d.xi.size - 1
+        for key, y in (("gap_exact", d.k_vol_exact[i]), ("gap_bl", d.k_vol_bl[i])):
+            gap = float(getattr(d, key)[i])
+            if math.isfinite(gap) and math.isfinite(float(y)):
+                ax.annotate(f"gap {gap:.3f}", xy=(d.xi[i], y), xytext=(6, 0), textcoords="offset points",
+                            ha="left", va="center", fontsize=7.5, color=INK["secondary"],
+                            gid=f"label:{key}", parse_math=False)
+        ax.set_xlim(lo, hi + 0.12 * (hi - lo) if hi > lo else hi + 0.1)
+        ax.set_xlabel("Heston vol-of-vol ξ")
+        ax.set_ylabel("strike (vol pts)")
+        ax.set_title("Volatility-swap strike below the variance-swap strike: the Jensen gap", loc="left")
+        ax.legend(loc="lower left")
+    if path is not None:
+        from .attribution import save_figure
+
+        save_figure(fig, path)
     return fig

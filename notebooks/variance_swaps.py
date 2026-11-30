@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Variance swaps: Phase 5 worked example and Figures 1-4
+# # Variance swaps: worked example and Figures 1-5
 #
 # A `# %%` script (VS Code / Jupytext "percent" cells) that runs top to bottom headless and:
 #
@@ -9,16 +9,17 @@
 # 2. builds Figures 1-4 from `dlab.viz.varswaps` (payoff convexity; strip weights and the
 #    aggregate dollar gamma, ERRATA VS-11; hedged gamma P&L with the exact E[accumulator];
 #    log-contract replication error and strip error) and prints their key numbers;
-# 3. writes `vs_f1_payoff_convexity.png` … `vs_f4_replication_error.png` to `$DLAB_FIGURE_DIR`,
+# 3. builds Figure 5 (Phase 7): the Jensen gap K_var − K_vol under Heston from
+#    `dlab.varswaps.convexity` (exact K_vol, Brockhaus-Long, the ρ = 0 ATM implied vol);
+# 4. writes `vs_f1_payoff_convexity.png` … `vs_f5_jensen_gap.png` to `$DLAB_FIGURE_DIR`,
 #    or `docs/figures/variance_swaps/` by default.
 #
 # Every number comes from `dlab` code at run time; nothing is typed in from the spec. All
-# parameters are chosen (owner question §14 #25) and the captions say so. Figure 5 (the Jensen
-# gap under Heston) is Phase 7. Needs the [plot] extra (matplotlib).
+# parameters are chosen (owner question §14 #25) and the captions say so. Needs the [plot] extra (matplotlib).
 #
-# Sources: Phase 5 interface contract §10, §4.6; SPEC_variance_swaps §4, §8 Phases 1 and 4;
+# Sources: Phase 5 interface contract §10, §4.6; Phase 7 interface contract §10.1 (F5); SPEC_variance_swaps §4, §8 Phases 1 and 4;
 # specs/COMPONENT_CATALOG.md VS.C16, VS.C17; ERRATA VS-03, VS-04, VS-06, VS-07, VS-11, VS-14,
-# VS-15; verified claims VS1, VS2, VS14.
+# VS-15; VS-08, VS-10, VS-19, VS-24 (F5); verified claims VS1, VS2, VS14.
 
 # %%
 from __future__ import annotations
@@ -178,12 +179,21 @@ print(f"slopes: rms vs RV {F4.rms_slope_rv:.4f} (exact {F4.exact_slope_rv:.4f}),
 save(vv.plot_vs_replication_error(F4), "vs_f4_replication_error.png")
 
 # %% [markdown]
-# ## 6. Figure 5
-# The Jensen gap K_var − K_vol under Heston needs integrated-variance paths and the vol-swap
-# convexity adjustment (VS.C11): Phase 7.
+# ## 6. Figure 5: the Jensen gap K_var − K_vol under Heston (Phase 7)
+# The exact volatility-swap strike K_vol = 100 E√X (CIR Laplace transform, `varswaps.convexity`), its
+# Brockhaus-Long approximation (with the exact Var X) and the variance-swap strike K_var = 100 √(E X)
+# against the vol-of-vol ξ (κ 2, θ = v0 0.04, T 1; ERRATA VS-08, VS-19, VS-24), with the ρ = 0 Heston
+# ATM implied vol (Carr-Lee, VS-10).
 
 # %%
-rule("6. Figure 5")
-print("Figure 5 (Jensen gap under Heston) is deferred to Phase 7 (VS.C11; ERRATA VS-08, VS-19): "
-      "not produced")
+rule("6. Figure 5: Jensen gap under Heston")
+F5 = vv.vs_jensen_gap_data()
+print(F5.caption)
+for x in (0.1, 0.4, 0.8, 1.2):
+    i = int(np.argmin(np.abs(F5.xi - x)))
+    atm = "" if F5.atm_iv is None else f", ATM IV {F5.atm_iv[i]:.6f}"
+    print(f"xi {F5.xi[i]:.4f}: K_vol exact {F5.k_vol_exact[i]:.9f}, Brockhaus-Long {F5.k_vol_bl[i]:.9f}, gap "
+          f"{F5.gap_exact[i]:.6f} vol pts, sd(X)/E(X) {F5.sd_over_mean[i]:.4f}{atm}")
+print(f"K_var {F5.k_var:.9f} vol pts; Feller boundary xi = sqrt(2 kappa theta) = {F5.feller_xi:.6f}")
+save(vv.plot_vs_jensen_gap(F5), "vs_f5_jensen_gap.png")
 print(f"figures written to {OUT}")

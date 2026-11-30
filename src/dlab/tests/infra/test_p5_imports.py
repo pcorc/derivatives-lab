@@ -65,6 +65,10 @@ VARSWAPS_EXPORTS = (
     "AccumulatorExpectation", "option_hedge_sim", "HedgeSimResult", "hedge_error_study",
     "HedgeErrorStudy", "log_contract_replication", "LogContractReplication", "jump_bias",
     "JumpBias",
+    # Phase 7 contract §12 (G10): the convexity names are appended
+    "cir_laplace", "integrated_variance_moments", "IVMoments", "vol_swap_strike", "VolSwapStrike",
+    "brockhaus_long", "BrockhausLong", "discrete_monitoring_ratio", "capped_variance_expectation",
+    "CappedVariance",
 )
 STRUCTURAL_ORDER = ("bs1973", "warrants")
 STRUCTURAL_EXPORTS = ("structural_value", "StructuralResult", "CompoundOptionError",
@@ -90,7 +94,8 @@ VIZ_P5_EXPORTS = {
     "varswaps": ("VsPayoffData", "vs_payoff_data", "VsStripWeightsData", "vs_strip_weights_data",
                  "VsGammaPnLData", "vs_gamma_pnl_data", "VsReplicationErrorData",
                  "vs_replication_error_data", "plot_vs_payoff", "plot_vs_strip_weights",
-                 "plot_vs_gamma_pnl", "plot_vs_replication_error"),
+                 "plot_vs_gamma_pnl", "plot_vs_replication_error", "VsJensenGapData",
+                 "vs_jensen_gap_data", "plot_vs_jensen_gap"),
     "merton1973": ("Me73Figure1Data", "me73_figure1_data", "Me73Figure2Data", "me73_figure2_data",
                    "Me73Figure3Data", "me73_figure3_data", "Me73Figure4Data", "me73_figure4_data",
                    "plot_me73_figure1", "plot_me73_figure2", "plot_me73_figure3",

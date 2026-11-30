@@ -383,10 +383,14 @@ def test_shifted_refuses_negative_vols():
 # deferred: calibrated surfaces (plan Phase 7)
 # --------------------------------------------------------------------------------------------- #
 def test_calibrated_surface_adapter_is_a_stub():
-    with pytest.raises(NotImplementedError, match="Phase 7"):
+    """Pointer (Phase 7 contract §7.2 "stub test replaced", §13.1 B6-start edit): the Phase 4 stub
+    is replaced by the Phase 7 adapter body; its acceptance tests live in
+    ``tests/structures/test_calibrated_surface_adapter.py``. Here only the name stays a class in
+    ``marks.__all__`` that refuses a call without a source."""
+    assert isinstance(MK.CalibratedSurfaceAdapter, type)
+    assert "CalibratedSurfaceAdapter" in MK.__all__
+    with pytest.raises(TypeError):
         MK.CalibratedSurfaceAdapter()
-    with pytest.raises(NotImplementedError):
-        MK.CalibratedSurfaceAdapter("heston", params={"kappa": 2.0})
 
 
 def test_module_exports():

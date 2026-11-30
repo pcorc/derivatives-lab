@@ -9,21 +9,20 @@ tokens only (comments, docstrings and f-string text are prose):
 * import graph: never ``dlab.structures`` (any level; the Phase 4 no-cycle pin: attribution never imports
   structures); ``dlab.models.heston`` only inside functions.
 
-Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check skips with the reason
-"G10: <modules> not landed yet" until gate G10, when the lead deletes the skip.
+Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check asserts that every expected module
+exists (the G0-to-G10 "G10: <modules> not landed yet" skip was deleted by the lead at gate G10).
 
 Sources: Phase 7 interface contract §0.5, §1.3, §7, §13.4; Phase 4 contract (the structures no-cycle rule).
 """
 from __future__ import annotations
 
-from dlab.tests.calibration.test_calibration_hygiene import ROOT, scan, skip_until_landed
+from dlab.tests.calibration.test_calibration_hygiene import ROOT, scan
 
 MODULE = ROOT / "attribution" / "recalibration.py"
 RULES = {"banned_anywhere": ("dlab.structures",), "banned_module_level": ("dlab.models.heston",)}
 
 
 def test_recalibration_file_exists_and_scan_is_not_vacuous():
-    skip_until_landed([MODULE])
     files, _ = scan([MODULE], **RULES)
     assert files == ["attribution/recalibration.py"], files
 

@@ -583,6 +583,10 @@ def test_sb_g11_and_sb_g13_bounds_and_signs():
     assert g11["n401_min_density"] < 0 and g11["density_at_f"] > 0
     assert min(g11["no_negative_min_density"].values()) > 0
     assert len(g11["n401_intervals"]) == 1 and len(g11["n2001_intervals"]) == 1
+    # printed K* 0.0083494725 (contract SB-G11) vs the brentq root of the FD density: 1.1e-6 relative (the
+    # root of a flat FD density moves with the step); the contract tolerance is rtol 1e-3 on n 2001.
+    assert_close(g11["K_star"], 0.0083494725, rtol=1e-5, label="K* printed")
+    assert_close(g11["n2001_intervals"][0][1], g11["K_star"], rtol=1e-3, label="n2001 upper end")
     g13 = V["SB-G13"]
     assert max(g13["narrow5_unit_beta0"][2], g13["narrow5_unit_beta1"][2]) <= 3e-4
     assert min(g13[f"wide11_{w}_beta{b}"][2] for w in ("unit", "vega") for b in (0, 1)) >= 3e-3

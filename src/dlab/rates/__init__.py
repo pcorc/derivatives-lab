@@ -1,7 +1,7 @@
 """dlab.rates — option-implied financing rates from box spreads (Phase 7).
 
 Phase 7 subpackage (IMPLEMENTATION_PLAN.md §2.2, §4 Phase 7; Phase 7 interface contract §8). Created empty
-at gate G0; builder B7 lands the submodule and the lead adds the imports and exports at gate G10.
+at gate G0; builder B7 landed the submodule and the lead added the imports and exports at gate G10.
 
 Submodules (contract BX):
     box_spreads — box payoff and rate kernels, quote assembly from option legs, quality control, the
@@ -16,4 +16,25 @@ Sources: SPEC_heston_pq_box_rates §3.8, §5, §6 A5–A6; specs/COMPONENT_CATAL
 HP-29.
 """
 
-__all__: list[str] = []
+from . import box_spreads  # noqa: I001
+from .box_spreads import (
+    BoxConfig,
+    BoxCurves,
+    BoxQuote,
+    BoxRatePoint,
+    DeviationReport,
+    box_curves,
+    box_package_from_legs,
+    box_payoff,
+    box_quotes_from_records,
+    box_rate,
+    box_rate_points,
+    boxes_from_snapshot,
+    theo_deviation,
+)
+
+__all__ = [
+    "BoxQuote", "BoxConfig", "BoxRatePoint", "BoxCurves", "DeviationReport",
+    "box_payoff", "box_rate", "box_package_from_legs", "box_quotes_from_records",
+    "boxes_from_snapshot", "box_rate_points", "box_curves", "theo_deviation",
+]

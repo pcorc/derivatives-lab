@@ -14,10 +14,12 @@ Submodules (imported here in this order; contract §11):
                    (V14), the exact and continuous expected accumulators, and the BS-73
                    discrete-hedge error study.
     jumps        — Merton jump bias of the model-free variance (V15).
-    convexity    — Phase 7: volatility-swap convexity under the Heston (CIR) variance law
-                   (G0 stub; builder B9; exports added at Phase 7 gate G10).
+    convexity    — Phase 7: volatility-swap convexity under the Heston (CIR) variance law (CIR Laplace
+                   transform and moments, exact K_vol, Brockhaus-Long, the discrete-monitoring floor,
+                   the capped variance expectation; Phase 7 contract §10).
 
-Exports (contract §11, gate G10): the public functions and result types of the submodules above.
+Exports (Phase 5 contract §11, gate G10; Phase 7 contract §12 appends the convexity names): the public
+functions and result types of the submodules above.
 Module constants (``VAR_POINTS_PER_UNIT``, ``DIVISORS``, ``FAIR_STRIKE_FLAGS``, ``HEDGE_MODELS``, ...)
 stay one level down. No name exported here shadows a submodule.
 
@@ -67,7 +69,19 @@ from .hedging_sim import (
     option_hedge_sim,
 )
 from .jumps import JumpBias, jump_bias
-from . import convexity  # noqa: E402,I001,F401  (Phase 7 G0 stub; no exports until G10)
+from . import convexity  # noqa: E402,I001,F401  (Phase 7 §12: after jumps)
+from .convexity import (  # noqa: E402,I001
+    BrockhausLong,
+    CappedVariance,
+    IVMoments,
+    VolSwapStrike,
+    brockhaus_long,
+    capped_variance_expectation,
+    cir_laplace,
+    discrete_monitoring_ratio,
+    integrated_variance_moments,
+    vol_swap_strike,
+)
 
 __all__ = [
     "VarSwapTerms", "to_var_points", "from_var_points", "to_vol_points", "from_vol_points",
@@ -81,4 +95,7 @@ __all__ = [
     "option_hedge_sim", "HedgeSimResult", "hedge_error_study", "HedgeErrorStudy",
     "log_contract_replication", "LogContractReplication",
     "jump_bias", "JumpBias",
+    "cir_laplace", "integrated_variance_moments", "IVMoments", "vol_swap_strike", "VolSwapStrike",
+    "brockhaus_long", "BrockhausLong", "discrete_monitoring_ratio", "capped_variance_expectation",
+    "CappedVariance",
 ]

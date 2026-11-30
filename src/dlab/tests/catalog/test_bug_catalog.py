@@ -720,9 +720,41 @@ def test_bug_14_no_np_math_and_merton_weights_at_large_lambda():
 
 # =========================================================================== #15
 def test_bug_15_calibration_in_iv_space():
-    """#15 (CodeArmo Merton): single-expiry, ITM-heavy price-space calibration gives an implausible
-    sigma*. Lesson: calibrate in IV space / vega-weighted across the surface. dlab has no
-    calibration module yet; the IV-space harness (bounded least squares in IV space, vega
-    weights, multistart) is plan Phase 7."""
-    pytest.skip("IV-space calibration lands in plan Phase 7 (dlab.calibration: bounded least "
-                "squares in IV space with vega weights; IMPLEMENTATION_PLAN §4 Phase 7)")
+    """#15 (CodeArmo Merton): a single-expiry, ITM-heavy price-space calibration pins sigma* down
+    poorly. Lesson (ERRATA MS-34; Phase 7 contract FT7): the cure is the quote DESIGN (IV space,
+    vega-weighted, multi-expiry OTM), not the residual space: under iid price noise unweighted price
+    LS is the efficient estimator for its own design, and IV space on the same single-expiry ITM
+    quotes does not fix it.
+
+    Deterministic check (no seeded "implausible" fit): sandwich SE(sigma) under declared iid noise
+    at Merton sigma .15, lam .5, mu_J -.10, delta .15 through ``dlab.calibration.merton``'s spec and
+    the harness's ``identifiability``: single expiry T .25 calls K 60..105 (price space, unit
+    weights) vs the 27 multi-expiry OTM quotes (IV space, vega weights) is >= 2x worse under both
+    tick price noise (0.0062 vs 0.0028) and 1-vol-point IV noise (0.0637 vs 0.0180). References:
+    the independent ``_p7_oracle.calib.bug15_sandwich`` (own series, own bisection IVs), rtol 1e-2.
+    The seeded RMS study is tests/calibration/test_bug15.py (slow)."""
+    from dlab.calibration.least_squares import CalibrationProblem, QuoteSet, identifiability
+    from dlab.calibration.merton import merton_model
+    from dlab.tests._p7_oracle import calib as oc
+
+    truth = dict(zip(oc.MERTON_NAMES, oc.MERTON_SET_A))
+    ref = oc.bug15_sandwich()
+
+    def se_sigma(design, weights, space, noise_space, sd):
+        qt = oc.merton_quotes(oc.MERTON_SET_A, design)
+        q = QuoteSet.from_arrays(tau=design.tau, K=design.K, F=design.F, DF=design.DF,
+                                 right=np.where(design.call, "call", "put"), iv=qt.iv, S=design.S,
+                                 weights=weights)
+        rep = identifiability(CalibrationProblem(quotes=q, model=merton_model(), space=space), truth,
+                              noise_sd=sd, noise_space=noise_space)
+        return rep.se["sigma"]
+
+    for noise, sd in (("price", 0.05 / math.sqrt(12.0)), ("iv", 0.01)):
+        single = se_sigma(oc.design_bug15_single(), "unit", "price", noise, sd)
+        multi = se_sigma(oc.design_set_a(), "vega", "iv", noise, sd)
+        single_iv = se_sigma(oc.design_bug15_single(), "vega", "iv", noise, sd)
+        assert_close(single, ref[("single", "price_unit", noise)][0], rtol=1e-2, label=f"{noise} single")
+        assert_close(multi, ref[("multi", "iv_vega", noise)][0], rtol=1e-2, label=f"{noise} multi")
+        assert_close(single_iv, ref[("single", "iv_vega", noise)][0], rtol=1e-2, label=f"{noise} single IV")
+        assert single >= 2.0 * multi, (noise, single, multi)          # the design, not the space
+        assert single_iv >= 2.0 * multi, (noise, single_iv, multi)    # IV space alone does not fix it

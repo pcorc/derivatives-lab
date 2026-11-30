@@ -64,6 +64,32 @@ Batching and the streaming estimator (catalog MS.C08, MS.C10; SPEC_DERIVATIVES_L
     Under antithetic sampling the samples are the pair averages (f(member) + f(partner))/2 and
     SE = sd(pair averages)/sqrt(n_paths/2) (bug #5 stays fixed).
 
+Delta / gamma control variates (Phase 7, appended; contract §9, CV1-CV5; ``hedge_cv_price``, ``se_ladder``)
+    Exact GBM paths under Q (mu = r - q, measure "Q") with this module's streams and batches, so the
+    "plain" rung equals ``path_expectation`` on the same seed (CV2). Delta, Gamma: ``dlab.greeks.bsm``
+    at (t_i, S_i), tau_i = T - t_i, with the hedge vol s_h (default sigma; put delta
+    e^{-q tau}(N(d1) - 1), bug #4). Per path, b = r - q, dt = T/N, time-T currency:
+        cv1 = sum_{i<N} Delta_i [S_{i+1} - S_i e^{b dt}] e^{r(T - t_{i+1})}
+        cv2 = sum_{i<N} Gamma_i [(S_{i+1} - S_i)^2 - S_i^2 m2] e^{r(T - t_{i+1})},
+              m2 = e^{(2b + sigma^2) dt} - 2 e^{b dt} + 1 = E[(S_{i+1} - S_i)^2 | S_i] / S_i^2
+              (evaluated as expm1((2b + sigma^2) dt) - 2 expm1(b dt))
+    E[cv1] = E[cv2] = 0 for any adapted Delta, Gamma (sigma is the simulation vol, s_h only shapes
+    the hedge). Estimator, time-0 currency: Y = e^{-rT}(payoff - beta1 cv1 - beta2 cv2) (ERRATA
+    MS-05: the spec's e^{-rT} payoff - cv mixes units, an effective beta e^{rT}; a test-only negative
+    control). beta "fixed": (1, 0) delta_cv, (1, 1/2) delta_gamma_cv / combined (MS-05 clarification:
+    the second-order hedge term is (1/2) Gamma dS^2); "regression": in-sample OLS of the time-T
+    payoff on [1, cv1(, cv2)] per path (O(1/M) bias, flag ``in_sample_beta_bias``; classical OLS
+    coefficient SEs s^2 [(X'X)^-1]_jj, s^2 = RSS/(M - p - 1), in ``diagnostics["beta_se"]``).
+    "antithetic": pair averages (path i, i + M/2); "combined": antithetic + delta-gamma.
+    Streaming: the co-moments of (payoff, cv1, cv2) per strike are merged across batches (Chan et
+    al., the matrix form of the update above), so mean_Y = e^{-rT} c'm and Var Y = e^{-2rT} c'M2c/
+    (n - 1) with c = (1, -beta1, -beta2); memory per batch is O(b nK); results do not depend on
+    batch_size beyond rounding. SE ladder (CV4, ERRATA MS-38): VRF_x = (SE_plain / SE_x)^2 at equal
+    M; the independent and antithetic rungs use ``make_rng(seed).spawn(2)``. CV5 [H] (ERRATA MS-31):
+    sigma sqrt(T) >= Phi^-1(1 - 1/n_paths) returns NaN with code ``"degenerate_sample"`` (no
+    simulation); sigma = 0, T <= 1e-12 or S = 0 return the closed-form limits (``greeks.bsm``) with
+    SE 0, code ``"closed_form_limit"``. ``monte_carlo.price`` keeps its own MS-31 defect (pinned).
+
 Units
     gbm/merton paths: currency per unit of underlying; abm paths: the caller's absolute units
     (sigma in units per sqrt(year)). T, dt, times: years (ACT/365F calendar years unless the caller
@@ -101,19 +127,28 @@ Sources: SPEC_DERIVATIVES_LAB §3.3 (path generation, antithetic pair SE), §3.6
     simulation), §6.3 (batching, streaming variance), §6.6 (Merton simulator in the path engine);
     IMPLEMENTATION_PLAN §2.2, §4 Phase 5 bullet 1, §5.3; catalog MS.C08, MS.C10, MS.C18, VS.C09,
     VS.C10, VS.C12, ME.C16 (barrier MC harness), BA.C12 (exact ABM path mode and bridge, engine
-    part); ERRATA MS-04 (series target, never the tutorial's 14.60), MS-05 (delta-hedge control
-    variate: deferred to P7), MS-10 (MC Greeks by CRN bumps h_S ~ 1e-2 S with a fixed seed),
+    part); ERRATA MS-04 (series target, never the tutorial's 14.60), MS-05 and its Phase 7
+    clarification (delta / gamma hedge control variates: units and the exact second moment, P7),
+    MS-31 (the CV5 guard), MS-38 (SE-ladder orderings), MS-10 (MC Greeks by CRN bumps h_S ~ 1e-2 S with a fixed seed),
     MS-17 (delta -> 0 is a Poisson mixture, not BS), VS-06 and VS-15 (explicit P drift; the VS-15
     "default mu = r - q" is overridden by the explicit-drift rule: mu is required, contract V2),
     ME-03 (exact bridge crossing for a log-linear barrier), ME-21 (independent seeds and a
     Bonferroni z in MC acceptance); docs/conventions.md §5, §7; owner decision R3; Phase 5 contract
-    §0.3 V1-V4, §2.
+    §0.3 V1-V4, §2; control variates: SPEC_DERIVATIVES_LAB §3.3 (delta-hedge CV, gamma CV, both
+    rights: bug #4), §4 item 7, §6.3, §9; catalog MS.C09; Phase 7 contract §0.3 CV1-CV5, §9.
 
 Limitations
     * Merton paths with a barrier: the bridge weight is an approximation (jumps inside a step are
       not monitored); refine the grid or treat it as a diagnostic.
-    * No control variates (MS-05, MS.C09 -> P7), no LSM, no stochastic volatility paths here (the
-      Heston and legacy Merton simulators stay in their modules, V1).
+    * Control variates (P7): GBM European calls / puts only (no barrier, Merton or ABM paths); S,
+      T, r, sigma, q scalar, K scalar or 1-D; Delta and Gamma are the Black-Scholes hedge at the
+      hedge vol (any other adapted hedge is unbiased but not offered). Regression betas are biased
+      O(1/M) (flagged) and, under antithetic sampling, fitted per path, not per pair. With a 1-D K
+      and beta "regression" the betas differ per strike (``SELadder.beta`` holds (nK,) arrays).
+      The CV5 guard is a heuristic threshold [H], not a proof of bias. Cost: one ``greeks.bsm``
+      call per step and batch (about 1.5 s for 100k x 52 delta-gamma on a laptop).
+    * No LSM, no stochastic volatility paths here (the Heston and legacy Merton simulators stay in
+      their modules, V1).
     * MC Greeks: none built in. Use ``dlab.greeks.numerical.numerical_greeks`` with a callable
       wrapper (``lambda S, K, T, r, sigma, q, right, **kw: knock_out_call_mc(S, K, T, r, sigma, q,
       H=..., n_steps=..., n_paths=..., seed=<fixed int>)``), common random numbers (a fixed seed)
@@ -891,3 +926,533 @@ def knock_out_call_mc(S: float, K: float, T: float, r: float, sigma: float, q: f
     }
     return PricingResult(price=est.mean, greeks=None, stderr=est.stderr, diagnostics=diagnostics,
                          measure="Q", model_id=f"paths:knock_out_call:{monitoring}:{estimator}")
+
+
+# --------------------------------------------------------------------------------------------- #
+# Monte Carlo delta / gamma control variates and the SE ladder (Phase 7, B8; contract §9, CV1-CV5)
+# --------------------------------------------------------------------------------------------- #
+#: estimators of ``hedge_cv_price`` / rungs of ``se_ladder`` (contract §9.1)
+CV_ESTIMATORS: tuple[str, ...] = ("plain", "antithetic", "delta_cv", "delta_gamma_cv", "combined")
+#: beta modes: "fixed" (1, 0) / (1, 1/2), unbiased; "regression": in-sample OLS (O(1/M) bias, flagged)
+CV_BETAS: tuple[str, ...] = ("fixed", "regression")
+
+__all__ += ["CV_ESTIMATORS", "CV_BETAS", "SELadder", "hedge_cv_price", "se_ladder"]
+
+_CV_ANTITHETIC = frozenset({"antithetic", "combined"})
+_CV_N_CONTROLS: Mapping[str, int] = MappingProxyType(
+    {"plain": 0, "antithetic": 0, "delta_cv": 1, "delta_gamma_cv": 2, "combined": 2})
+_CV_FIXED_BETA: Mapping[int, tuple[float, float]] = MappingProxyType(
+    {0: (0.0, 0.0), 1: (1.0, 0.0), 2: (1.0, 0.5)})
+_CV_TINY_T = 1e-12
+_CV_CODE_DEGENERATE = "degenerate_sample"
+_CV_CODE_LIMIT = "closed_form_limit"
+_CV_FLAG_REG = "in_sample_beta_bias"
+_CV_FLAG_SINGULAR = "singular_regression"
+_CV_RIGHTS = ("call", "put")
+_CV_SAMPLING = MappingProxyType({e: ("antithetic pairs" if e in _CV_ANTITHETIC else "independent")
+                                 for e in CV_ESTIMATORS})
+_CV_STREAMS_USED = ("root:diffusion",)
+
+_CV_BETA_SOURCE = MappingProxyType({
+    "fixed": "fixed: (beta1, beta2) = (1, 0) for delta_cv, (1, 1/2) for delta_gamma_cv and combined "
+             "(independent of the paths: unbiased; ERRATA MS-05 and its Phase 7 clarification)",
+    "regression": "in-sample OLS of the time-T payoff on [1, cv1(, cv2)] over the paths (per path, "
+                  "also under antithetic sampling); O(1/n_paths) bias, flagged "
+                  "('in_sample_beta_bias'); classical OLS coefficient SEs in diagnostics['beta_se']",
+})
+
+_CV_UNITS: Mapping[str, str] = MappingProxyType({
+    "price": "currency per share at time 0 (e^{-rT} E^Q[payoff]); measure 'Q'",
+    "stderr": "currency per share at time 0: standard error of the mean over the samples "
+              "(paths, or antithetic pairs)",
+    "vrf": "dimensionless: (SE_plain / SE_x)^2 at equal n_paths",
+    "beta": "dimensionless control-variate coefficients (beta1 on cv1, beta2 on cv2)",
+    "cv1_mean": "time-T currency per share: sample mean of cv1 (E = 0)",
+    "cv2_mean": "time-T currency per share: sample mean of cv2 (E = 0)",
+    "S, K": "currency per share", "T": "years (ACT/365F)",
+    "r, q, sigma, hedge_sigma": "decimal per year (continuous); sigma per sqrt(year)",
+    "n_paths": "count (paths)", "n_steps": "count (time steps)",
+})
+
+
+def _cv_strikes(K: Any) -> tuple[np.ndarray, bool]:
+    """K as a float64 (nK,) array plus 'scalar' (R1). Scalar or 1-D, real (no bools), +/-inf refused,
+    finite values > 0; NaN marks a missing strike (propagates to that cell)."""
+    if K is None:
+        raise ValueError("K is required (a strike > 0, scalar or 1-D), got None")
+    if isinstance(K, (bool, np.bool_, str, bytes)):
+        raise ValueError(f"K must be a real strike > 0 (scalar or 1-D), got {_short(K)}")
+    try:
+        a = np.asarray(K)
+    except Exception:                                  # pragma: no cover - exotic objects
+        raise ValueError(f"K must be real-numeric, got {_short(K)}") from None
+    if a.dtype.kind not in "iuf":
+        raise ValueError(f"K must be real-numeric (no bools, strings or None), got {_short(K)}")
+    if a.ndim > 1:
+        raise ValueError(f"K must be a scalar or one-dimensional (R1 over K), got shape {a.shape}")
+    kv = np.array(a, dtype=np.float64).reshape(-1)
+    if kv.size == 0:
+        raise ValueError("K must hold at least one strike, got an empty array")
+    if np.any(np.isinf(kv)):
+        raise ValueError("K must not be +/-inf (D-inf; NaN marks a missing strike)")
+    fin = kv[np.isfinite(kv)]
+    if np.any(fin <= 0.0):
+        raise ValueError(f"K must be > 0, got {_short(K)}")
+    return kv, a.ndim == 0
+
+
+def _cv_right(right: Any) -> float:
+    if not (isinstance(right, str) and right in _CV_RIGHTS):
+        raise ValueError(f"right must be 'call' or 'put', got {_short(right)}")
+    return 1.0 if right == "call" else -1.0
+
+
+class _CoMoments:
+    """Streaming (n, mean, M2) of p-vectors per strike: mean (nK, p), M2 (nK, p, p); Chan et al. merge
+    (the ``path_expectation`` update, applied to the co-moment matrix)."""
+
+    def __init__(self, n_k: int, p: int) -> None:
+        self.n = 0
+        self.mean = np.zeros((n_k, p))
+        self.m2 = np.zeros((n_k, p, p))
+        self.n_bad = np.zeros(n_k, dtype=np.int64)
+
+    def add(self, x: np.ndarray) -> None:          # x: (b, nK, p)
+        b = x.shape[0]
+        self.n_bad += np.count_nonzero(~np.isfinite(x).all(axis=2), axis=0)
+        mb = x.mean(axis=0)
+        c = x - mb
+        m2b = np.einsum("bki,bkj->kij", c, c)
+        n_new = self.n + b
+        d = mb - self.mean
+        self.mean = self.mean + d * (b / n_new)
+        self.m2 = self.m2 + m2b + np.einsum("ki,kj->kij", d, d) * (self.n * b / n_new)
+        self.n = n_new
+
+
+def _cv_pass(S: float, Kv: np.ndarray, T: float, r: float, sigma: float, q: float, w: float, *,
+             n_steps: int, n_paths: int, antithetic: bool, n_ctrl: int, hedge_sigma: float,
+             seed: Any, batch_size: Any) -> tuple[_CoMoments, _CoMoments, dict[str, Any]]:
+    """One streaming pass over GBM paths under Q (the ``simulate_paths`` stream layout, CV2):
+    co-moments of (payoff, cv1, cv2)[:1 + n_ctrl] (time-T currency) per sample (pair averages under
+    antithetic sampling) and per path (the regression design). Strikes in ``Kv`` must be finite."""
+    from ..greeks import bsm                           # CV1: imported inside the function
+
+    plan = _plan(S, T, n_steps, n_paths, model="gbm", mu=r - q, sigma=sigma, lam=None, mu_j=None,
+                 delta=None, barrier=None, antithetic=antithetic, measure="Q", r=r, q=q,
+                 batch_size=batch_size)
+    rngs, info = _streams(seed)
+    n_k, p = Kv.size, 1 + n_ctrl
+    samples = _CoMoments(n_k, p)
+    per_path = _CoMoments(n_k, p) if antithetic else samples
+    right = "call" if w > 0 else "put"
+    b = r - q
+    dt = plan.dt
+    growth = math.exp(b * dt)
+    m2 = math.expm1((2.0 * b + sigma * sigma) * dt) - 2.0 * math.expm1(b * dt)
+    kk = Kv[None, :]
+    for start, stop in _blocks(plan):
+        nb = stop - start
+        vals, _, _ = _block(plan, rngs, nb)
+        rows = vals.shape[0]
+        x = np.empty((rows, n_k, p))
+        x[:, :, 0] = np.maximum(w * (vals[:, -1:] - kk), 0.0)
+        if n_ctrl:
+            cv1 = np.zeros((rows, n_k))
+            cv2 = np.zeros((rows, n_k)) if n_ctrl > 1 else None
+            for i in range(plan.n_steps):
+                s_i, s_n = vals[:, i:i + 1], vals[:, i + 1:i + 2]
+                tau = T - i * dt
+                fv = math.exp(r * (T - (i + 1) * dt))
+                g = bsm.greeks(s_i, kk, tau, r, hedge_sigma, q, right)
+                cv1 += g.delta * ((s_n - s_i * growth) * fv)
+                if cv2 is not None:
+                    cv2 += g.gamma * (((s_n - s_i) ** 2 - s_i * s_i * m2) * fv)
+            x[:, :, 1] = cv1
+            if cv2 is not None:
+                x[:, :, 2] = cv2
+        if antithetic:
+            per_path.add(x)
+            samples.add(0.5 * (x[:nb] + x[nb:]))
+        else:
+            samples.add(x)
+    run = _run_diagnostics(plan, info)
+    run["dt"] = dt
+    return samples, per_path, run
+
+
+def _cv_estimate(samples: _CoMoments, per_path: _CoMoments, n_ctrl: int, beta: str,
+                 disc: float) -> dict[str, Any]:
+    """Mean, SE, betas and beta SEs per strike of the estimator with ``n_ctrl`` controls (taken from
+    co-moments that may hold more controls). Y = disc (payoff - beta1 cv1 - beta2 cv2)."""
+    n_k, p = samples.mean.shape
+    betas = np.zeros((n_k, 2))
+    beta_se = np.zeros((n_k, 2))
+    flags: list[str] = []
+    if n_ctrl and beta == "fixed":
+        betas[:] = _CV_FIXED_BETA[n_ctrl]
+    elif n_ctrl:
+        flags.append(_CV_FLAG_REG)
+        idx = list(range(1, 1 + n_ctrl))
+        m2 = per_path.m2
+        mcc = m2[:, idx][:, :, idx]
+        mcy = m2[:, idx, 0]
+        n = per_path.n
+        for k in range(n_k):
+            try:
+                with np.errstate(all="ignore"):
+                    bk = np.linalg.solve(mcc[k], mcy[k])
+                    inv = np.linalg.inv(mcc[k])
+            except np.linalg.LinAlgError:
+                betas[k, :n_ctrl] = math.nan
+                beta_se[k, :n_ctrl] = math.nan
+                if _CV_FLAG_SINGULAR not in flags:
+                    flags.append(_CV_FLAG_SINGULAR)
+                continue
+            c = np.concatenate([[1.0], -bk])
+            rss = max(float(c @ m2[k][np.ix_([0] + idx, [0] + idx)] @ c), 0.0)
+            s2 = rss / (n - n_ctrl - 1) if n > n_ctrl + 1 else math.nan
+            betas[k, :n_ctrl] = bk
+            beta_se[k, :n_ctrl] = np.sqrt(np.maximum(np.diag(inv), 0.0) * s2)
+    c = np.zeros((n_k, p))
+    c[:, 0] = 1.0
+    c[:, 1:1 + n_ctrl] = -betas[:, :n_ctrl]
+    n = samples.n
+    with np.errstate(invalid="ignore"):
+        mean = disc * np.einsum("ki,ki->k", c, samples.mean)
+        var = disc * disc * np.einsum("ki,kij,kj->k", c, samples.m2, c) / (n - 1)
+        se = np.sqrt(np.maximum(var, 0.0) / n)
+    bad = samples.n_bad > 0
+    if np.any(bad):
+        mean = np.where(bad, math.nan, mean)
+        se = np.where(bad, math.nan, se)
+        flags.append("nonfinite_samples")
+    se = np.where(np.isnan(mean), math.nan, se)
+    out = {"mean": mean, "se": se, "betas": betas, "beta_se": beta_se, "flags": tuple(flags)}
+    for j in (1, 2):
+        if j <= p - 1:
+            out[f"cv{j}_mean"] = samples.mean[:, j].copy()
+            out[f"cv{j}_se"] = np.sqrt(np.maximum(samples.m2[:, j, j], 0.0) / (n - 1) / n)
+        else:
+            out[f"cv{j}_mean"] = out[f"cv{j}_se"] = None
+    return out
+
+
+def _cv_common(S: Any, K: Any, T: Any, r: Any, sigma: Any, q: Any, right: Any, n_steps: Any,
+               n_paths: Any, batch_size: Any, beta: Any) -> dict[str, Any]:
+    S = _real(S, "S", lower=0.0)
+    Kv, scalar = _cv_strikes(K)
+    T = _real(T, "T", lower=0.0)
+    r = _real(r, "r")
+    sigma = _real(sigma, "sigma", lower=0.0)
+    q = _real(q, "q")
+    w = _cv_right(right)
+    n_steps = _count(n_steps, "n_steps")
+    n_paths = _count(n_paths, "n_paths", minimum=2)
+    if batch_size is not None:
+        batch_size = _count(batch_size, "batch_size")
+    if not (isinstance(beta, str) and beta in CV_BETAS):
+        raise ValueError(f"beta must be one of {CV_BETAS}, got {_short(beta)}")
+    if S == 0.0:
+        limit = "S = 0"
+    elif sigma == 0.0:
+        limit = "sigma = 0"
+    elif T <= _CV_TINY_T:
+        limit = "T <= 1e-12"
+    else:
+        limit = None
+    return dict(S=S, Kv=Kv, scalar=scalar, T=T, r=r, sigma=sigma, q=q, w=w, right=str(right),
+                n_steps=n_steps, n_paths=n_paths, batch_size=batch_size, beta=beta, limit=limit)
+
+
+def _cv_check_antithetic(n_paths: int, batch_size: int | None, what: str) -> None:
+    if n_paths % 2:
+        raise ValueError(f"n_paths must be even for {what} (path i + n_paths/2 is the antithetic "
+                         f"partner of path i), got {n_paths}")
+    if batch_size is not None and batch_size % 2:
+        raise ValueError(f"batch_size must be even for {what} (whole pairs per batch), got "
+                         f"{batch_size}")
+
+
+def _cv_degenerate(sigma: float, T: float, n_paths: int) -> tuple[bool, float]:
+    """CV5 [H] (ERRATA MS-31): sigma sqrt(T) >= Phi^-1(1 - 1/n_paths)."""
+    from scipy.special import ndtri
+
+    z = float(ndtri(1.0 - 1.0 / n_paths))
+    return sigma * math.sqrt(T) >= z, z
+
+
+def _cv_limit_price(c: Mapping[str, Any]) -> np.ndarray:
+    from ..greeks import bsm                           # CV1: imported inside the function
+
+    px = bsm.price(c["S"], c["Kv"], c["T"], c["r"], c["sigma"], c["q"], c["right"]).price
+    return np.asarray(px, dtype=np.float64).reshape(-1)
+
+
+def _cv_out(x: Any, scalar: bool) -> Any:
+    """R1 for one per-strike diagnostics value (None passes through)."""
+    if x is None:
+        return None
+    a = np.asarray(x, dtype=np.float64)
+    if scalar:
+        return float(a.reshape(-1)[0])
+    a = np.array(a, dtype=np.float64)
+    a.setflags(write=False)
+    return a
+
+
+def _cv_scatter(vals: np.ndarray, ok: np.ndarray, n_k: int) -> np.ndarray:
+    out = np.full((n_k,) + vals.shape[1:], math.nan)
+    out[ok] = vals
+    return out
+
+
+def _cv_compute(c: Mapping[str, Any], ests: tuple[str, ...], antithetic: bool, h_sigma: float,
+                seed: Any) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Per-estimator results for ``ests`` (all on one pass: all antithetic or none) and the run
+    diagnostics. Handles the closed-form limits and the CV5 guard before any simulation."""
+    Kv, n_k = c["Kv"], c["Kv"].size
+    disc = math.exp(-c["r"] * c["T"])
+    run: dict[str, Any] = {"code": None, "limit": None, "discount_factor": disc}
+    blank = dict(cv1_mean=None, cv1_se=None, cv2_mean=None, cv2_se=None, flags=())
+    if c["limit"] is not None:
+        _, info = make_rng(seed)
+        mean = _cv_limit_price(c)
+        se = np.where(np.isnan(mean), math.nan, 0.0)
+        res = {e: dict(blank, mean=mean, se=se, betas=np.zeros((n_k, 2)),
+                       beta_se=np.zeros((n_k, 2))) for e in ests}
+        run.update(code=_CV_CODE_LIMIT, limit=c["limit"], seed=info["seed"],
+                   seed_drawn=info["seed_drawn"], batch_size=None, n_batches=0)
+        return res, run
+    degenerate, z = _cv_degenerate(c["sigma"], c["T"], c["n_paths"])
+    run["degeneracy_threshold"] = z
+    if degenerate:
+        _, info = make_rng(seed)
+        nan1, nan2 = np.full(n_k, math.nan), np.full((n_k, 2), math.nan)
+        res = {e: dict(blank, mean=nan1, se=nan1, betas=nan2, beta_se=nan2) for e in ests}
+        run.update(code=_CV_CODE_DEGENERATE, seed=info["seed"], seed_drawn=info["seed_drawn"],
+                   batch_size=None, n_batches=0, reason=(
+                       f"sigma sqrt(T) = {c['sigma'] * math.sqrt(c['T']):.6g} >= Phi^-1(1 - 1/n_paths)"
+                       f" = {z:.6g}: the sample cannot reach the region carrying the mean "
+                       "(ERRATA MS-31; [H] guard)"))
+        return res, run
+    ok = np.isfinite(Kv)
+    k_ok = Kv[ok] if np.any(ok) else np.array([1.0])   # a placeholder strike keeps the stream
+    n_ctrl = max(_CV_N_CONTROLS[e] for e in ests)
+    samples, per_path, prun = _cv_pass(
+        c["S"], k_ok, c["T"], c["r"], c["sigma"], c["q"], c["w"], n_steps=c["n_steps"],
+        n_paths=c["n_paths"], antithetic=antithetic, n_ctrl=n_ctrl, hedge_sigma=h_sigma,
+        seed=seed, batch_size=c["batch_size"])
+    res = {}
+    for e in ests:
+        est = _cv_estimate(samples, per_path, _CV_N_CONTROLS[e], c["beta"], disc)
+        if not np.all(ok):
+            for key in ("mean", "se", "betas", "beta_se", "cv1_mean", "cv1_se", "cv2_mean",
+                        "cv2_se"):
+                if est[key] is not None:
+                    est[key] = (_cv_scatter(est[key], ok, n_k) if np.any(ok)
+                                else np.full((n_k,) + est[key].shape[1:], math.nan))
+        res[e] = est
+    run.update(seed=prun["seed"], seed_drawn=prun["seed_drawn"], batch_size=prun["batch_size"],
+               n_batches=prun["n_batches"])
+    return res, run
+
+
+def _cv_diagnostics(c: Mapping[str, Any], estimator: str, res: Mapping[str, Any],
+                    run: Mapping[str, Any], h_sigma: float) -> dict[str, Any]:
+    scalar = c["scalar"]
+    antithetic = estimator in _CV_ANTITHETIC
+    n_ctrl = _CV_N_CONTROLS[estimator]
+    betas, beta_se = res["betas"], res["beta_se"]
+    d = {
+        "model": "paths:gbm", "scheme": _SCHEMES["gbm"], "measure": "Q", "mu": c["r"] - c["q"],
+        "drift": "risk-neutral mu = r - q (exact GBM log steps)", "estimator": estimator,
+        "beta": c["beta"], "beta_source": (_CV_BETA_SOURCE[c["beta"]] if n_ctrl
+                                           else "none (no control variate)"),
+        "betas": (_cv_out(betas[:, 0], scalar), _cv_out(betas[:, 1], scalar)),
+        "beta_se": (_cv_out(beta_se[:, 0], scalar), _cv_out(beta_se[:, 1], scalar)),
+        "cv1_mean": _cv_out(res["cv1_mean"], scalar), "cv1_se": _cv_out(res["cv1_se"], scalar),
+        "cv2_mean": _cv_out(res["cv2_mean"], scalar), "cv2_se": _cv_out(res["cv2_se"], scalar),
+        "n_steps": c["n_steps"], "n_paths": c["n_paths"],
+        "n_samples": c["n_paths"] // 2 if antithetic else c["n_paths"],
+        "antithetic": antithetic, "sampling": _CV_SAMPLING[estimator], "sigma": c["sigma"],
+        "hedge_sigma": h_sigma, "streams": STREAMS, "streams_used": _CV_STREAMS_USED,
+        "flags": tuple(res["flags"]), "units": _CV_UNITS,
+    }
+    d.update(run)
+    return d
+
+
+def hedge_cv_price(S: float, K: Any, T: float, r: float, sigma: float, q: float = 0.0,
+                   right: str = "call", *, n_steps: int, n_paths: int = 100_000,
+                   estimator: str = "delta_gamma_cv", beta: str = "fixed",
+                   hedge_sigma: float | None = None, seed: Any = DEFAULT_SEED,
+                   batch_size: int | None = None) -> PricingResult:
+    """European call or put by Monte Carlo with the discrete delta / gamma hedge control variates [M].
+
+    Exact GBM log steps under Q (mu = r - q; the ``simulate_paths`` stream and batch layout, CV2) on
+    ``n_steps`` equal steps; Delta and Gamma from ``dlab.greeks.bsm`` at (t_i, S_i) with the hedge vol
+    ``hedge_sigma`` (default sigma). Per path (time-0 currency), D = e^{-rT}, b = r - q:
+        cv1 = sum_{i<N} Delta_i [S_{i+1} - S_i e^{b dt}] e^{r(T - t_{i+1})}
+        cv2 = sum_{i<N} Gamma_i [(S_{i+1} - S_i)^2 - S_i^2 (e^{(2b + sigma^2) dt} - 2 e^{b dt} + 1)]
+              e^{r(T - t_{i+1})}
+        Y   = D (payoff - beta1 cv1 - beta2 cv2)          (E[cv1] = E[cv2] = 0 for any adapted hedge)
+    ``estimator``: "plain" (betas 0), "antithetic" (pair averages, bug #5), "delta_cv", "delta_gamma_cv"
+    (default), "combined" (antithetic + delta-gamma). ``beta``: "fixed" (1, 0) / (1, 1/2) (unbiased) or
+    "regression" (in-sample OLS, flagged; ``diagnostics["beta_se"]``). Antithetic estimators need an even
+    ``n_paths`` (and ``batch_size``).
+
+    K is a scalar or 1-D (R1 over K: a scalar K gives Python floats, a (1,) K stays (1,); NaN marks a
+    missing strike and gives NaN in that cell); S, T, r, sigma, q are scalars (arrays refused, as
+    ``simulate_paths``). ``stderr`` per strike. measure "Q", model_id ``paths:hedge_cv:<estimator>``.
+    CV5 [H]: sigma sqrt(T) >= Phi^-1(1 - 1/n_paths) gives NaN with ``diagnostics["code"] =
+    "degenerate_sample"``; sigma = 0, T <= 1e-12 or S = 0 give the closed-form limits with SE 0 (code
+    ``"closed_form_limit"``). No Greeks: use ``numerical_greeks`` with a fixed seed (ERRATA MS-10).
+    See the module docstring ("Delta / gamma control variates").
+    """
+    c = _cv_common(S, K, T, r, sigma, q, right, n_steps, n_paths, batch_size, beta)
+    if not (isinstance(estimator, str) and estimator in CV_ESTIMATORS):
+        raise ValueError(f"estimator must be one of {CV_ESTIMATORS}, got {_short(estimator)}")
+    h_sigma = c["sigma"] if hedge_sigma is None else _real(hedge_sigma, "hedge_sigma", lower=0.0,
+                                                          strict=True)
+    antithetic = estimator in _CV_ANTITHETIC
+    if antithetic:
+        _cv_check_antithetic(c["n_paths"], c["batch_size"], f"estimator {estimator!r}")
+    res, run = _cv_compute(c, (estimator,), antithetic, h_sigma, seed)
+    r_e = res[estimator]
+    diag = _cv_diagnostics(c, estimator, r_e, run, h_sigma)
+    if c["scalar"]:
+        price, stderr = float(r_e["mean"][0]), float(r_e["se"][0])
+    else:
+        price = np.array(r_e["mean"], dtype=np.float64)
+        stderr = np.array(r_e["se"], dtype=np.float64)
+    return PricingResult(price=price, greeks=None, stderr=stderr, diagnostics=diag, measure="Q",
+                         model_id=f"paths:hedge_cv:{estimator}")
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class SELadder:
+    """Standard-error ladder of the control-variate estimators at equal ``n_paths`` (ERRATA MS-38).
+
+    ``estimators`` (the rungs, in the caller's order); ``price``, ``stderr``, ``vrf`` = (SE_plain /
+    SE_x)^2: shape (m,) for a scalar K, (m, nK) for a 1-D K (row j = ``estimators[j]``; read-only; vrf
+    NaN where SE_x is 0 or NaN); ``beta``: estimator -> (beta1, beta2) (Python floats for a scalar K,
+    read-only (nK,) arrays for a 1-D K; (0, 0) for plain / antithetic); ``beta_source``; ``n_paths``,
+    ``n_steps``; ``sampling``: estimator -> "independent" | "antithetic pairs"; ``seed_info``: seed,
+    seed_drawn and the two spawned streams; ``measure`` "Q"; ``units``; ``diagnostics`` (model_ids,
+    code, beta SEs, cv means and SEs, flags, the plain reference SE).
+    """
+
+    estimators: tuple[str, ...]
+    price: np.ndarray
+    stderr: np.ndarray
+    vrf: np.ndarray
+    beta: Mapping[str, tuple[Any, Any]]
+    beta_source: str
+    n_paths: int
+    n_steps: int
+    sampling: Mapping[str, str]
+    seed_info: Mapping[str, Any]
+    measure: str
+    units: Mapping[str, str]
+    diagnostics: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        _set(self, "estimators", tuple(self.estimators))
+        for name in ("price", "stderr", "vrf"):
+            _set(self, name, _ro(getattr(self, name)))
+        _set(self, "n_paths", int(self.n_paths))
+        _set(self, "n_steps", int(self.n_steps))
+        _set(self, "measure", validate_measure(self.measure))
+        for name in ("beta", "sampling", "seed_info", "units", "diagnostics"):
+            _set(self, name, MappingProxyType(dict(getattr(self, name))))
+
+
+def se_ladder(S: float, K: Any, T: float, r: float, sigma: float, q: float = 0.0,
+              right: str = "call", *, n_steps: int, n_paths: int = 100_000,
+              estimators: Any = CV_ESTIMATORS, beta: str = "fixed", seed: Any = DEFAULT_SEED,
+              batch_size: int | None = None) -> SELadder:
+    """SE and VRF of each estimator at equal ``n_paths`` (contract CV4; ERRATA MS-38) [M].
+
+    One pass over independent paths gives plain, delta_cv and delta_gamma_cv (and the plain reference
+    of every VRF, computed even when "plain" is not requested); one pass over antithetic pairs gives
+    antithetic and combined. The passes use independent streams: ``make_rng(seed)``, then
+    ``spawn(2)`` -> (independent, antithetic), recorded in ``seed_info``; every rung equals
+    ``hedge_cv_price`` called with that child Generator as ``seed`` (to rounding). VRF_x = (SE_plain /
+    SE_x)^2. Tests assert only the robust orderings (MS-38): plain > antithetic (ATM / ITM) > delta_cv
+    > delta_gamma_cv, combined within a band of delta_gamma_cv. Same inputs, rules and CV5 guard as
+    ``hedge_cv_price`` (hedge vol = sigma). Returns a ``SELadder`` (outside R1: arrays (m,) or (m, nK)).
+    """
+    c = _cv_common(S, K, T, r, sigma, q, right, n_steps, n_paths, batch_size, beta)
+    if isinstance(estimators, (str, bytes)):
+        raise ValueError(f"estimators must be a sequence of names from {CV_ESTIMATORS}, got the "
+                         f"string {estimators!r}")
+    try:
+        names = tuple(estimators)
+    except TypeError:
+        raise ValueError(f"estimators must be a sequence of names from {CV_ESTIMATORS}, got "
+                         f"{_short(estimators)}") from None
+    if not names:
+        raise ValueError("estimators must name at least one estimator")
+    for e in names:
+        if not (isinstance(e, str) and e in CV_ESTIMATORS):
+            raise ValueError(f"estimators: unknown estimator {_short(e)} (allowed: {CV_ESTIMATORS})")
+    if len(set(names)) != len(names):
+        raise ValueError(f"estimators must not repeat a name, got {names}")
+    anti = tuple(e for e in names if e in _CV_ANTITHETIC)
+    if anti:
+        _cv_check_antithetic(c["n_paths"], c["batch_size"], f"the antithetic rungs {anti}")
+    root, info = make_rng(seed)
+    try:
+        g_ind, g_anti = root.spawn(2)
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError("seed: the Generator cannot spawn child streams (it needs a SeedSequence; "
+                         "build it with numpy.random.default_rng)") from None
+    ind_ests = ("plain",) + tuple(e for e in names if e not in _CV_ANTITHETIC and e != "plain")
+    res, run_ind = _cv_compute(c, ind_ests, False, c["sigma"], g_ind)
+    runs = {e: run_ind for e in ind_ests}
+    if anti:
+        res_a, run_anti = _cv_compute(c, anti, True, c["sigma"], g_anti)
+        res.update(res_a)
+        runs.update({e: run_anti for e in anti})
+    shape = () if c["scalar"] else (c["Kv"].size,)
+    price = np.array([np.reshape(res[e]["mean"], shape) for e in names], dtype=np.float64)
+    stderr = np.array([np.reshape(res[e]["se"], shape) for e in names], dtype=np.float64)
+    se_plain = np.reshape(res["plain"]["se"], shape)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        vrf = (se_plain[None, ...] / stderr) ** 2
+    vrf = np.where(np.isfinite(vrf) & (stderr > 0.0), vrf, math.nan)
+    diags = {e: _cv_diagnostics(c, e, res[e], runs[e], c["sigma"]) for e in names}
+    diagnostics = {
+        "model_ids": {e: f"paths:hedge_cv:{e}" for e in names},
+        "code": run_ind["code"], "limit": run_ind["limit"],
+        "reason": run_ind.get("reason"),
+        "degeneracy_threshold": run_ind.get("degeneracy_threshold"),
+        "beta_se": {e: diags[e]["beta_se"] for e in names},
+        "cv1_mean": {e: diags[e]["cv1_mean"] for e in names},
+        "cv1_se": {e: diags[e]["cv1_se"] for e in names},
+        "cv2_mean": {e: diags[e]["cv2_mean"] for e in names},
+        "cv2_se": {e: diags[e]["cv2_se"] for e in names},
+        "flags": {e: diags[e]["flags"] for e in names},
+        "n_samples": {e: diags[e]["n_samples"] for e in names},
+        "plain_stderr": _cv_out(res["plain"]["se"], c["scalar"]),
+        "vrf_reference": "the plain rung on the independent stream: VRF = (SE_plain / SE_x)^2",
+        "vrf_nan_reason": ("stderr 0 (closed-form limit) or NaN (degenerate sample)"
+                           if run_ind["code"] is not None else None),
+        "batch_size": {"independent": run_ind["batch_size"],
+                       "antithetic": runs[anti[0]]["batch_size"] if anti else None},
+        "streams": STREAMS, "streams_used": _CV_STREAMS_USED,
+        "discount_factor": run_ind["discount_factor"], "right": c["right"], "sigma": c["sigma"],
+        "drift": "risk-neutral mu = r - q (exact GBM log steps)",
+    }
+    beta_map = {e: diags[e]["betas"] for e in names}
+    beta_source = (_CV_BETA_SOURCE[c["beta"]] if any(_CV_N_CONTROLS[e] for e in names)
+                   else "none (no control variate)")
+    seed_info = {"seed": info["seed"], "seed_drawn": info["seed_drawn"],
+                 "streams": MappingProxyType({
+                     "independent": "make_rng(seed).spawn(2)[0]: plain, delta_cv, delta_gamma_cv",
+                     "antithetic": "make_rng(seed).spawn(2)[1]: antithetic, combined"})}
+    return SELadder(estimators=names, price=price, stderr=stderr, vrf=vrf, beta=beta_map,
+                    beta_source=beta_source, n_paths=c["n_paths"], n_steps=c["n_steps"],
+                    sampling={e: _CV_SAMPLING[e] for e in names}, seed_info=seed_info,
+                    measure="Q", units=dict(_CV_UNITS), diagnostics=diagnostics)

@@ -15,14 +15,14 @@ tokens only (comments, docstrings and f-string text are prose):
 
 ``vol/implied.py`` (Phase 1) is not scanned here.
 
-Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check skips with the reason
-"G10: <modules> not landed yet" until gate G10, when the lead deletes the skip.
+Vacuity (contract §1.3): the "files exist and the scan is not vacuous" check asserts that every expected module
+exists (the G0-to-G10 "G10: <modules> not landed yet" skip was deleted by the lead at gate G10).
 
 Sources: Phase 7 interface contract §0.3 SF1, §0.5, §1.3, §13.4.
 """
 from __future__ import annotations
 
-from dlab.tests.calibration.test_calibration_hygiene import ROOT, scan, skip_until_landed
+from dlab.tests.calibration.test_calibration_hygiene import ROOT, scan
 
 PACKAGE = ROOT / "vol"
 #: contract SF1, SB1 / §13.1 (B1, B5)
@@ -42,7 +42,6 @@ def _paths():
 
 
 def test_vol_p7_files_exist_and_scan_is_not_vacuous():
-    skip_until_landed(_paths())
     files, _ = scan(_paths(), per_file=PER_FILE)
     assert {f"vol/{m}" for m in EXPECTED} <= set(files), files
 
