@@ -67,6 +67,39 @@ Entries are grouped by work package (WP).
   tokenizes an f-string as one STRING token (PEP 701 arrived in 3.12), so that assertion now runs on 3.12+ only.
   Known limitation: on 3.11 the scanner cannot see unit literals inside f-string braces; the 3.12 legs still do.
 
+### WP2 — build-story hardening (gaps G2, G4, G11, G14)
+
+- **`--rev` reads the whole tree at the revision** (`git archive` into a temporary folder). Before, it narrowed the git
+  history only and read governance files and source from the working tree, so an old audit needed that commit checked
+  out. Both brief anchors (`f2f2233`, `3e1c815`) now reproduce from any checkout, on Windows here.
+- **Command line.** `--check` (audit only, writes nothing), `--out`, `--repo`; exit code 2 when the parsed errata count
+  differs from the count ERRATA.md states (it only printed a warning before; nothing is written), 3 when git is missing
+  or the revision is unknown. UTF-8 output on Windows consoles.
+- **Reproducible output.** `generated` is the commit date of the last commit (was the wall-clock time); files are
+  written with LF endings on every platform; `meta.repo` is the project name (was the local folder name). Two builds
+  of one revision in separate processes are byte-identical.
+- **Before → after (numbers the story shows).**
+  - Audit `packages`: 26 → 24 at `3e1c815` (`__init__` and `_version` are modules, not packages; the M01 card already
+    said 24).
+  - Timeline per-commit source and test lines: all lines → non-blank lines, so the series ends at the KPI value
+    (src 98,530 → 87,392 at `3e1c815`).
+  - Traceability package links: the facade function `dlab.price` was counted as a package "price"; only real
+    packages are linked now.
+  - Commit parsing uses NUL and unit separators, so a subject containing `|` or `@@` no longer corrupts the history.
+  - Traceability rows under a `## Mnn` heading carry that milestone id as their stage.
+- **Page.** plotly.js 2.35.2 does not exist on cdnjs (404), so the timeline said "Charts need plotly.js" and five other
+  panels were silently blank; now 2.35.3. All three scripts carry `integrity` (sha384) and `crossorigin`. Google Fonts
+  removed (system fonts were already the fallback). Every chart panel shows a message when plotly.js does not load.
+  Research chats are listed by title; a link appears only from the optional local file. Checked in headless Edge from
+  disk: all panels render, no console errors.
+- **Tests.** `tools/test_quant_story.py` (19 tests): both anchors and the rebuild of every committed milestone audit
+  (slow); HEAD invariants; leak scan of the generated story; byte-identical builds; `curated.json` consistency (every
+  package in exactly one layer, every stage has a spotlight, every cited erratum exists); pinned scripts with
+  integrity; exit codes; parser tests on fixtures of each governance shape; an opt-in network check of the hashes
+  (`DLAB_NETWORK_TESTS=1`).
+- **M01 snapshot regenerated** (owner decision O3) at `--rev 3e1c815` with this tool: `audit.json` records the data
+  revision and the tool commit; no chat links; working plotly.js link.
+
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 
 Phase 8 is the last plan phase. It adds the reference replications and the research labs:

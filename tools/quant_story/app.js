@@ -25,6 +25,7 @@
   const PKG = Object.fromEntries(PKGS.map((p) => [p.id, p]));
   const hasPlotly = typeof Plotly !== 'undefined';
   const hasD3 = typeof d3 !== 'undefined';
+  function noPlotly(id) { $(id).innerHTML = '<div class="empty">This chart needs plotly.js, which did not load (offline or blocked).</div>'; }
 
   const state = { phase: null, pkg: null, status: 'all', foundEdges: false, tm: 'churn',
     f: { q: '', spec: '', verdict: '', origin: '', pkg: '', head: false }, open: new Set() };
@@ -59,10 +60,10 @@
   /* ---------------------------------------------------------------- header + ribbon */
   function header() {
     const a = S.audit;
-    $('meta').textContent = 'v' + a.version + ' at ' + a.head + ' (' + a.head_subject + '). Data built ' + S.meta.generated + ' from ' + S.meta.repo + '.';
-    $('foot').innerHTML = 'Regenerate with <code>python build_story_data.py</code> (in the quant_story folder), then reload. ' +
+    $('meta').textContent = 'v' + a.version + ' at ' + a.head + ' (' + a.head_subject + '). Data as of ' + S.meta.generated + ' (' + S.meta.rev + ') from ' + S.meta.repo + '.';
+    $('foot').innerHTML = 'Regenerate with <code>python tools/quant_story/build_story_data.py</code>, then reload. ' +
       'Parsed from git, <code>IMPLEMENTATION_PLAN.md</code>, <code>specs/ERRATA.md</code>, <code>specs/COMPONENT_CATALOG.md</code>, <code>docs/TRACEABILITY.md</code> and the source tree. ' +
-      'Hand-written inputs: <code>chat_corpus.json</code> (' + S.chats.length + ' research chats) and <code>curated.json</code> (layers, formulas). ' +
+      'Hand-written inputs: <code>chat_corpus.json</code> (' + S.chats.length + ' research chats, titles only) and <code>curated.json</code> (layers, formulas). ' +
       '"Wired" means an errata id is cited in source or listed on an implemented traceability row.';
   }
 
@@ -127,7 +128,7 @@
         (heads.length ? heads.slice(0, 6).map((e) => '<li><button class="chip" data-eid="' + e.id + '">' + e.id + '</button> ' + esc(e.hl_text) + '</li>').join('') : '<li class="mute">None listed in the headline table.</li>') +
         (heads.length > 6 ? '<li class="mute">' + (heads.length - 6) + ' more in the register below.</li>' : '') + '</ul></div>' +
       '<div><h4>Research chats feeding ' + (id ? 'this stage' : 'the specs') + '</h4><ul class="tight">' +
-        (chats.length ? chats.map((c) => '<li><button class="chip" data-spec="' + c.code + '">' + c.code + '</button> <a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + '</a></li>').join('') : '<li class="mute">No spec is planned into this stage.</li>') + '</ul>' +
+        (chats.length ? chats.map((c) => '<li><button class="chip" data-spec="' + c.code + '">' + c.code + '</button> ' + (c.url ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + '</a>' : esc(c.title)) + '</li>').join('') : '<li class="mute">No spec is planned into this stage.</li>') + '</ul>' +
         '<h4>Still gated on real data</h4><ul class="tight">' +
         (books.length ? books.map((r) => r.items.slice(0, id ? 6 : 2).map((i) => '<li>' + (id ? '' : '<span class="badge">' + (r.phase ? 'P' + r.phase : 'ticket') + '</span> ') + esc(i) + '</li>').join('')).join('') : '<li class="mute">No data-gated runbook for this stage.</li>') + '</ul></div>';
     renderMath($('chapter'));
@@ -216,7 +217,7 @@
       '<h4>Modules</h4><table class="mini"><tr><th>file</th><th class="r">loc</th><th class="r">errata</th><th class="r">commits</th></tr>' +
         mods.map((m) => '<tr><td title="' + esc(m.doc) + '">' + esc(m.path) + '</td><td class="r">' + fmt(m.loc) + '</td><td class="r">' + m.errata.length + '</td><td class="r">' + m.commits + '</td></tr>').join('') + '</table>' +
       '<h4>Public API (' + api.length + ')</h4><div class="chips">' + api.slice(0, 36).map((n) => '<span class="chip static">' + esc(n) + '</span>').join('') + (api.length > 36 ? '<span class="mute">+' + (api.length - 36) + ' more</span>' : '') + '</div>' +
-      '<h4>Specs and chats</h4><ul class="tight">' + (chats.map((c) => '<li><span class="badge">' + c.code + '</span> <a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + '</a><div class="mute">' + esc(c.debate) + '</div></li>').join('') || '<li class="mute">No spec register cites this package.</li>') + '</ul>' +
+      '<h4>Specs and chats</h4><ul class="tight">' + (chats.map((c) => '<li><span class="badge">' + c.code + '</span> ' + (c.url ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + '</a>' : esc(c.title)) + '<div class="mute">' + esc(c.debate) + '</div></li>').join('') || '<li class="mute">No spec register cites this package.</li>') + '</ul>' +
       '<h4>Errata</h4><button class="linkbtn" id="pkgErr">Show the ' + p.errata.length + ' linked entries in the register</button>';
     renderMath($('inspect'));
     $('inspect').querySelectorAll('[data-pkg]').forEach((b) => b.addEventListener('click', () => selectPkg(b.dataset.pkg)));
@@ -239,7 +240,7 @@
     return { shapes: out, annotations: ann };
   }
   function timeline() {
-    if (!hasPlotly) { $('tl').innerHTML = '<div class="empty">Charts need plotly.js, which did not load.</div>'; return; }
+    if (!hasPlotly) { noPlotly('tl'); return; }
     const hov = S.commits.map((c) => '<b>' + c.hash + '</b> ' + esc(c.subject.slice(0, 70)) + '<br>' + c.date.slice(0, 10) + ' · ' + c.files + ' files · +' + fmt(c.ins) + ' −' + fmt(c.dele));
     const bar = (key, name, color) => ({ type: 'bar', name: name, x: XS, y: S.commits.map((c) => c[key]), marker: { color: color }, hovertext: hov, hovertemplate: '%{hovertext}<br>' + name + ': %{y:,}<extra></extra>' });
     const rel = S.phases.filter((p) => p.passed != null && phaseX(p.id));
@@ -273,7 +274,7 @@
 
   /* ---------------------------------------------------------------- sankey */
   function sankey() {
-    if (!hasPlotly) return;
+    if (!hasPlotly) { noPlotly('sankey'); return; }
     const ids = [], idx = {};
     const add = (k) => { if (!(k in idx)) { idx[k] = ids.length; ids.push(k); } return idx[k]; };
     const groupOrder = { spec: 0, verdict: 1, pkg: 2, tag: 3 };
@@ -340,7 +341,7 @@
   /* ---------------------------------------------------------------- treemap + tests */
   const TM = { churn: ['Git churn (lines)', (m) => m.churn], errata: ['Errata cited', (m) => m.errata.length], cx: ['Branches per 100 loc', (m) => 100 * m.cx / Math.max(1, m.loc)] };
   function treemap() {
-    if (!hasPlotly) return;
+    if (!hasPlotly) { noPlotly('treemap'); return; }
     const val = TM[state.tm][1];
     const ids = ['dlab'], labels = ['dlab'], parents = [''], values = [0], colors = [0], text = [''];
     PKGS.forEach((p) => {
@@ -362,7 +363,7 @@
     $('tmSeg').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.tm = b.dataset.k; tmSeg(); treemap(); }));
   }
   function testbars() {
-    if (!hasPlotly) return;
+    if (!hasPlotly) { noPlotly('testbars'); return; }
     const rows = S.tests.slice(0, 26).reverse();
     Plotly.newPlot('testbars', [{ type: 'bar', orientation: 'h', y: rows.map((t) => t.name), x: rows.map((t) => t.loc),
       marker: { color: rows.map((t) => (t.oracle ? '#e3b04b' : '#4fc3c7')) }, text: rows.map((t) => (t.oracle ? 'independent oracle' : fmt(t.tests) + ' tests')), textposition: 'auto', textfont: { size: 10.5 },
@@ -373,6 +374,7 @@
 
   /* ---------------------------------------------------------------- matrices */
   function matrices() {
+    if (!hasPlotly) { noPlotly('heat'); noPlotly('catbars'); }
     if (hasPlotly) {
       const specs = S.specs.slice().reverse();
       const cols = VERDICTS.concat(['stale', 'verified']);

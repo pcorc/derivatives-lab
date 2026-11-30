@@ -1,18 +1,30 @@
-"""Build quant_story/data.js from the repository itself.
+"""Build tools/quant_story/data.js from the repository itself.
 
-    python build_story_data.py                      # writes data.js beside this file, prints the audit
-    python build_story_data.py --rev HEAD --standalone
-    python build_story_data.py --snapshot docs/milestones/M01_spec-integration
+    python tools/quant_story/build_story_data.py                        # working tree + HEAD history; writes data.js
+    python tools/quant_story/build_story_data.py --rev 3e1c815 --check  # audit of a past commit; writes nothing
+    python tools/quant_story/build_story_data.py --rev HEAD --snapshot docs/milestones/MNN_<slug>
 
-Standard library only. Every number in data.js is parsed from git, the governance
-documents or the source tree; the two hand-written inputs are chat_corpus.json (the
-claude.ai research chats, which are not in the repo) and curated.json (layer taxonomy
-and KaTeX formulas). --standalone also writes story_standalone.html, a single file
-with data.js and app.js inlined.
+Standard library only; needs ``git`` on PATH. Every number in data.js is parsed from git, the
+governance documents or the source tree. The two hand-written inputs are chat_corpus.json (the
+research chats, which are not in the repository) and curated.json (layer taxonomy and KaTeX
+formulas); they are always read from beside this script.
+
+Without ``--rev`` the files are read from the working tree and the history ends at HEAD. With
+``--rev R`` the whole tree at R is exported with ``git archive`` into a temporary folder and read
+from there, so any commit can be audited from any checkout (M02 WP2; before, ``--rev`` narrowed
+the history only). Output is reproducible: ``generated`` is the commit date of the last commit,
+files are written with LF endings, and nothing depends on the local folder name.
+
+Exit codes: 0 ok; 2 the parsed errata count differs from the count ERRATA.md states (nothing is
+written); 3 git is missing, the revision is unknown, or the tool runs outside the repository.
+
+Sources: docs/milestones/M02_visualization/PLAN.md section 2.2 and WP2; BRIEF sections 5 and 6.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import ast
 import collections
 import datetime as dt
@@ -21,8 +33,21 @@ import pathlib
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+
+
+REPO_NAME = "derivatives-lab"
+
+
+class StoryError(Exception):
+    """A failure the command line reports with a message and a non-zero exit code."""
+
+    def __init__(self, message: str, code: int = 3):
+        super().__init__(message)
+        self.code = code
 
 
 def find_repo(start: pathlib.Path) -> pathlib.Path:
@@ -30,19 +55,53 @@ def find_repo(start: pathlib.Path) -> pathlib.Path:
     for d in [start, *start.parents]:
         if (d / ".git").exists():
             return d
-    raise SystemExit("build_story_data.py must live inside the derivatives-lab git repository")
+    raise StoryError("build_story_data.py must run inside the derivatives-lab git repository (no .git found)")
 
 
-REPO = find_repo(HERE)
-SRC = REPO / "src" / "dlab"
-TESTS = SRC / "tests"
+# Set by use_tree(): REPO is where git runs; TREE is where files are read (the working tree, or an
+# exported revision); SRC and TESTS follow TREE.
+REPO: pathlib.Path = HERE
+TREE: pathlib.Path = HERE
+SRC: pathlib.Path = HERE
+TESTS: pathlib.Path = HERE
+
+
+def use_tree(repo: pathlib.Path, tree: pathlib.Path) -> None:
+    global REPO, TREE, SRC, TESTS
+    REPO, TREE = repo, tree
+    SRC = TREE / "src" / "dlab"
+    TESTS = SRC / "tests"
 ERRATA_ID = re.compile(r"\b(DO|GP|GV|BS|ME|MS|HP|VS|RV|BA|MK)-(\d{1,3})\b")
 FIELD_CAP = 900
 
 
-def git(*args: str) -> str:
-    out = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, check=True)
-    return out.stdout.decode("utf-8", errors="replace")
+def git(*args: str, binary: bool = False):
+    try:
+        out = subprocess.run(["git", "-C", str(REPO), "-c", "core.autocrlf=false", "-c", "core.quotepath=false",
+                              *args], capture_output=True, check=True)
+    except FileNotFoundError as exc:
+        raise StoryError("git is not on PATH") from exc
+    return out.stdout if binary else out.stdout.decode("utf-8", errors="replace")
+
+
+def resolve_rev(rev: str) -> str:
+    try:
+        return git("rev-parse", "--verify", "--quiet", rev + "^{commit}").strip()
+    except subprocess.CalledProcessError as exc:
+        raise StoryError(f"unknown revision {rev!r}") from exc
+
+
+@contextlib.contextmanager
+def exported_tree(rev: str):
+    """The whole tree at ``rev``, exported with git archive into a temporary folder (LF endings)."""
+    data = git("archive", "--format=tar", rev, binary=True)
+    with tempfile.TemporaryDirectory(prefix="quant_story_") as tmp:
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(tmp, filter="data")
+            else:  # older Python without extraction filters; the archive comes from this repository
+                tar.extractall(tmp)
+        yield pathlib.Path(tmp)
 
 
 def read(path: pathlib.Path) -> str:
@@ -66,11 +125,11 @@ def ids_in(text: str) -> list[str]:
 
 def parse_commits(rev: str) -> list[dict]:
     raw = git("log", "--reverse", "--numstat", "--date=iso-strict",
-              "--format=@@%h|%ad|%s", rev)
+              "--format=%x00%h%x1f%ad%x1f%s", rev)
     commits: list[dict] = []
-    for block in raw.split("@@")[1:]:
+    for block in raw.split("\0")[1:]:
         head, *lines = block.strip("\n").split("\n")
-        h, date, subject = head.split("|", 2)
+        h, date, subject = head.split("\x1f", 2)
         c = dict(hash=h, date=date, subject=subject, files=0, ins=0, dele=0,
                  src_ins=0, test_ins=0, doc_ins=0, other_ins=0)
         for line in lines:
@@ -124,16 +183,16 @@ def parse_commits(rev: str) -> list[dict]:
                 return 0
             return sum(int(line.rsplit(":", 1)[1]) for line in out.splitlines() if ":" in line)
         c["test_funcs"] = count(r"^\s*(async )?def test_", "src/dlab/tests")
-        c["src_loc"] = count("", "src/dlab/*.py", ":!src/dlab/tests")
-        c["test_loc"] = count("", "src/dlab/tests/*.py")
+        c["src_loc"] = count("[^[:space:]]", "src/dlab/*.py", ":!src/dlab/tests")  # non-blank, as the KPI
+        c["test_loc"] = count("[^[:space:]]", "src/dlab/tests/*.py")
     return commits
 
 
 def file_history(rev: str, commits: list[dict]) -> dict[str, dict]:
     phase_of = {c["hash"]: c["phase"] for c in commits}
-    raw = git("log", "--reverse", "--numstat", "--format=@@%h", rev, "--", "src/dlab")
+    raw = git("log", "--reverse", "--numstat", "--format=%x00%h", rev, "--", "src/dlab")
     hist: dict[str, dict] = {}
-    for block in raw.split("@@")[1:]:
+    for block in raw.split("\0")[1:]:
         h, *lines = block.strip("\n").split("\n")
         for line in lines:
             parts = line.split("\t")
@@ -259,7 +318,7 @@ def table_rows(lines: list[str]) -> list[list[str]]:
 
 
 def parse_errata() -> dict:
-    text = read(REPO / "specs" / "ERRATA.md")
+    text = read(TREE / "specs" / "ERRATA.md")
     lines = text.split("\n")
     specs: dict[str, dict] = {}
     entries: list[dict] = []
@@ -337,10 +396,10 @@ COMPONENT_REF = re.compile(r"\b([A-Z]{2})\.(C\d+[a-z]?(?:\s*/\s*C\d+[a-z]?)*)")
 
 def parse_trace() -> list[dict]:
     rows, phase = [], None
-    for line in read(REPO / "docs" / "TRACEABILITY.md").split("\n"):
-        m = re.match(r"## (Baseline|Phase (\d+))", line)
+    for line in read(TREE / "docs" / "TRACEABILITY.md").split("\n"):
+        m = re.match(r"## (Baseline|Phase (\d+)|(M\d{2})\b)", line)
         if m:
-            phase = "pre" if m.group(1) == "Baseline" else m.group(2)
+            phase = "pre" if m.group(1) == "Baseline" else (m.group(2) or m.group(3))
             continue
         if line.startswith("## "):
             phase = None
@@ -354,7 +413,8 @@ def parse_trace() -> list[dict]:
                          funcs=funcs[:12], n_funcs=len(funcs), n_tests=c[4].count("::"),
                          output=clip(c[5].replace("`", ""), 120), tag=c[6],
                          status=re.split(r"[ —(,;]", c[7])[0], note=clip(c[7], 260),
-                         pkgs=sorted({f.split(".")[1] for f in funcs if f.count(".") and f.split(".")[1] != "tests"}),
+                         pkgs=sorted({f.split(".")[1] for f in funcs if f.count(".") and f.split(".")[1] != "tests"
+                                and ((SRC / f.split(".")[1]).is_dir() or (SRC / (f.split(".")[1] + ".py")).is_file())}),
                          components=sorted({f"{m.group(1)}.{c}" for m in COMPONENT_REF.finditer(line)
                                             for c in re.split(r"\s*/\s*", m.group(2))})))
     return rows
@@ -362,7 +422,7 @@ def parse_trace() -> list[dict]:
 
 def parse_catalog() -> list[dict]:
     comps, cur = [], None
-    for line in read(REPO / "specs" / "COMPONENT_CATALOG.md").split("\n"):
+    for line in read(TREE / "specs" / "COMPONENT_CATALOG.md").split("\n"):
         m = re.match(r"### ([A-Z]{2})\.(C\d+[a-z]?) (.+)", line)
         if m:
             cur = dict(id=f"{m.group(1)}.{m.group(2)}", spec=m.group(1), title=clip(m.group(3), 140),
@@ -384,10 +444,10 @@ def parse_catalog() -> list[dict]:
 
 
 def parse_plan(commits: list[dict]) -> list[dict]:
-    text = read(REPO / "IMPLEMENTATION_PLAN.md").split("\n")
+    text = read(TREE / "IMPLEMENTATION_PLAN.md").split("\n")
     start = next(i for i, line in enumerate(text) if line.startswith("## Phase tracker"))
     end = next(i for i in range(start + 1, len(text)) if text[i].startswith("## "))
-    changelog = read(REPO / "CHANGELOG.md")
+    changelog = read(TREE / "CHANGELOG.md")
     sections = re.split(r"\n(?=## )", changelog)
     phases = []
     for row in table_rows(text[start:end])[1:]:
@@ -443,7 +503,7 @@ def parse_plan(commits: list[dict]) -> list[dict]:
 
 def parse_runbooks() -> list[dict]:
     out = []
-    for path in sorted((REPO / "docs" / "runbooks").glob("*.md")):
+    for path in sorted((TREE / "docs" / "runbooks").glob("*.md")):
         text = read(path)
         m = re.search(r"phase(\d+)", path.name)
         items = [re.sub(r"^\d+\.\s*", "", h) for h in re.findall(r"^## (.+)", text, re.M)]
@@ -454,7 +514,7 @@ def parse_runbooks() -> list[dict]:
 
 
 def parse_automation() -> dict:
-    state = REPO / "automation" / "STATE.md"
+    state = TREE / "automation" / "STATE.md"
     if not state.exists():
         return {}
     text = read(state)
@@ -462,7 +522,7 @@ def parse_automation() -> dict:
     current = re.search(r"CURRENT:\s*(.+)", text)
     log = re.findall(r"^- (\d{4}-\d{2}-\d{2}(?: ~?\d{1,2}:\d{2}(?: [A-Z]+)?)?): (.+)", text, re.M)
     reports = {}
-    for path in sorted((REPO / "automation" / "state").glob("*.json")):
+    for path in sorted((TREE / "automation" / "state").glob("*.json")):
         try:
             data = json.loads(read(path))
             reports[path.name] = len(data) if isinstance(data, (dict, list)) else 1
@@ -470,7 +530,7 @@ def parse_automation() -> dict:
             reports[path.name] = None
     return dict(status=status.group(1).strip() if status else "", current=current.group(1).strip() if current else "",
                 log=[dict(when=w, what=clip(t, 220)) for w, t in log], reports=reports,
-                contracts=sorted(p.name for p in (REPO / "automation" / "contracts").glob("*.md")))
+                contracts=sorted(p.name for p in (TREE / "automation" / "contracts").glob("*.md")))
 
 
 # ----------------------------------------------------------------------------- assemble
@@ -478,6 +538,12 @@ def parse_automation() -> dict:
 def build(rev: str) -> dict:
     curated = json.loads(read(HERE / "curated.json"))
     chats = json.loads(read(HERE / "chat_corpus.json"))
+    local_links = HERE / "chat_links.local.json"  # git-ignored, on the owner's machine only (decision O3)
+    if local_links.exists():
+        links = json.loads(read(local_links))
+        for s in chats["sessions"]:
+            if links.get(s["id"]):
+                s["url"] = links[s["id"]]
     commits = parse_commits(rev)
     hist = file_history(rev, commits)
     modules, edges = parse_modules(hist)
@@ -553,8 +619,8 @@ def build(rev: str) -> dict:
         s.update(components=cat_by.get(code, 0), errata=len(mine),
                  verdicts=dict(collections.Counter(e["verdict"] for e in mine)),
                  closed=sum(e["closed"] for e in mine),
-                 lines=sum(len(read(REPO / "specs" / f).split("\n")) for f in s["files"]
-                           if (REPO / "specs" / f).exists()),
+                 lines=sum(len(read(TREE / "specs" / f).split("\n")) for f in s["files"]
+                           if (TREE / "specs" / f).exists()),
                  plan_phases=sorted(set(re.findall(r"P(\d+)", s["plan"])), key=int),
                  chats=[c["id"] for c in chats["sessions"] if c["code"] == code])
         specs.append(s)
@@ -587,26 +653,26 @@ def build(rev: str) -> dict:
     audit = dict(
         commits=len(commits), head=head["hash"], head_subject=head["subject"],
         version=version.group(1) if version else None,
-        spec_files=len(list((REPO / "specs").glob("SPEC_*.md"))), spec_registers=len(specs),
+        spec_files=len(list((TREE / "specs").glob("SPEC_*.md"))), spec_registers=len(specs),
         components=len(catalog), errata=len(errata["entries"]), errata_stated=errata["stated_total"],
         errata_closed=sum(e["closed"] for e in errata["entries"]),
         errata_in_code=sum(e["in_code"] for e in errata["entries"]),
         trace_rows=len(trace), trace_status=dict(collections.Counter(r["status"] for r in trace)),
         trace_tags=dict(collections.Counter(r["tag"] for r in trace)),
         src_files=len(src_files), src_loc=sum(m["loc"] for m in modules),
-        packages=len(pkgs), public_names=sum(m["n_public"] for m in modules),
+        packages=sum(1 for k in pkgs if k not in ("__init__", "_version")), public_names=sum(m["n_public"] for m in modules),
         test_files=sum(t["files"] for t in tests), test_loc=sum(t["loc"] for t in tests),
         test_funcs=sum(t["tests"] for t in tests),
         suite_passed=next((p["passed"] for p in reversed(phases) if p["passed"]), None),
         chats=len(chats["sessions"]),
-        figures=sum(1 for _ in (REPO / "docs" / "figures").rglob("*") if _.is_file()) if (REPO / "docs" / "figures").exists() else 0,
-        notebooks=len(list((REPO / "notebooks").glob("*.py"))) if (REPO / "notebooks").exists() else 0,
-        numpy=sorted(set(re.findall(r"numpy==(\d+\.\d+\.\d+)", read(REPO / "automation" / "STATE.md"))))
-        if (REPO / "automation" / "STATE.md").exists() else [],
+        figures=sum(1 for _ in (TREE / "docs" / "figures").rglob("*") if _.is_file()) if (TREE / "docs" / "figures").exists() else 0,
+        notebooks=len(list((TREE / "notebooks").glob("*.py"))) if (TREE / "notebooks").exists() else 0,
+        numpy=sorted(set(re.findall(r"numpy==(\d+\.\d+\.\d+)", read(TREE / "automation" / "STATE.md"))))
+        if (TREE / "automation" / "STATE.md").exists() else [],
     )
     return dict(
-        meta=dict(generated=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), rev=rev,
-                  repo=REPO.name),
+        meta=dict(generated=dt.datetime.fromisoformat(head["date"]).astimezone(dt.timezone.utc)
+                  .strftime("%Y-%m-%d %H:%M UTC"), rev=rev, commit=head["hash"], repo=REPO_NAME),
         audit=audit, commits=commits, phases=phases, layers=curated["layers"],
         packages=sorted(pkgs.values(), key=lambda p: (p["layer"], p["id"])),
         edges=[dict(s=a, t=b, w=w) for (a, b), w in sorted(edges.items())],
@@ -636,41 +702,110 @@ def print_audit(story: dict) -> None:
     for k, v in rows:
         print(f"  {k:<{width}}  {v}")
     print("  phases: " + "  ".join(f"{p['id']}:{p['passed'] or '-'}" for p in story["phases"]))
-    if a["errata_stated"] and a["errata_stated"] != a["errata"]:
-        print(f"  WARNING: ERRATA.md states {a['errata_stated']} entries, parser found {a['errata']}")
+    problem = errata_mismatch(story)
+    if problem:
+        print(f"  ERROR: {problem}")
 
 
-def main() -> int:
+def errata_mismatch(story: dict) -> str | None:
+    """A message when the parsed errata count differs from the count ERRATA.md states (BRIEF section 10)."""
+    a = story["audit"]
+    if a["errata_stated"] is None:
+        return "specs/ERRATA.md does not state its entry count ('N numbered entries'); the parser cannot be checked"
+    if a["errata_stated"] != a["errata"]:
+        return f"specs/ERRATA.md states {a['errata_stated']} entries, the parser found {a['errata']}"
+    return None
+
+
+def run(rev: str | None = None, repo: pathlib.Path | None = None) -> dict:
+    """Build the story. ``rev=None``: working tree and HEAD history. Otherwise the exported tree at ``rev``."""
+    repo = find_repo(HERE) if repo is None else pathlib.Path(repo).resolve()
+    use_tree(repo, repo)
+    if rev is None:
+        resolve_rev("HEAD")
+        story = build("HEAD")
+        story["meta"]["rev"] = "working tree"
+    else:
+        full = resolve_rev(rev)
+        with exported_tree(full) as tree:
+            use_tree(repo, tree)
+            try:
+                story = build(full)
+            finally:
+                use_tree(repo, repo)
+        story["meta"]["rev"] = rev
+    return story
+
+
+def tool_commit() -> str | None:
+    out = git("log", "-1", "--format=%h", "--", "tools/quant_story").strip()
+    return out or None
+
+
+def render_data_js(story: dict) -> str:
+    payload = json.dumps(story, ensure_ascii=False, separators=(",", ":"), default=list)
+    return "window.DLAB_STORY = " + payload + ";\n"
+
+
+def render_standalone(data_js: str) -> str:
+    html = read(HERE / "index.html")
+    html = html.replace('<script src="data.js"></script>',
+                        "<script>" + data_js.replace("</script", "<\\/script") + "</script>")
+    return html.replace('<script src="app.js"></script>',
+                        "<script>" + read(HERE / "app.js").replace("</script", "<\\/script") + "</script>")
+
+
+def render_audit(story: dict) -> str:
+    audit = dict(story["audit"], generated=story["meta"]["generated"], rev=story["meta"]["rev"],
+                 data_commit=story["meta"]["commit"], tool_commit=tool_commit(),
+                 phases=[{k: ph[k] for k in ("id", "state", "version", "commit", "passed", "passed_floor")}
+                         for ph in story["phases"]])
+    return json.dumps(audit, indent=1) + "\n"
+
+
+def write(path: pathlib.Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"wrote {path.name} ({len(text.encode('utf-8')) / 1024:.0f} kB)")
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--rev", default="HEAD", help="git revision to narrate (default HEAD)")
-    ap.add_argument("--standalone", action="store_true", help="also write story_standalone.html")
+    ap.add_argument("--rev", default=None,
+                    help="audit this commit from an exported tree (default: the working tree and HEAD history)")
+    ap.add_argument("--repo", default=None, help="repository root (default: found from this script)")
+    ap.add_argument("--check", action="store_true", help="print the audit and write nothing")
+    ap.add_argument("--out", default=None, help="folder for data.js (default: beside this script)")
+    ap.add_argument("--standalone", action="store_true", help="also write story_standalone.html beside data.js")
     ap.add_argument("--snapshot", metavar="DIR",
                     help="also write story_standalone.html and audit.json into DIR (a milestone folder)")
-    args = ap.parse_args()
-    story = build(args.rev)
-    payload = json.dumps(story, ensure_ascii=False, separators=(",", ":"), default=list)
-    (HERE / "data.js").write_text("window.DLAB_STORY = " + payload + ";\n", encoding="utf-8")
+    args = ap.parse_args(argv)
+    try:
+        story = run(args.rev, pathlib.Path(args.repo) if args.repo else None)
+    except StoryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return exc.code
     print_audit(story)
-    print(f"\nwrote {HERE / 'data.js'} ({len(payload) / 1024:.0f} kB)")
+    problem = errata_mismatch(story)
+    if problem:
+        print(f"error: {problem}; nothing written", file=sys.stderr)
+        return 2
+    if args.check:
+        return 0
+    out = pathlib.Path(args.out) if args.out else HERE
+    data_js = render_data_js(story)
+    write(out / "data.js", data_js)
     if args.standalone or args.snapshot:
-        html = read(HERE / "index.html")
-        html = html.replace('<script src="data.js"></script>',
-                            "<script>" + read(HERE / "data.js").replace("</script", "<\\/script") + "</script>")
-        html = html.replace('<script src="app.js"></script>',
-                            "<script>" + read(HERE / "app.js").replace("</script", "<\\/script") + "</script>")
-        targets = ([HERE] if args.standalone else []) + ([pathlib.Path(args.snapshot)] if args.snapshot else [])
-        for target in targets:
-            target.mkdir(parents=True, exist_ok=True)
-            (target / "story_standalone.html").write_text(html, encoding="utf-8")
-            print(f"wrote {target / 'story_standalone.html'}")
+        html = render_standalone(data_js)
+        if args.standalone:
+            write(out / "story_standalone.html", html)
         if args.snapshot:
-            audit = dict(story["audit"], generated=story["meta"]["generated"], rev=args.rev,
-                         phases=[{k: ph[k] for k in ("id", "state", "version", "commit", "passed", "passed_floor")}
-                                 for ph in story["phases"]])
-            (pathlib.Path(args.snapshot) / "audit.json").write_text(json.dumps(audit, indent=1) + "\n", encoding="utf-8")
-            print(f"wrote {pathlib.Path(args.snapshot) / 'audit.json'}")
+            write(pathlib.Path(args.snapshot) / "story_standalone.html", html)
+            write(pathlib.Path(args.snapshot) / "audit.json", render_audit(story))
     return 0
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
