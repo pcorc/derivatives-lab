@@ -107,7 +107,9 @@ def annualize(mu: Any, sigma: Any, k: Any, *, method: str) -> tuple:
 
     ``method`` (required; no default): "linear" — (kμ, kΣ), exact for summed log returns, first order for simple
     returns; "compound" — exact i.i.d. compounding of simple returns (integer k ≥ 1): μ_k = (1 + μ)^k − 1,
-    Σ_k,ij = ((1 + μ_i)(1 + μ_j) + σ_ij)^k − ((1 + μ_i)(1 + μ_j))^k. ``mu`` (N,) with ``sigma`` (N, N), or
+    Σ_k,ij = ((1 + μ_i)(1 + μ_j) + σ_ij)^k − ((1 + μ_i)(1 + μ_j))^k, evaluated without cancellation as
+    expm1(k log1p μ) and G^k expm1(k log1p(σ_ij/G)), G = (1 + μ_i)(1 + μ_j) (≈ eps-accurate; review R2-5).
+    ``mu`` (N,) with ``sigma`` (N, N), or
     scalars (a single asset's mean and variance) giving Python floats. Returns a plain tuple of arrays (outside
     the measure-label rule; documented). The weights of the efficient set are invariant to the linear map only.
     """
@@ -131,14 +133,20 @@ def annualize(mu: Any, sigma: Any, k: Any, *, method: str) -> tuple:
         kk = int_scalar(k, "k", lo=1)
         if np.any(m <= -1.0):
             raise ValueError("mu must be > -1 for compounding (a simple return cannot lose more than 100%)")
+        # cancellation-free forms (review R2-5): μ_k = expm1(k log1p μ); Σ_k = G^k expm1(k log1p(σ/G)) with
+        # G^k = exp(k (log1p μ_i + log1p μ_j)); the direct power difference cancels ~3 digits at k = 252. Where
+        # G + σ ≤ 0 (log1p undefined) the power form is kept (exact in rationals for integer k).
+        lg = np.log1p(m)
+        mk = np.expm1(kk * lg)
         g = 1.0 + m
-        if scalar:
-            G = g * g
-            mk = g ** kk - 1.0
-        else:
-            G = np.outer(g, g)
-            mk = g ** kk - 1.0
-        sk = (G + s) ** kk - G ** kk
+        G = g * g if scalar else np.outer(g, g)
+        LG = 2.0 * lg if scalar else lg[:, None] + lg[None, :]
+        ratio = s / G
+        ok = ratio > -1.0
+        with np.errstate(all="ignore"):
+            stable = np.exp(kk * LG) * np.expm1(kk * np.log1p(np.where(ok, ratio, 0.0)))
+            power = (G + s) ** kk - G ** kk
+        sk = np.where(ok, stable, power)
     if scalar:
         return float(mk), float(sk)
     return np.array(mk, dtype=np.float64), np.array(sk, dtype=np.float64)

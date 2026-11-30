@@ -156,3 +156,62 @@ def test_huge_sigma_has_no_cap():
 def test_bad_options_raise(bad):
     with pytest.raises(ValueError):
         implied_normal_vol(0.1, 0.0, 0.0, 1.0, **bad)
+
+
+@pytest.mark.parametrize("F, K, sn", [(1e6, 1e6 + 5e-9, 1e-7), (1.0, 1.0 + 1e-14, 1e-13), (1.0, 1.0 - 5e-15, 4e-15),
+                                       (-3.0, -3.0 + 2e-14, 3e-14)])
+@pytest.mark.parametrize("right", ["call", "put"])
+def test_atm_band_does_not_ignore_a_moneyness_comparable_to_sigma_t(F, K, sn, right):
+    """Review fix R1-BA-01: inside the absolute ATM band |F - K| <= 1e-14 max(1, |F|, |K|) the closed form
+    v sqrt(2 pi) is exact only when |F - K| is negligible against sigma_T (its relative error is ~1.25 |x| /
+    sigma_T). With sigma_T of the band's order the moneyness matters: the generating sigma_n is recovered from the
+    oracle's erfcx price (never the closed form) and the price round trip closes."""
+    p = float(O.price_erfcx(F, K, 1.0, sn, right))
+    iv, info = implied_normal_vol(p, F, K, 1.0, right, return_info=True)
+    assert_close(iv, sn, rtol=1e-10, label=f"{F} {K} {right}")
+    assert info["code"] == "ok"
+    assert abs(info["price_residual"]) <= 1e-12 * p
+
+
+def test_exact_atm_still_takes_the_closed_form():
+    # F == K exactly (x = 0): the closed form is exact at any sigma_T, down to tiny ones
+    for v in (0.3989422804014327, 1e-17, 1e-300):
+        iv, info = implied_normal_vol(v, 1.0, 1.0, 1.0, return_info=True)
+        assert info["method"] == "atm" and info["code"] == "ok"
+        assert_close(iv, v * math.sqrt(2.0 * math.pi), rtol=1e-15)
+
+
+@pytest.mark.parametrize("price, F, K, right", [(0.2, 1.2, 1.0, "call"), (0.2, 1.0, 1.2, "put"),
+                                                 (1.1, 3.3, 2.2, "call"), (0.9, 4.2, 5.1, "put")])
+def test_price_equal_to_the_typed_intrinsic_is_at_lower_bound(price, F, K, right):
+    """Review fix R1-BA-03: a price equal to the intrinsic value as typed (0.2 = 1.2 - 1.0 by hand) but a few ulps
+    above the rounded F - K is at the lower bound (contract BA7 / BA-G14: price == DF intrinsic -> 0.0), not a
+    positive vol solved from rounding noise. The band is symmetric to the rounding of the inputs (in the money
+    only: out of the money the intrinsic is exactly 0 and a tiny positive price is a real time value). The band is
+    4 eps |price / DF|, the rounding of the price; each case's excess is checked against it by hand."""
+    assert 0.0 < price - (F - K if right == "call" else K - F) <= 4.0 * np.finfo(float).eps * price
+    iv, info = implied_normal_vol(price, F, K, 1.0, right, return_info=True)
+    assert iv == 0.0 and info["code"] == "at_lower_bound" and info["method"] == "bound"
+    # discounted: the same price times DF
+    DF = math.exp(-0.05)
+    iv, info = implied_normal_vol(price * DF, F, K, 1.0, right, discount_factor=DF, return_info=True)
+    assert iv == 0.0 and info["code"] == "at_lower_bound"
+
+
+def test_typed_level_representation_error_beyond_the_price_rounding_stays_flagged():
+    # documented limitation: fl(100.3) - 100 falls 2.8e-15 below 0.3, more than the price's own rounding, so the
+    # cell is solved from rounding noise; it must never be coded "ok"
+    iv, info = implied_normal_vol(0.3, 100.3, 100.0, 1.0, "call", return_info=True)
+    assert info["code"] == "low_vega"
+
+
+def test_lower_bound_band_does_not_swallow_real_time_values():
+    # OTM: the intrinsic is exactly 0, so a tiny positive price is solved (the deep-OTM case of the tests above)
+    iv, info = implied_normal_vol(1e-20, 0.0, 1.0, 1.0, "call", return_info=True)
+    assert info["code"] == "ok" and iv > 0.0
+    # ITM with a time value well above the input rounding (1e-12 >> 4 eps * 1.2): still solved, oracle round trip
+    p = 0.2 + 1e-12
+    iv, info = implied_normal_vol(p, 1.2, 1.0, 1.0, "call", return_info=True)
+    assert iv > 0.0 and info["code"] in ("ok", "low_vega")
+    ref, _ = O.implied_normal_vol_brent(p, 1.2, 1.0, 1.0, "call")
+    assert_close(iv, ref, rtol=1e-6)

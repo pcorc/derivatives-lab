@@ -119,8 +119,10 @@ Normal implied volatility (Phase 8; ``implied_normal_vol``, ``NORMAL_REASON_CODE
     Reduction (contract BA7): v = price/DF - max(x, 0), x = w (F - K), is the OTM time value for both
     rights, and v = f(s) = s phi(a) h(a) with s = sigma_T, a = |x|/s, h = 1 - a R(a) (R the Mills
     ratio; ``dlab.models.bachelier`` evaluates h without cancellation, imported inside the function).
-    * At the money (|F - K| <= 1e-14 max(1, |F|, |K|)): closed form sigma_n = v sqrt(2 pi / T)
-      (BA-18), method "atm".
+    * At the money (|F - K| <= 1e-14 max(1, |F|, |K|), and also |x| <= 1e-14 v sqrt(2 pi) so that
+      the moneyness a = |x|/sigma_T the closed form ignores is negligible; review fix R1-BA-01, a
+      refinement of contract BA7): closed form sigma_n = v sqrt(2 pi / T) (BA-18), method "atm".
+      A cell inside the absolute band with sigma_T of the band's order goes to Newton.
     * Otherwise safeguarded Newton on G(s) = ln f(s) - ln v, G' = 1/(s h(a)); ln f never underflows,
       so time values down to the subnormal range are solved in relative terms. ln f is concave in s
       (u = s h(a) has u' = 1 - a^2 + a^3 R(a) > 0 by the Mills-ratio bound R > a/(1 + a^2)), so Newton
@@ -138,7 +140,11 @@ Normal implied volatility (Phase 8; ``implied_normal_vol``, ``NORMAL_REASON_CODE
     predicted relative sigma error eps |price/DF| / (sigma_T phi(d)) exceeds 1e-6, i.e. deep in the
     money beyond |d| ~ 6.4 where the time value is below the rounding of the intrinsic value, or the
     time value is subnormal; the price is still reproduced to its rounding); at_lower_bound (price
-    == DF max(x, 0), allowing 1e-14 max(1, |F|, |K|) below: sigma 0.0); below_lower_bound (further
+    == DF max(x, 0), allowing 1e-14 max(1, |F|, |K|) below and, in the money only, 4 eps |price/DF|
+    above, the rounding of the price, so 0.2 on F 1.2, K 1.0 is at the bound although
+    fl(1.2) - fl(1.0) < fl(0.2); review fix R1-BA-03: sigma 0.0. A larger representation error of a
+    typed F or K, e.g. 0.3 on F 100.3, K 100, is not absorbed: solved and coded low_vega);
+    below_lower_bound (further
     below: NaN); expired (T == 0: NaN); nan_input (NaN input: NaN); no_convergence (NaN; also an
     |F - K| or price/DF beyond the double range).
     ``info`` keys as ``implied_vol``: code, iterations (Newton iterations plus Brent evaluations),
@@ -631,6 +637,8 @@ _SQRT_2PI = math.sqrt(2.0 * math.pi)
 _N_BOUND_REL = 1e-14      # below / at the lower bound and the ATM band, relative to max(1, |F|, |K|)
 _N_LOW_VEGA = 1e-6        # low_vega: predicted relative sigma error from the rounding of the price
 _N_FP_PASSES = 3          # fixed-point passes of the deep-OTM initial guess
+_N_ATM_MONEYNESS = 1e-14  # ATM closed form only when also |x| <= this * v sqrt(2 pi) (R1-BA-01)
+_N_ROUND_ITM = 4.0 * _EPS  # ITM: a time value <= this * |p / DF| is at the lower bound (R1-BA-03)
 
 
 def _check_bool_flag(value, name: str) -> bool:
@@ -754,7 +762,12 @@ def implied_normal_vol(price, F, K, T, right="call", *, discount_factor=1.0, ret
     code[nonrep] = "no_convergence"
     live &= ~nonrep
     below = live & (v < -_N_BOUND_REL * scale)
-    at_lb = live & ~below & (v <= 0.0)
+    with np.errstate(all="ignore"):
+        # in the money v = p / DF - x cancels: a time value within a few ulps of |p / DF| is below the rounding
+        # of the price itself and is the intrinsic as typed (review fix R1-BA-03; e.g. 0.2 on F 1.2, K 1.0). Out
+        # of the money the intrinsic is exactly 0, so any positive price there is a real time value.
+        in_round = (x > 0.0) & (v <= _N_ROUND_ITM * np.abs(p / DF))
+    at_lb = live & ~below & ((v <= 0.0) | in_round)
     code[below] = "below_lower_bound"
     code[at_lb] = "at_lower_bound"
     iv[at_lb] = 0.0
@@ -763,7 +776,10 @@ def implied_normal_vol(price, F, K, T, right="call", *, discount_factor=1.0, ret
     with np.errstate(all="ignore"):
         resid[at_lb] = DF[at_lb] * intr[at_lb] - p[at_lb]
     pos = live & ~below & ~at_lb
-    atm = pos & (np.abs(diff) <= _N_BOUND_REL * scale)
+    with np.errstate(all="ignore"):
+        # the closed form ignores the moneyness a = |x| / sigma_T (relative error ~ sqrt(pi/2) a): take it only
+        # when |x| is also negligible against the ATM sigma_T, else Newton (review fix R1-BA-01)
+        atm = pos & (np.abs(diff) <= _N_BOUND_REL * scale) & (np.abs(x) <= _N_ATM_MONEYNESS * (v * _SQRT_2PI))
     solve = pos & ~atm
 
     s_all = np.full(n, np.nan)          # the solution sigma_T

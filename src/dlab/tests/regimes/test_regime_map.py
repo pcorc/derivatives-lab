@@ -96,3 +96,33 @@ def test_map_records_closed_form_check():
     closed = 0.18 * np.sqrt(1.0 / A) / (2.0 * (SESS / A) * m.sigma_sigma)
     assert_close(m.diagnostics["R_closed_form"], closed, rtol=1e-13)
     assert m.diagnostics["max_rel_dev_from_closed_form"] < 1e-12
+
+
+def test_map_zero_quantity_has_no_flip_line():
+    """Review finding R4-IG-04: N = 0 has no Greeks, so no flip line (NaN plus a diagnostic, never 4.0)."""
+    S = np.linspace(7200.0, 7800.0, 7)
+    m = R.regime_map(S, 7500.0, 0.0, 0.18, sessions_grid=np.array([2.0, 4.0]), d=2.25, quantity=0.0)
+    assert np.isnan(m.R).all()
+    assert np.isnan(m.flip_line).all()
+    assert np.isnan(m.flip_sessions)
+    assert m.diagnostics["flip_line_undefined_columns"] == S.size
+    assert "flip_line_note" in m.diagnostics
+
+
+def test_map_flip_line_is_nan_only_in_all_nan_columns():
+    """Review finding R4-IG-04: underflowed wing columns (R all NaN) get no flip line; the defined column keeps
+    the closed form tau* = sigma sqrt(dt) / (2 sigma_sigma) in sessions (oracle)."""
+    S = np.array([2000.0, 7500.0, 30000.0])
+    m = R.regime_map(S, 7500.0, 0.0, 0.18, sessions_grid=[1.0, 2.0], d=2.25)
+    assert np.isnan(m.flip_line[0]) and np.isnan(m.flip_line[2])
+    ref = float(O.flip_tau_sessions(0.18, 2.25))
+    assert_close(m.flip_line[1], ref, rtol=1e-12)
+    assert_close(m.flip_sessions, ref, rtol=1e-12)
+    assert m.diagnostics["flip_line_undefined_columns"] == 2
+
+
+def test_map_flip_line_unchanged_where_defined():
+    m = R.regime_map(S_GRID, 7500.0, 0.0, 0.18, sessions_grid=SESS, d=2.25)
+    ref = float(O.flip_tau_sessions(0.18, 2.25))
+    assert_close(m.flip_line, np.full(S_GRID.size, ref), rtol=1e-12)
+    assert m.diagnostics["flip_line_undefined_columns"] == 0

@@ -443,6 +443,29 @@ def test_mk10_annualization():
     assert_close(S1, S, rtol=1e-12)
 
 
+def test_mk10_compound_is_cancellation_free():
+    """Integrator cross-area fix (review R2-5): the oracle's compound annualization must agree with exact
+    rational arithmetic (``fractions.Fraction`` on the float inputs, rounded once), not with the cancelling
+    float difference of two powers of ≈ 1.22, which is up to ~1e-12 relative off on MV-G3 and U4/252."""
+    from fractions import Fraction
+
+    def exact(m, s2, k):
+        g = 1 + Fraction(float(m))
+        return float(g ** k - 1), float((g * g + Fraction(float(s2))) ** k - (g * g) ** k)
+
+    em, ev = O.annualize_compound(4e-4, 0.01 ** 2, 252)
+    xm, xv = exact(4e-4, 0.01 ** 2, 252)
+    assert_close([em, ev], [xm, xv], rtol=1e-15)
+    mu, S = O.universe("U4")
+    md, Sd = mu / 252.0, S / 252.0
+    Mk, Sk = O.annualize_compound(md, Sd, 252)
+    g = [1 + Fraction(float(v)) for v in md]
+    xS = np.array([[float((g[i] * g[j] + Fraction(float(Sd[i, j]))) ** 252 - (g[i] * g[j]) ** 252)
+                    for j in range(4)] for i in range(4)])
+    assert_close(Mk, [float(gi ** 252 - 1) for gi in g], rtol=1e-15)
+    assert_close(Sk, xS, rtol=1e-15)
+
+
 def test_portfolio_analytics_identities():
     mu, S = O.universe("U4")
     x, V, _ = O.gmv_enumeration(S)
@@ -613,7 +636,7 @@ V = {gid: G[gid].values for gid in G}
 
 
 @pytest.mark.parametrize("value,printed", [
-    (V["MV-G3"]["compound_E"], "0.10603311665109372"), (V["MV-G3"]["compound_V"], "0.031192247903120363"),
+    (V["MV-G3"]["compound_E"], "0.10603311665110604"), (V["MV-G3"]["compound_V"], "0.031192247903151126"),
     (V["MV-G3"]["linear_E"], ".1008"), (V["MV-G3"]["linear_V"], ".0252"),
     (V["MV-G4"]["effective_n_2_m1"], "0.2"),
     (V["MV-G5"]["effective_n_holdings"], "2.0713901783163173"),

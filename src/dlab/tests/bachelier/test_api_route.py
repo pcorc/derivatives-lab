@@ -116,3 +116,14 @@ def test_zero_spot_is_priced_in_normal_space():
     """S = 0 is a valid Market (S >= 0) and an ordinary normal-model input (F = 0)."""
     got = dlab.price(Option("put", 5.0, 1.0), Market(0.0, 0.0, 0.0), model="bachelier", sigma_n=3.0)
     assert_close(got.price, O.price_spot(0.0, 5.0, 1.0, 0.0, 0.0, 3.0, "put"), rtol=1e-13)
+
+
+@pytest.mark.parametrize("bad", [{"sigma": 0.2}, {"seed": 3}, {"n_paths": 10}])
+def test_unknown_keyword_raises_value_error_naming_it(bad):
+    """Review fix R1-BA-04: an unknown keyword on the route is invalid input (AGENTS.md input policy: ValueError
+    naming the argument), not a raw TypeError from the pricer; ``sigma`` points to ``sigma_n``."""
+    (name,) = bad
+    with pytest.raises(ValueError, match=name) as err:
+        _route(**bad)
+    if name == "sigma":
+        assert "sigma_n" in str(err.value)

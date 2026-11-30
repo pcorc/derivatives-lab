@@ -176,7 +176,8 @@ def test_vr_g12_json_round_trip_route_gives_the_same_data(rows):
     assert len(recs) == rows.asof.size
     loaded = json.loads(json.dumps(recs, allow_nan=False))
     assert set(loaded[0]) == {"asof", "expiry", "tau", "n_sessions", "mfiv", "p_forecast_total", "vrp",
-                              "vrp_vol_points", "status", "provider_id", "forecast_model_id", "measures"}
+                              "vrp_vol_points", "status", "provider_id", "forecast_model_id", "measures",
+                              "point_in_time", "lookahead"}                           # R3-HV-05
     d = VR.risk_vrp_history_data(loaded)
     _assert_equal_to_rows(d, rows)
     direct = VR.risk_vrp_history_data(rows)

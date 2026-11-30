@@ -4,8 +4,8 @@
   simulate_ou_exact``) fitted by ``ou_from_ar1``: b̂ within 4 SE of e^{−κ dt} (observed z 0.63; the oracle's stored
   value), κ̂, m̂ and σ̂ near the truth.
 * Window-60 bias (MS-39): the library's ``ou_from_ar1`` slope on the oracle's simulated windows (same stream
-  layout as ``ar1_window_bias_mc``) has a mean bias within 25% of Kendall's −(1 + 3b)/n or within 4 MC SE of the
-  oracle MC (reps 1500 non-slow; 4000 ``slow``); κ̂ biased up.
+  layout as ``ar1_window_bias_mc``) equals the oracle MC (same stream) and, independently, lies within 25% of
+  Kendall's −(1 + 3b)/n plus 4 MC SE (reps 1500 non-slow; 4000 ``slow``); κ̂ biased up.
 * End-to-end planted pipeline: on a planted 3-factor panel whose idiosyncratic parts are OU, ``corr_pca`` →
   ``n_factors`` (k = 3) → ``eigenportfolios`` → ``factor_residuals`` → ``ou_from_ar1`` on the cumulated residual of
   each name recovers κ within a loose band (reported), and ``rolling_s_score`` runs on it.
@@ -62,11 +62,13 @@ def _check_bias(reps: int):
     seeds = np.random.SeedSequence(20261130).generate_state(3)
     for kappa, seed in zip((8.4, 25.2, 63.0), seeds):
         mean_bias, mc_se, b, bs = _bias(kappa, reps, int(seed))
-        kendall = O.kendall_bias(b, 60)
+        kendall = -(1.0 + 3.0 * b) / 60                              # Kendall (1954), mean estimated
+        assert_close(O.kendall_bias(b, 60), kendall, rtol=1e-12, label=f"κ {kappa}: oracle Kendall form")
         ref = O.ar1_window_bias_mc((kappa,), reps=reps, seed=int(seed))[kappa]
         assert_close(mean_bias, ref["mean_bias"], rtol=1e-9, atol=1e-12, label=f"κ {kappa}: vs oracle MC")
-        assert (abs(mean_bias - kendall) <= 0.25 * abs(kendall)
-                or abs(mean_bias - ref["mean_bias"]) <= 4.0 * mc_se), (kappa, mean_bias, kendall)
+        # independent cross-check (review R5-DG-05): Kendall's O(1/n) bias to 25% plus 4 MC SE; it no longer
+        # has an always-true branch comparing the library with the oracle on the same stream
+        assert abs(mean_bias - kendall) <= 0.25 * abs(kendall) + 4.0 * mc_se, (kappa, mean_bias, kendall, mc_se)
         valid = bs[(bs > 0) & (bs < 1)]
         assert np.median(-np.log(valid) * 252) > kappa               # κ̂ biased up (MS-39)
 

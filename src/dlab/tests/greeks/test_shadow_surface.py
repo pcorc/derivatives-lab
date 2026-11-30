@@ -212,3 +212,19 @@ def test_other_axes_and_clamp_carried():
     t = SF.option_shadow_surface([90.0, 100.0], 100.0, 0.5, 0.02, 0.2, spot_vol_beta=-0.5, y_axis="tau",
                                  y_grid=[0.0, 0.1], kind="raw")
     assert t["gamma_shadow"].n_clamped == 2 and np.isfinite(t["gamma_shadow"].values).all()
+
+
+@pytest.mark.parametrize("name", ["blank_rule", "p_label", "other_rule_label", "two_labels", "no_beta_label"])
+def test_malformed_skew_beta_is_refused_like_identify(name):
+    """Review finding R4-IG-03: the same refusals as ``identify`` (shared GR2 / ID5 rule)."""
+    lab = "Q-model:smile_dynamics:sticky_delta"
+    bad = {
+        "no_beta_label": types.SimpleNamespace(rule="sticky_delta", beta=-0.8, measures={}),
+        "blank_rule": types.SimpleNamespace(rule="   ", beta=-0.8, measures={"beta": (lab,)}),
+        "two_labels": types.SimpleNamespace(rule="sticky_delta", beta=-0.8, measures={"beta": (lab, "P")}),
+        "p_label": types.SimpleNamespace(rule="sticky_delta", beta=-0.8, measures={"beta": ("P",)}),
+        "other_rule_label": types.SimpleNamespace(rule="sticky_delta", beta=-0.8,
+                                                  measures={"beta": ("Q-model:smile_dynamics:sticky_strike",)}),
+    }[name]
+    with pytest.raises(ValueError, match="spot_vol_beta"):
+        _helvia(bad)

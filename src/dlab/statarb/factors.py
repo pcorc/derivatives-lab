@@ -31,7 +31,8 @@ Equations (R (T, N) returns; q = N/T)
                q > 1 the remaining mass 1 − 1/q is an atom at 0 (``marchenko_pastur_atom``).
     count      rule "mp": k = #{λ_j > λ+} capped at min(N, T − 1); margins λ_j − λ+ reported for every
                eigenvalue; k = 0 is valid. ``rescale_bulk=True`` (labelled option, MS-40): one step with σ² = the
-               mean of the eigenvalues beyond the plain count k0; it over-counts under heterogeneous idiosyncratic
+               mean of the eigenvalues beyond the plain count k0, counting the N − max(T, n supplied) structural
+               zero eigenvalues of a short panel (T < N; review R2-3); it over-counts under heterogeneous idiosyncratic
                variance. rule "threshold": k = #{λ_j > threshold}.
     AL weights Q_ij = v_ij/σ_i ("al2010_unverified"), or Q = V ("eigenvector"); factor return F = R Q (raw, not
                demeaned); the standardized route Y V differs from R Q by the constant μ'Q per factor.
@@ -385,7 +386,8 @@ def n_factors(eigenvalues: Any, n_obs: int, *, n_assets: int, rule: str = "mp", 
     T >= 2; ``n_assets`` N >= 1 (required: with T <= N only min(N, T) eigenvalues exist, but q = N/T uses N; a
     ``CorrPCA``'s ``n_assets``). ``rule`` "mp" (default: λ+ = σ²(1 + √q)² with ``sigma2``; ``threshold`` must
     be None) or "threshold" (count above ``threshold``). ``rescale_bulk`` (rule "mp" only): one step with σ² =
-    mean of the eigenvalues beyond the plain count (labelled option; over-counts under heterogeneous
+    mean of the eigenvalues beyond the plain count, the N − max(T, len(eigenvalues)) structural zeros of a T < N
+    panel included (labelled option; over-counts under heterogeneous
     idiosyncratic variance). k is capped at min(N, T − 1); k = 0 is valid."""
     if rule not in COUNT_RULES:
         raise ValueError(f"rule must be one of {COUNT_RULES}, got {_short(rule)}")
@@ -419,7 +421,11 @@ def n_factors(eigenvalues: Any, n_obs: int, *, n_assets: int, rule: str = "mp", 
             raise ValueError("threshold applies to rule='threshold' only (rule 'mp' uses the MP edge)")
         _, hi0 = marchenko_pastur_edges(q, sigma2=s2_in)
         k0 = min(int(np.count_nonzero(lam > hi0)), cap)
-        s2 = float(lam[k0:].mean()) if (rescale_bulk and k0 < lam.size) else s2_in
+        # bulk mean over the N − k0 eigenvalues beyond the plain count, the N − max(T, supplied) structural zero
+        # eigenvalues of a short panel (T < N: corr_pca returns min(N, T) of them) included (review R2-3; else the
+        # mean of the non-zero bulk estimates q·σ², not σ²)
+        n_zero = max(0, N - max(T, lam.size))
+        s2 = (float(lam[k0:].sum()) / (lam.size - k0 + n_zero)) if (rescale_bulk and k0 < lam.size) else s2_in
         if not s2 > 0.0:
             raise ValueError("the rescaled bulk variance is not positive (degenerate eigenvalues)")
         lo, hi = marchenko_pastur_edges(q, sigma2=s2)

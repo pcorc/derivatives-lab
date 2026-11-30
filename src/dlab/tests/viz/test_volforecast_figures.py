@@ -82,3 +82,17 @@ def test_value_and_dashboard_figures(data, tmp_path):
 def test_wrong_data_type(fn):
     with pytest.raises(ValueError, match="d must be"):
         fn(object())
+
+
+def test_v1_v2_axes_carry_units(data):
+    """Spec §8 Phase 4: every figure carries unit labels (review R5-DG-07), as V3 / V4 already do. V1's σ and
+    V2's annualized vol are decimal per √year at A sessions per year (``units["sigma"]`` /
+    ``units["annualized_vol"]``); V1's return panel is a decimal log return per session."""
+    a = int(data["paths"].annualization)
+    fig = V.plot_vf_paths(data["paths"])
+    ys = [ax.get_ylabel() for ax in fig.findobj(matplotlib.axes.Axes) if ax.get_ylabel()]
+    assert any("decimal per √year" in y and f"A = {a}" in y for y in ys), ys
+    assert any("log return" in y and "decimal per session" in y for y in ys), ys
+    fig = V.plot_vf_term_structure(data["term"])
+    ys = [ax.get_ylabel() for ax in fig.findobj(matplotlib.axes.Axes) if ax.get_ylabel()]
+    assert any("decimal per √year" in y and f"A = {int(data['term'].annualization)}" in y for y in ys), ys

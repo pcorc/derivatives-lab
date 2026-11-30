@@ -3,7 +3,9 @@
 MV-G2 (numpy; rtol 1e-12): ``from_returns`` μ, Σ vs ``np.mean`` / ``np.cov`` (ddof honoured); N 5, T 4 / 5 / 6 →
 rank 3 / 4 / 5 for ddof 0 and 1 (ERRATA MK-14 and its Phase 6 refinement: singular_by_size = T ≤ N); the
 ``psd_policy="clip_warn"`` record; a percent panel raises. MV-G3 (closed form; rtol 1e-12): m 4e-4, s .01, k 252 →
-linear .1008 / .0252, compound 0.10603311665109372 / 0.031192247903120363 (ERRATA MK-10), recomputed by the oracle.
+linear .1008 / .0252, compound 0.10603311665110604 / 0.031192247903151126 (ERRATA MK-10), recomputed by the oracle
+in exact rational arithmetic (review R2-5: the contract's drafting digits 0.10603311665109372 / 0.031192247903120363
+came from the cancelling float form and are 9.9e-13 off).
 
 Sources: Phase 8 contract §0.3 MV2, §4.2 MV-G2, MV-G3; catalog MK.C02, MK.C03, MK.C05; ERRATA MK-10, MK-14.
 """
@@ -122,13 +124,21 @@ def test_annualize_scalar_mk10_golden():
     cm, cv = annualize(4e-4, 0.01 ** 2, 252, method="compound")
     assert isinstance(lm, float) and isinstance(cv, float)
     assert_close([lm, lv, cm, cv], [g["linear_E"], g["linear_V"], g["compound_E"], g["compound_V"]], rtol=1e-12)
-    assert_close([cm, cv], [0.10603311665109372, 0.031192247903120363], rtol=1e-11)
+    # exact MV-G3 (Fraction arithmetic; review R2-5: the drafting golden 0.031192247903120363 is 9.9e-13 off)
+    assert_close([cm, cv], [0.10603311665110604, 0.031192247903151126], rtol=1e-12)
 
 
 def test_annualize_matrix_matches_the_oracle():
     mu, S = om.universe("U4")
     md, Sd = mu / 252.0, S / 252.0
-    em, eS = om.annualize_compound(md, Sd, 252)
+    # ground truth: exact rational arithmetic (review R2-5); the oracle's annualize_compound is exact too since
+    # the integrator's cross-area fix (it used to evaluate the cancelling power difference, ~2e-12 off)
+    from dlab.tests.meanvar.test_annualize_exact import _exact
+
+    em, eS = _exact(md, Sd, 252)
+    om_m, om_S = om.annualize_compound(md, Sd, 252)
+    assert_close(om_m, em, rtol=1e-12)
+    assert_close(om_S, eS, rtol=1e-12)
     am, aS = annualize(md, Sd, 252, method="compound")
     assert_close(am, em, rtol=1e-12)
     assert_close(aS, eS, rtol=1e-12)

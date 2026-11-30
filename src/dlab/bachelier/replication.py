@@ -26,8 +26,11 @@ Equations (paper units: centimes, calendar days; a = k sqrt(t), sigma_T = a sqrt
     Hedging illustration (project extension, tagged [X], "P"): X follows the exact ABM dX = mu dt + sigma_n dW
     under P (``dlab.models.paths.simulate_paths(model="abm", measure="P")``; X0 = F0), a futures-style price
     (zero cost of carry). The hedger sells one call at the Bachelier model value V0 = e^{-rT} c(F0, K, T,
-    sigma_n) and holds Delta_k = e^{-r tau_k} Phi(d_k) futures at t_k (N equal rebalancing intervals); variation
-    margin and the premium accrue at the financing rate r to T. In time-T currency, per path:
+    sigma_n) and holds Delta_k = e^{-r(T - t_{k+1})} Phi(d_k) futures over (t_k, t_{k+1}] (N equal rebalancing
+    intervals; d_k = (X_k - K) / (sigma_n sqrt(T - t_k))); variation margin and the premium accrue at the
+    financing rate r to T. The tailing factor uses t_{k+1}, the date the step's margin is paid, so each margin is
+    worth exactly Phi(d_k) (X_{k+1} - X_k) at T and the gross P&L does not depend on r (tailing by e^{-r(T - t_k)}
+    would under-hedge by e^{-r dt} and add an r- and drift-dependent bias). In time-T currency, per path:
         gross = V0 e^{rT} + sum_k Delta_k (X_{k+1} - X_k) e^{r(T - t_{k+1})} - (X_T - K)+
         costs = tc [|Delta_0| e^{rT} + sum_{k>=1} |Delta_k - Delta_{k-1}| e^{r(T - t_k)} + |Delta_{N-1}|]
         pnl   = gross - costs
@@ -261,8 +264,10 @@ def hedging_illustration(*, sigma_n, T, K, F0, mu, financing_rate, n_rebalances,
         X, t = X_all[:, idx], times[idx]
         tau = t_exp - t[:-1]
         d = _kernel.price_forward(X[:, :-1], k, tau[None, :], s, "call", greeks=True)
-        delta = np.exp(-r * tau)[None, :] * np.asarray(d.greeks.delta, dtype=np.float64)
+        # exact futures tailing (review fix R1-BA-02): the margin on (t_k, t_{k+1}] is paid at t_{k+1} and grown
+        # by e^{r(T - t_{k+1})}, so the position is e^{-r(T - t_{k+1})} Phi(d_k)
         grow = np.exp(r * (t_exp - t[1:]))[None, :]
+        delta = np.asarray(d.greeks.delta, dtype=np.float64) / grow
         hedge = np.sum(delta * np.diff(X, axis=1) * grow, axis=1)
         payoff = np.maximum(X[:, -1] - k, 0.0)
         g = prem_fv + hedge - payoff

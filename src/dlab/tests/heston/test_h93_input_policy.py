@@ -106,3 +106,9 @@ def test_nan_x_propagates_per_cell():
     assert np.isnan(res.pdf[0]) and np.isfinite(res.pdf[1])
     s = H.log_return_density(np.nan, T, params=P)
     assert isinstance(s.pdf, float) and np.isnan(s.pdf) and s.diagnostics["code"] == "nan_input"
+
+
+def test_n_too_large_for_n_fft_names_both_arguments():
+    """Regression R3-HV-06: n = 200 with the default n_fft 256 is the caller's n; the message names n and n_fft."""
+    with pytest.raises(ValueError, match=r"n = 200.*n_fft"):
+        H.log_return_cumulants(0.5, params=H.HESTON93_TABLE1, n=200)

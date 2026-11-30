@@ -74,7 +74,8 @@ __all__ = [
 
 _CUR = "currency for the whole position"
 _VRP_COLUMNS = ("tau", "n_sessions", "mfiv", "p_forecast_total", "vrp", "vrp_vol_points")
-_VRP_KEYS = ("asof", "expiry") + _VRP_COLUMNS + ("status", "provider_id", "forecast_model_id", "measures")
+_VRP_KEYS = ("asof", "expiry") + _VRP_COLUMNS + ("status", "provider_id", "forecast_model_id", "measures",
+                                                 "point_in_time", "lookahead")
 
 
 def _short(x: Any) -> str:
@@ -333,11 +334,15 @@ def _date_text(x: Any) -> str:
 def risk_vrp_records(rows: Any) -> list[dict]:
     """Persisted (JSON-ready) form of a ``VRPRows``: one plain dict per row with ``asof`` / ``expiry`` as
     "YYYY-MM-DD" strings, the numeric columns as Python numbers (NaN as None), ``status``, ``provider_id``,
-    ``forecast_model_id`` and ``measures`` (column → list of labels, the rows' own labels)."""
+    ``forecast_model_id``, ``measures`` (column → list of labels, the rows' own labels), and the row's asof
+    ``point_in_time`` (bool) and ``lookahead`` (str or None) from ``rows.diagnostics["per_asof"]`` (conventions
+    §7: the persisted history keeps its point-in-time status)."""
     from ..volforecast.vrp import VRPRows
 
     _require_data(rows, VRPRows, "dlab.volforecast.vrp.vrp_rows", "rows")
     meas = {k: list(v) for k, v in rows.measures.items()}
+    pit_by_asof = {_date_text(p["asof"]): (p["point_in_time"], p["lookahead"])
+                   for p in rows.diagnostics.get("per_asof", ())}
     out = []
     for i in range(rows.asof.size):
         rec: dict[str, Any] = {"asof": _date_text(rows.asof[i]), "expiry": _date_text(rows.expiry[i])}
@@ -348,16 +353,28 @@ def risk_vrp_records(rows: Any) -> list[dict]:
             else:
                 f = float(v)
                 rec[c] = f if math.isfinite(f) else None
+        if rec["asof"] not in pit_by_asof:
+            raise ValueError(f"rows: diagnostics['per_asof'] has no point-in-time entry for asof {rec['asof']}")
+        pit, look = pit_by_asof[rec["asof"]]
         rec.update({"status": str(rows.status[i]), "provider_id": rows.provider_id,
-                    "forecast_model_id": rows.forecast_model_id, "measures": meas})
+                    "forecast_model_id": rows.forecast_model_id, "measures": meas,
+                    "point_in_time": None if pit is None else bool(pit),
+                    "lookahead": None if look is None else str(look)})
         out.append(rec)
     return out
+
+
+def _pit_summary(flags: Sequence[Any], looks: Sequence[Any]) -> dict[str, Any]:
+    """History-level point-in-time status: False when any asof is not point in time (None = not stated)."""
+    return {"point_in_time": all(f is not False for f in flags),
+            "lookahead": tuple(sorted({str(x) for x in looks if x is not None}))}
 
 
 def _columns_from_records(rows: Sequence[Any]) -> tuple[dict[str, Any], dict[str, tuple[str, ...]], str, str]:
     if len(rows) == 0:
         raise ValueError("rows must not be empty")
-    cols: dict[str, list] = {k: [] for k in ("asof", "expiry") + _VRP_COLUMNS + ("status",)}
+    cols: dict[str, list] = {k: [] for k in ("asof", "expiry") + _VRP_COLUMNS + ("status", "point_in_time",
+                                                                                "lookahead")}
     meas0 = prov = model = None
     for i, r in enumerate(rows):
         if not isinstance(r, Mapping):
@@ -382,6 +399,13 @@ def _columns_from_records(rows: Sequence[Any]) -> tuple[dict[str, Any], dict[str
                 raise ValueError(f"rows[{i}][{c!r}] must be a number or None, got {_short(v)}")
             cols[c].append(math.nan if v is None else v)
         cols["status"].append(str(r["status"]))
+        pit, look = r["point_in_time"], r["lookahead"]
+        if not (pit is None or isinstance(pit, bool)):
+            raise ValueError(f"rows[{i}]['point_in_time'] must be true, false or null, got {_short(pit)}")
+        if not (look is None or isinstance(look, str)):
+            raise ValueError(f"rows[{i}]['lookahead'] must be a string or null, got {_short(look)}")
+        cols["point_in_time"].append(pit)
+        cols["lookahead"].append(look)
     missing_labels = [c for c in _VRP_COLUMNS if c not in meas0]
     if missing_labels:
         raise ValueError(f"rows: measures has no labels for {missing_labels} (no row without a measure tag)")
@@ -396,7 +420,7 @@ def risk_vrp_history_data(rows: Any) -> RiskVrpHistoryData:
     if isinstance(rows, (list, tuple)):
         cols, meas, prov, model = _columns_from_records(rows)
         source = "persisted rows (risk_vrp_records format)"
-        diag_extra: dict[str, Any] = {}
+        diag_extra: dict[str, Any] = _pit_summary(cols["point_in_time"], cols["lookahead"])
     else:
         from ..volforecast.vrp import VRPRows
 
@@ -406,7 +430,8 @@ def risk_vrp_history_data(rows: Any) -> RiskVrpHistoryData:
         meas = {k: tuple(v) for k, v in rows.measures.items() if k in _VRP_COLUMNS}
         prov, model = rows.provider_id, rows.forecast_model_id
         source = "dlab.volforecast.vrp.vrp_rows"
-        diag_extra = {"point_in_time": rows.diagnostics.get("point_in_time")}
+        per = rows.diagnostics.get("per_asof", ())
+        diag_extra = _pit_summary([p["point_in_time"] for p in per], [p["lookahead"] for p in per])
     asof = np.array(cols["asof"], dtype="datetime64[D]")
     expiry = np.array(cols["expiry"], dtype="datetime64[D]")
     if asof.size and (np.diff(asof.astype(np.int64)) < 0).any():
@@ -424,10 +449,16 @@ def risk_vrp_history_data(rows: Any) -> RiskVrpHistoryData:
     vp = np.asarray(cols["vrp_vol_points"], dtype=np.float64)
     fin = vp[np.isfinite(vp)]
     rng_text = f"{fin.min():.4g} to {fin.max():.4g}" if fin.size else "no finite value"
+    if diag_extra["point_in_time"]:
+        pit_text = "point in time (no forecast uses data after its asof)"
+    else:
+        looks = ", ".join(diag_extra["lookahead"]) or "unstated"
+        pit_text = f"not point in time (lookahead: {looks})"
     caption = (f"VRP history from {_date_text(dates[0])} to {_date_text(dates[-1])}: {asof.size} rows "
                f"({dates.size} asof dates, up to {int(rank.max(initial=0)) + 1} expiries each) of provider "
                f"{prov!r} (forecast model {model!r}); vrp_vol_points range {rng_text} vol points; labels "
-               f"{vrp_lab} (implied leg minus P forecast on the same tau, ERRATA HP-21); synthetic data.")
+               f"{vrp_lab} (implied leg minus P forecast on the same tau, ERRATA HP-21); {pit_text}; synthetic "
+               "data.")
     footer = (f"Source: {source}. Template rendered from the persisted columns only (HP Phase 4); units: tau "
               "ACT/365F years, vrp decimal variance per year, vrp_vol_points vol points.")
     return RiskVrpHistoryData(asof=asof, expiry=expiry, tau=cols["tau"], n_sessions=cols["n_sessions"],

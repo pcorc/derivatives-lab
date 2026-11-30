@@ -967,8 +967,10 @@ _SHADOW_NOTE = ("shadow Greeks (GV-05): Delta_sh = Delta + (s/S) vega, Gamma_sh 
 def _shadow_beta(beta: Any) -> tuple[float, str, str, str | None, dict[str, Any]]:
     """(beta, beta label, beta_source, rule, provenance) of ``spot_vol_beta`` (GR2 / ID5): a real number
     ("P", "float"), a ``greeks.shadow.SpotVolBeta`` (its latest; "P", "spot_vol_beta") or a duck-typed
-    ``vol.surface.SkewBeta`` (``.rule``, ``.beta``, ``.measures["beta"]``; relabelled with that Q-model
-    smile-dynamics label, "skew"). Anything else raises ValueError naming spot_vol_beta."""
+    ``vol.surface.SkewBeta`` (``.rule``, ``.beta``, ``.measures["beta"]`` holding exactly the one label
+    "Q-model:smile_dynamics:<rule>"; relabelled with it, "skew"). Anything else raises ValueError naming
+    spot_vol_beta. ``attribution.identification.identify`` resolves its beta through this function too (one
+    rule for GR2 and ID5)."""
     from .shadow import SpotVolBeta
 
     if beta is None:
@@ -1003,6 +1005,10 @@ def _shadow_beta(beta: Any) -> tuple[float, str, str, str | None, dict[str, Any]
     if len(labs) != 1:
         raise ValueError(f"spot_vol_beta.measures['beta'] must hold one label, got {_short(labs)}")
     label = validate_measure(labs[0])
+    if label != f"Q-model:smile_dynamics:{rule}":
+        # a skew-implied beta is a Q-model quantity, never left labelled "P" (GR2 / ID5; R4-IG-03)
+        raise ValueError(f"spot_vol_beta.measures['beta'] must be 'Q-model:smile_dynamics:{rule}' (the label of "
+                         f"its own smile-dynamics rule), got {label!r}")
     raw = getattr(beta, "beta", None)
     if raw is None or _is_bool(raw) or np.ndim(raw) != 0:
         raise ValueError(f"spot_vol_beta.beta must be one real number, got {_short(raw)}")

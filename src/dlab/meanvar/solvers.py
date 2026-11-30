@@ -20,10 +20,15 @@ Method (contract MV3 (a)–(f))
         [Σ̃_SS −1 −μ̃_S; 1' 0 0; μ̃_S' 0 0][x_S; ν̃; γ̃] = [0; 1; Ẽ] with ``numpy.linalg.solve``; a negative x_S
         drops that asset, a violated off-support slack (Σ̃x)_j − ν̃ − γ̃μ̃_j < −1e-10·Ṽ adds it (a bounded
         primal-dual active-set loop, no cycling); accepted when primal and dual feasible and the original-unit
-        KKT residuals are at rounding level → status "polished".
+        KKT residuals are at rounding level → status "polished". A support whose KKT system is singular (a
+        rank-deficient Σ, e.g. ``from_returns`` with T ≤ N, MK-14) is first reduced Carathéodory-style along the
+        null directions of the reduced Hessian (they leave x'Σx, the budget and the target unchanged) to a
+        non-singular sub-support (review R2-1).
     (d) KKT residuals of every returned point (``kkt_residuals``): relative stationarity max|((Σx) − ν1 − γμ)_S|/V
         with ν, γ by least squares on S, dual infeasibility max(0, −min_{j∉S} slack_j)/V, |1'x − 1|,
-        |μ'x − E|/ptp μ, max(0, −x). A raw point with stationarity or dual infeasibility above ``kkt_tol`` (1e-4)
+        |μ'x − E|/ptp μ, max(0, −x); the stationarity and slack residuals are taken net of the floating-point
+        bound 8(N + 2)·eps·max(|Σ||x|) of forming Σx, so a zero-variance optimum (V = 0, the floored denominator)
+        is not rejected for rounding (review R2-1). A raw point with stationarity or dual infeasibility above ``kkt_tol`` (1e-4)
         is rejected; retries from a fresh equal-weight start, then from the previous corner (frontier sweeps);
         if every attempt fails the status is "failed" with NaN weights.
     (e) ``method="active_set"`` / ``exact_frontier``: every support S (2^N − 1 of them, N ≤ 12) with its affine
@@ -53,7 +58,9 @@ solver"; Phase 8 contract §0.3 MV3, MV4, §4.1; ERRATA MK-07, MK-08, MK-09, MK-
 
 Limitations
     The enumeration assumes Σ positive definite on every support (singular supports are skipped); it is
-    exponential in N (N ≤ 12). SLSQP weights are accurate to ≈ √(ftol/λ_min) before the polish (MK-08); the
+    exponential in N (N ≤ 12). The E = max μ endpoint with more than 12 tied assets uses an SLSQP sub-problem whose
+    result is KKT-verified on the tied pool (status "failed" with NaN weights and ``diagnostics["failure"]``
+    otherwise; review R2-2). SLSQP weights are accurate to ≈ √(ftol/λ_min) before the polish (MK-08); the
     polish needs a correctly identified support up to the bounded active-set repair. ``long_only=False`` is out of
     scope (MK.C14 Deferred). The cvxpy backend is untested in CI (the extra is installed in neither venv).
 """
@@ -97,6 +104,15 @@ E_RTOL = 1e-12
 GAMMA_TOL = 1e-9
 #: feasibility of a raw SLSQP point (budget, target / ptp μ, negativity)
 RAW_FEAS_TOL = 1e-8
+#: null directions of the reduced Hessian in ``_Problem.reduce_support`` (relative eigenvalue)
+NULL_RTOL = 1e-12
+
+
+def _round_bound(abs_sigma: np.ndarray, x: np.ndarray) -> float:
+    """Floating-point bound on a residual of Σx − ν1 − γμ: 8(N + 2)·eps·max_i (|Σ||x|)_i (the dot-product
+    error bound γ_N(|Σ||x|) with headroom for the multiplier fit). Residuals at or below it are rounding."""
+    n = x.size
+    return float(8.0 * (n + 2) * np.finfo(np.float64).eps * float(np.max(abs_sigma @ np.abs(x))))
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -184,19 +200,68 @@ class _Problem:
         x[S] = z[:k]
         return x, float(z[k]), float(z[k + 1]) if target else 0.0
 
+    def reduce_support(self, S: Sequence[int], x: np.ndarray, En: float | None) -> list[int]:
+        """Carathéodory reduction of a support whose equality KKT system is singular (rank-deficient Σ̃_SS on the
+        constraint null space, e.g. a sample Σ with T ≤ N; review R2-1). Directions d with Σ̃_SS d = 0, 1'd = 0
+        (and μ̃_S'd = 0) leave x'Σ̃x, the budget and the target unchanged; moving the (clipped) point along one
+        until a weight reaches 0 drops that asset. Repeats until the reduced Hessian Z'Σ̃_SS Z is non-singular
+        (relative eigenvalue tolerance ``NULL_RTOL``). The exact solve on the returned support follows in
+        ``polish`` (which still checks primal / dual feasibility)."""
+        S = [int(i) for i in S]
+        xs = np.clip(np.asarray(x, dtype=np.float64)[S], 0.0, None)
+        m = 1 + int(En is not None)
+        while len(S) > m:
+            A = np.vstack([np.ones(len(S))] + ([self.mun[S]] if En is not None else []))
+            _, sv_, vt = np.linalg.svd(A)
+            r = int(np.sum(sv_ > 1e-12 * sv_.max()))
+            Z = vt[r:].T
+            if Z.shape[1] == 0:
+                break
+            H = Z.T @ self.Sn[np.ix_(S, S)] @ Z
+            w, U = np.linalg.eigh(0.5 * (H + H.T))
+            null = w <= NULL_RTOL * max(float(np.abs(w).max()), 1.0)
+            if not null.any():
+                break
+            d = Z @ U[:, int(np.flatnonzero(null)[0])]
+            best = None
+            for sgn in (1.0, -1.0):
+                dd = sgn * d
+                neg = dd < -1e-14 * float(np.abs(d).max())
+                if not neg.any():
+                    continue
+                ratios = xs[neg] / -dd[neg]
+                i = int(np.argmin(ratios))
+                if best is None or ratios[i] < best[0]:
+                    best = (float(ratios[i]), int(np.flatnonzero(neg)[i]), dd)
+            if best is None:
+                break
+            t, i, dd = best
+            xs = np.clip(xs + t * dd, 0.0, None)
+            S.pop(i)
+            xs = np.delete(xs, i)
+        return S
+
     def polish(self, x_raw: np.ndarray, En: float | None, w_tol: float):
-        """Contract MV3 (c): (x, ν̃, γ̃, support) of the exact KKT point near ``x_raw`` or None."""
+        """Contract MV3 (c): (x, ν̃, γ̃, support) of the exact KKT point near ``x_raw`` or None. A support whose
+        KKT system is singular is first reduced (``reduce_support``; review R2-1)."""
         S = [int(i) for i in np.flatnonzero(x_raw > w_tol)]
+        xcur = np.asarray(x_raw, dtype=np.float64)
         seen: set[tuple[int, ...]] = set()
-        for _ in range(2 * self.n + 2):
+        absS = np.abs(self.Sn)
+        for _ in range(4 * self.n + 4):
             key = tuple(S)
             if not S or key in seen:
                 return None
             seen.add(key)
             sol = self.solve_support(S, En)
             if sol is None:
-                return None
+                R = self.reduce_support(S, xcur, En)
+                if len(R) == len(S):
+                    return None
+                S = R
+                continue
             x, nun, gn = sol
+            xcur = x
             xs = x[S]
             if xs.min() < 0.0:
                 S.remove(S[int(np.argmin(xs))])
@@ -206,8 +271,11 @@ class _Problem:
             off = np.ones(self.n, dtype=bool)
             off[S] = False
             if off.any():
+                # dual feasibility relative to Ṽ, net of the floating-point bound of forming Σ̃x (review R2-1:
+                # at Ṽ = 0 a rounding-level slack is not a violation)
+                rb = _round_bound(absS, x)
                 j = int(np.flatnonzero(off)[np.argmin(slack[off])])
-                if slack[j] < -DUAL_RTOL * max(Vn, 1e-300):
+                if slack[j] < -DUAL_RTOL * max(Vn, 1e-300) - rb:
                     S = sorted(S + [j])
                     continue
             return x, nun, gn, tuple(S)
@@ -329,6 +397,10 @@ def _kkt(x: np.ndarray, mu: np.ndarray, sigma: np.ndarray, E: float | None, w_to
     M = np.column_stack([np.ones(mu.size)] + ([mu] if use_gamma else []))
     coef = np.linalg.lstsq(M[sup], g[sup], rcond=None)[0]
     r = g - M @ coef
+    # residuals net of the floating-point bound of forming Σx (review R2-1: at V = 0 a rounding-level residual
+    # divided by the floored V is not a KKT violation)
+    rb = _round_bound(np.abs(sigma), x)
+    r = np.sign(r) * np.maximum(np.abs(r) - rb, 0.0)
     stat = float(np.max(np.abs(r[sup])) / denom)
     gamma = float(coef[1]) if use_gamma else 0.0
     off = ~sup
@@ -360,7 +432,8 @@ def kkt_residuals(x: Any, inputs: Any, *, E: Any = None) -> Mapping[str, Any]:
     stationarity (relative to V), dual_infeasibility (relative to V), budget |1'x − 1|, target |μ'x − E|/ptp μ,
     negativity max(0, −x), nu, gamma (fitted multipliers; at an endpoint, where μ is constant on the support, γ
     minimizes the dual infeasibility exactly), V, support (x_i > 1e-8). V in the denominators is floored at
-    1e-12·trace(Σ)/N. NaN weights give NaN residuals.
+    1e-12·trace(Σ)/N; residuals are net of the rounding bound 8(N + 2)·eps·max(|Σ||x|). NaN weights give NaN
+    residuals.
     """
     inp = _require_inputs(inputs)
     w = real_array(x, "x", allow_nan=True)
@@ -521,13 +594,46 @@ def _gmv_restricted(prob: _Problem, pool: Sequence[int], *, w_tol: float, ftol: 
         sol = prob.gmv_enumerate(pool)
         if sol is not None:
             return sol[0], {"route": "enumeration"}
-    sub = _Problem(np.zeros(len(pool)), prob.sigma[np.ix_(pool, pool)])
-    xr, info = _run_slsqp(sub.Sn, sub.mun, None, np.full(len(pool), 1.0 / len(pool)), ftol, maxiter)
-    pol = sub.polish(xr, None, w_tol) if np.all(np.isfinite(xr)) else None
-    xs = pol[0] if pol is not None else xr
-    x = np.zeros(prob.n)
-    x[list(pool)] = xs
-    return x, {"route": "slsqp_subproblem", "polished": pol is not None, **info}
+    # SLSQP on the sub-problem + polish, every point KKT-verified on the pool's GMV problem (MK-25; review R2-2):
+    # a polished point must meet the rounding-level bounds, a raw one kkt_tol; starts equal weight, then the
+    # inverse-variance mix; else NaN weights with a failure diagnostic (never an unverified point).
+    sig_p = prob.sigma[np.ix_(pool, pool)]
+    sub = _Problem(np.zeros(len(pool)), sig_p)
+    dg = np.diag(sig_p)
+    inv = np.where(dg > 0.0, 1.0 / np.where(dg > 0.0, dg, 1.0), 0.0)
+    starts = [("equal_weight", np.full(len(pool), 1.0 / len(pool)))]
+    if inv.sum() > 0.0:
+        starts.append(("inverse_variance", inv / inv.sum()))
+    zero_mu = np.zeros(len(pool))
+    attempts = []
+    for kind, st in starts:
+        xr, info = _run_slsqp(sub.Sn, sub.mun, None, st, ftol, maxiter)
+        rec = {"start": kind, **info}
+        if not np.all(np.isfinite(xr)):
+            attempts.append({**rec, "outcome": "non_finite"})
+            continue
+        pol = sub.polish(xr, None, w_tol)
+        if pol is not None:
+            k = _kkt(pol[0], zero_mu, sig_p, None, w_tol)
+            if (k["stationarity"] <= POLISH_STAT_TOL and k["dual_infeasibility"] <= POLISH_STAT_TOL
+                    and k["budget"] <= 1e-12):
+                x = np.zeros(prob.n)
+                x[list(pool)] = pol[0]
+                attempts.append({**rec, "outcome": "polished"})
+                return x, {"route": "slsqp_subproblem", "polished": True, **info, "attempts": tuple(attempts)}
+        k = _kkt(xr, zero_mu, sig_p, None, w_tol)
+        rec.update(stationarity=k["stationarity"], dual_infeasibility=k["dual_infeasibility"])
+        if (k["stationarity"] <= KKT_TOL and k["dual_infeasibility"] <= KKT_TOL and k["budget"] <= RAW_FEAS_TOL
+                and k["negativity"] <= RAW_FEAS_TOL):
+            x = np.zeros(prob.n)
+            x[list(pool)] = np.clip(xr, 0.0, None)
+            attempts.append({**rec, "outcome": "accepted_raw"})
+            return x, {"route": "slsqp_subproblem", "polished": False, **info, "attempts": tuple(attempts)}
+        attempts.append({**rec, "outcome": "kkt_rejected"})
+    return np.full(prob.n, np.nan), {"route": "slsqp_subproblem", "polished": False, "attempts": tuple(attempts),
+                                     "failure": (f"the restricted GMV on the {len(pool)} tied assets met no KKT "
+                                                 f"check (stationarity / dual infeasibility <= {KKT_TOL:g}); "
+                                                 "weights NaN")}
 
 
 def _endpoint(prob: _Problem, inp: MeanVarInputs, which: str, *, w_tol: float, ftol: float, maxiter: int,
@@ -547,6 +653,8 @@ def _endpoint(prob: _Problem, inp: MeanVarInputs, which: str, *, w_tol: float, f
             efficient = bool(k["stationarity"] <= POLISH_STAT_TOL and k["dual_infeasibility"] <= POLISH_STAT_TOL)
     diag = {"endpoint": which, "tied": tied, "tie": len(tied) > 1, "route": rec,
             "rule": "GMV restricted to the arg-extreme mu set (MK-25: never solved with the target equality)"}
+    if "failure" in rec:
+        diag["failure"] = rec["failure"]
     pt = _point(prob, inp, m, x, "endpoint", efficient=efficient, w_tol=w_tol, diagnostics=diag)
     return pt
 

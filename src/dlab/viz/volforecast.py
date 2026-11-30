@@ -808,7 +808,7 @@ def _draw_paths(ax: Any, d: VfPathsData, colors: Sequence[str], INK: Mapping[str
     for j, row in enumerate(d.sigma):
         ax.plot(d.t, row, color=colors[j], lw=1.2, label=d.legend_labels[j], gid=f"line:sigma:{j}")
     ax.set_xlabel("session")
-    ax.set_ylabel("conditional σ, annualized")
+    ax.set_ylabel(f"conditional σ (decimal per √year, A = {d.annualization:g})")
 
 
 def _draw_term(ax: Any, d: VfTermStructureData, colors: Sequence[str]) -> None:
@@ -818,7 +818,7 @@ def _draw_term(ax: Any, d: VfTermStructureData, colors: Sequence[str]) -> None:
             ax.axhline(math.sqrt(d.annualization * d.long_run_variance[j]), color=colors[j], lw=0.8,
                        ls=(0, (4, 3)), gid=f"line:longrun:{j}")
     ax.set_xlabel("horizon h (sessions)")
-    ax.set_ylabel("√(A · E_t σ²_(t+h))")
+    ax.set_ylabel(f"√(A · E_t σ²_(t+h)) (decimal per √year, A = {d.annualization:g})")
 
 
 def _draw_nic(ax: Any, d: VfNICData, colors: Sequence[str]) -> None:
@@ -851,7 +851,7 @@ def plot_vf_paths(d):
         fig, main = figure(plt, 9.0, 6.0, d.caption)
         top, bottom = main.subplots(2, 1, sharex=True, height_ratios=[1.0, 1.6])
         top.plot(d.t, d.returns, color=INK["secondary"], lw=0.7, gid="line:returns")
-        top.set_ylabel("log return")
+        top.set_ylabel("log return (decimal per session)")
         top.set_title("V1 · returns and conditional σ per model", loc="left")
         _draw_paths(bottom, d, colors, INK)
         bottom.legend(loc="upper right", fontsize=7.0)

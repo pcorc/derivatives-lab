@@ -113,7 +113,12 @@ def test_wiring_ols_hedge_ratio_calls_econometrics_ols(monkeypatch):
     args, kwargs = calls[0]
     assert kwargs.get("add_constant") is True
     fit = real(*args, **kwargs)
-    assert_close([res.alpha, res.beta], list(fit.params), rtol=1e-15, atol=1e-300, label="wiring params")
+    # the call is on the centred series (review R2-4): alpha = ybar - beta xbar + the centred intercept
+    assert_close([float(np.mean(args[0])), float(np.mean(args[1]))], [0.0, 0.0], atol=1e-12 * float(np.max(y)),
+                 label="centred args")
+    assert_close(res.beta, float(fit.params[1]), rtol=1e-15, label="wiring beta")
+    assert_close(res.alpha, float(np.mean(y)) - res.beta * float(np.mean(x)) + float(fit.params[0]),
+                 rtol=1e-15, label="wiring alpha")
     assert_close(res.beta_se, float(fit.bse[1]), rtol=1e-15, label="wiring se")
     assert_close(res.r2, fit.r2, rtol=1e-15, label="wiring r2")
     src = inspect.getsource(ols_hedge_ratio)

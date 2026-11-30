@@ -144,11 +144,15 @@ def test_diagnostics_and_tail_values_are_reported_not_clipped():
 
 
 def test_default_budget_covers_the_figure_range_and_refuses_beyond():
-    """xi 0.4: the default 4096 nodes cover |x| <= 1.3 (all figure grids); |x| = 2.5 is NaN, never a guess."""
+    """xi 0.4: the default 4096 nodes cover |x| <= 1.3 (all figure grids); |x| = 2.5 is NaN, never a guess,
+    and only that cell is NaN (R3-HV-02)."""
     res = H.log_return_density(np.array([-1.3, 0.0, 1.3]), T, params=_p("xi0.4"))
     assert np.all(np.asarray(res.diagnostics["code"]) == "ok") and res.diagnostics["n_nodes"] <= 4096
     res = H.log_return_density(np.array([0.0, 2.5]), T, params=_p("xi0.4"))
-    assert np.all(np.asarray(res.diagnostics["code"]) == "max_nodes") and np.all(np.isnan(res.pdf))
+    codes = np.asarray(res.diagnostics["code"])
+    assert codes[1] == "max_nodes" and np.isnan(res.pdf[1])              # only the unresolved cell (R3-HV-02)
+    assert codes[0] == "ok"
+    assert_close(res.pdf[0], O.GOLDENS["H93-G4"].values["xi0.4"][2], atol=1e-9, label="p(0) beside x=2.5")
 
 
 def test_node_budget_exhausted_gives_nan_and_a_code():

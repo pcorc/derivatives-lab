@@ -39,8 +39,9 @@ Equations (h = ``horizon_sessions``, losses positive, alpha the tail probability
              (distribution-free; exact coverage P(l ≤ B ≤ u − 1) recorded)
     ES SE  = √{[Var(L | L ≥ v) + (1 − α)(ES − v)²] / (nα)},  L = −X, v = VaR, the tail moments from the
              k worst losses (asymptotic MC standard error)
-    Taylor VaR at engine level L ∈ {"A", "B"}: the same estimators on the ``taylor`` field of one
-    ``revalue_scenarios(taylor_level=L)`` call. With vol shocks 0 and r, q held, level "A" is
+    Taylor VaR at engine level L ∈ {"A", "B"}: the same estimators on the ``taylor`` field of
+    ``revalue_scenarios(taylor_level=L)`` (the first level from the full call, a later one from the quadratic
+    in ds recovered from a 5-shock probe call; see ``var_report``). With vol shocks 0 and r, q held, level "A" is
     Δ·dS + ½Γ·dS² + Θ·h and level "B" adds charm·dS·h (``attribution.taylor.LEVEL_COMPONENTS``; Θ and charm
     per calendar year). No delta-only VaR exists (the engine has no such level).
 
@@ -52,7 +53,12 @@ Point in time (conventions §7; contract VR3, VR3b)
     "fit_not_point_in_time" (the fit's own flag; its ``lookahead`` propagates). RFSV: never point in time
     ("non_markov_no_history": the fOU starts at X0 with no history). Heston: never ("origin_state_unverified":
     P8 cannot check that v0 is the as-of state). ``VaRResult`` inherits the sample's flag, reason and
-    lookahead.
+    lookahead, with one check of its own: when the sample's GARCH fit records a session-date origin (a fit
+    on a ``ReturnSeries``) later than the snapshot's as-of session (the UTC calendar date of
+    ``snapshot.as_of``), the fit used data after the as-of date, and the report is not point in time
+    (reason "fit_after_asof", lookahead "fit_origin_after_as_of" unless the fit already carries one). An
+    integer-index origin (a fit on a bare array) cannot be dated: the flag is inherited and
+    ``diagnostics["fit_origin_check"]["status"]`` is "origin_unverified".
 
 Input guards (ValueError naming the argument)
     * Labels (VR2): the sample's distribution label must be "P" or "P-forecast:<model>"; a Q-labelled or
@@ -98,10 +104,13 @@ Limitations
     * GARCH conditioning covers lag-1 orders only; RFSV samples are never conditioned on the as-of state
       and have no leverage (spot and vol shocks independent); Heston samples are not verified as as-of.
     * The ES SE is asymptotic and the VaR CI distribution-free but discrete (its exact coverage is reported).
-    * Revaluation cost is one ``revalue_scenarios`` call per Taylor level (full P&L recomputed in each).
+    * Revaluation cost is one full ``revalue_scenarios`` call; a second Taylor level adds a 5-scenario probe
+      call (its Taylor P&L is the engine's quadratic in ds, checked at the probe; ``diagnostics["revaluation"]
+      ["calls"]`` records how each level was evaluated).
 """
 from __future__ import annotations
 
+import datetime
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -134,7 +143,7 @@ VAR_METHODS: tuple[str, ...] = ("full",)
 TAYLOR_LEVELS: tuple[str, ...] = ("A", "B")
 #: reasons a sample is not point in time
 PIT_REASONS: tuple[str, ...] = ("burn_in_start", "origin_state_unverified", "fit_not_point_in_time",
-                                "non_markov_no_history")
+                                "non_markov_no_history", "fit_after_asof")
 
 _DEFAULT_ALPHAS = (0.01, 0.025)
 _RTOL_MATCH = 1e-15
@@ -863,6 +872,60 @@ def _check_book(book: Book, sample: PShockSample, policy: PricingPolicy) -> None
                              "Heston revaluation is deferred)")
 
 
+def _fit_origin_check(sample: PShockSample, snapshot: MarketSnapshot) -> dict[str, Any]:
+    """Compare the sample's GARCH fit origin (a session date) with the as-of session (R3-HV-01)."""
+    as_of_day = np.datetime64(snapshot.as_of, "D")
+    out: dict[str, Any] = {"as_of_session": str(as_of_day),
+                           "rule": "fit origin (last data session) <= UTC date of snapshot.as_of"}
+    fit_d = sample.diagnostics.get("fit")
+    if fit_d is None:
+        out.update(status="no_fit", fit_origin=None)
+        return out
+    origin = fit_d.get("origin")
+    if isinstance(origin, (np.datetime64, datetime.date)):
+        day = np.datetime64(origin, "D")
+        if np.isnat(day):
+            out.update(status="origin_unverified", fit_origin=None)
+            return out
+        out.update(fit_origin=str(day), status="after_as_of" if day > as_of_day else "ok")
+        return out
+    out.update(status="origin_unverified", fit_origin=None if origin is None else str(origin),
+               note="the fit's origin is not a session date (a fit on a bare array has an integer index); "
+                    "its data cannot be checked against the as-of date")
+    return out
+
+
+_PROBE_RTOL = 1e-10
+
+
+def _later_level_taylor(book: Book, snapshot: MarketSnapshot, shocks: np.ndarray, policy: PricingPolicy,
+                        level: str, h: float, source: str) -> tuple[Any, np.ndarray, str]:
+    """Taylor P&L of a second or later level without a second full revaluation (R3-HV-04).
+
+    With vol shocks 0 and r, q held, every engine Taylor term is a polynomial of degree <= 2 in the relative
+    shock ds (Δ·S·ds, ½Γ·S²·ds², Θ·h, charm·S·ds·h), so the book's Taylor P&L is c0 + c1·ds + c2·ds². One
+    engine call on the probe shocks (−2a, −a, 0, a, 2a), a = the largest |ds| of the sample clipped to
+    [1e-4, 0.45], gives c0, c1, c2 by central differences at (−a, 0, a); the quadratic must reproduce the
+    engine at ±2a (rtol 1e-10 of the probe scale), else (or with a non-finite probe value) the whole sample is
+    revalued by a direct call at that level. Returns (engine result for diagnostics, Taylor cells, how)."""
+    a = float(min(0.45, max(1e-4, np.max(np.abs(shocks)))))
+    probe = np.array([-2.0 * a, -a, 0.0, a, 2.0 * a])
+    pr = revalue_scenarios(book, snapshot, spot_shocks=probe, vol_shocks=np.zeros(probe.size), policy=policy,
+                           taylor_level=level, horizon=h, shock_source=source)
+    t = np.asarray(pr.taylor, dtype=np.float64)
+    if np.all(np.isfinite(t)):
+        c0 = t[2]
+        c1 = (t[3] - t[1]) / (2.0 * a)
+        c2 = (t[3] + t[1] - 2.0 * t[2]) / (2.0 * a * a)
+        fit = c0 + c1 * probe + c2 * probe * probe
+        scale = max(float(np.max(np.abs(t))), 1e-300)
+        if np.all(np.abs(fit - t) <= _PROBE_RTOL * scale):
+            return pr, c0 + shocks * (c1 + c2 * shocks), "quadratic in ds from 5 probe shocks"
+    full = revalue_scenarios(book, snapshot, spot_shocks=shocks, vol_shocks=np.zeros(shocks.size), policy=policy,
+                             taylor_level=level, horizon=h, shock_source=source)
+    return full, np.asarray(full.taylor, dtype=np.float64), "full sample: probe not quadratic or not finite"
+
+
 def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, financing: str,
                alpha: Any = _DEFAULT_ALPHAS, method: str = "full", taylor_levels: Any = TAYLOR_LEVELS,
                policy: PricingPolicy | None = None, ci_level: float = 0.95,
@@ -870,10 +933,12 @@ def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, fi
     """VaR / ES of ``book`` at ``snapshot`` over the sample's horizon (module docstring).
 
     One ``revalue_scenarios(book, snapshot, spot_shocks=<finite sample shocks>, vol_shocks=0,
-    horizon=sample.horizon_years, shock_source=sample.distribution_measure, taylor_level=L)`` call per level
-    L of ``taylor_levels`` (subset of ("A", "B"); () = one call with no Taylor); the full P&L comes from
-    the first call. ``financing`` ("none" | "premium", required) adds −base_value·(e^{r·h} − 1) to every
-    scenario P&L (r = ``snapshot.rate``); transaction costs are declared 0. A book on another underlying or
+    horizon=sample.horizon_years, shock_source=sample.distribution_measure, taylor_level=L)`` call at the
+    first level L of ``taylor_levels`` (subset of ("A", "B"); () = one call with no Taylor) gives the full
+    P&L and that level's Taylor P&L. A later level's Taylor P&L is the engine's quadratic in ds recovered
+    from one 5-shock probe call (``_later_level_taylor``; a direct full-sample call when the probe check
+    fails), so the full sample is revalued once. ``financing`` ("none" | "premium", required) adds
+    −base_value·(e^{r·h} − 1) to every scenario P&L (r = ``snapshot.rate``); transaction costs are declared 0. A book on another underlying or
     with a non-"bs_iv" row raises naming ``book``; ``sample.v_T`` is ignored (diagnostics note). Returns
     ``VaRResult``.
     """
@@ -897,6 +962,12 @@ def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, fi
     c = _ci_level(ci_level)
     on_nan = _on_nan(on_nan)
     _check_book(book, sample, policy)
+    origin_check = _fit_origin_check(sample, snapshot)
+    pit, reason, lookahead = sample.point_in_time, sample.reason, sample.lookahead
+    if origin_check["status"] == "after_as_of":
+        pit, reason = False, "fit_after_asof"
+        if lookahead is None:
+            lookahead = "fit_origin_after_as_of"
     ds = sample.spot_shocks
     valid = np.isfinite(ds)
     if not valid.any():
@@ -904,13 +975,16 @@ def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, fi
     shocks = ds[valid]
     zero = np.zeros(shocks.size)
     h = sample.horizon_years
-    calls = levels if levels else ("none",)
-    results = {}
-    for lev in calls:
-        results[lev] = revalue_scenarios(book, snapshot, spot_shocks=shocks, vol_shocks=zero, policy=policy,
-                                         taylor_level=lev, horizon=h,
-                                         shock_source=sample.distribution_measure)
-    first = results[calls[0]]
+    first_level = levels[0] if levels else "none"
+    first = revalue_scenarios(book, snapshot, spot_shocks=shocks, vol_shocks=zero, policy=policy,
+                              taylor_level=first_level, horizon=h, shock_source=sample.distribution_measure)
+    results = {first_level: first}
+    taylor_cells = {first_level: None if first.taylor is None else np.asarray(first.taylor, dtype=np.float64)}
+    calls = [first_level]
+    for lev in levels[1:]:
+        results[lev], taylor_cells[lev], how = _later_level_taylor(book, snapshot, shocks, policy, lev, h,
+                                                                   sample.distribution_measure)
+        calls.append(f"{lev} ({how})")
     base = float(first.base_value)
     if financing == "premium":
         fin = -base * math.expm1(snapshot.rate * h)
@@ -928,7 +1002,7 @@ def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, fi
     for lev in levels:
         r = results[lev]
         t = np.full(n, np.nan)
-        t[valid] = np.asarray(r.taylor, dtype=np.float64) + fin
+        t[valid] = taylor_cells[lev] + fin
         pnl_taylor[lev] = t
         e = _estimate(t, alphas, on_nan, c)
         var_t[lev] = dict(e["var"])
@@ -967,7 +1041,9 @@ def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, fi
                         "vol_move": first.vol_move},
         "sample": {"model_id": sample.model_id, "reason": sample.reason,
                    "generator_source": sample.diagnostics.get("source")},
-        "point_in_time_rule": "inherited from the sample (VR3 / VR3b)",
+        "point_in_time_rule": "inherited from the sample (VR3 / VR3b); False with reason 'fit_after_asof' "
+                              "when the fit's origin date is after the as-of session",
+        "fit_origin_check": origin_check,
     }
     return VaRResult(
         alpha=alphas, var=est["var"], es=est["es"], var_ci=est["var_ci"], es_se=est["es_se"], ci_level=c,
@@ -975,6 +1051,6 @@ def var_report(book: Book, snapshot: MarketSnapshot, sample: PShockSample, *, fi
         measures=measures, method=method, taylor_levels=levels, var_taylor=var_t, es_taylor=es_t,
         taylor_error=err_t, horizon_sessions=sample.horizon_sessions, horizon_years=h, drift=sample.drift,
         drift_convention=sample.drift_convention, financing=financing, financing_component=fin,
-        transaction_costs=0.0, base_value=base, seed=sample.seed, point_in_time=sample.point_in_time,
-        lookahead=sample.lookahead, reason=sample.reason, underlying=sample.underlying,
+        transaction_costs=0.0, base_value=base, seed=sample.seed, point_in_time=pit,
+        lookahead=lookahead, reason=reason, underlying=sample.underlying,
         model_id=sample.model_id, pnl=pnl, pnl_taylor=pnl_taylor, units=_VAR_UNITS, diagnostics=diagnostics)

@@ -281,6 +281,29 @@ def test_zero_beta_world_recovers_bs_gamma():
     assert_close(w["gamma_hat"], w["gamma_bs"], rtol=5e-3)
 
 
+@pytest.mark.parametrize("r,q,s", [(0.05, 0.0, 0.0), (0.05, 0.02, -0.8), (0.0, 0.03, -0.8)])
+def test_linear_world_with_carry_uses_the_unfinanced_residual(r, q, s):
+    """Integrator cross-area fix (review R4-IG-01): with carry, the R2 residual is dV - Delta dS - vega dsigma
+    - Theta dt (BSM Theta already carries r V - b S Delta, ERRATA GP-03); subtracting it from the financed y
+    counts the financing twice. Expected values are computed here from the oracle's BSM by explicit sums."""
+    S0, sigma0, dt = 100.0, 0.18, 1.0 / A
+    dS = S0 * np.asarray(O.LINEAR_MOVES, dtype=float)
+    dsig = s * dS / S0
+    x = 0.5 * dS ** 2
+    ref = []
+    for m in O.LINEAR_MONEYNESS:
+        for ns in O.TAUS_SESSIONS:
+            g0 = O.bs_greeks(S0, S0 * float(m), float(ns) / A, r, r - q, sigma0)
+            V1 = O.bs_greeks(S0 + dS, S0 * float(m), float(ns) / A - dt, r, r - q, sigma0 + dsig)["V"]
+            e = V1 - float(g0["V"]) - float(g0["delta"]) * dS - float(g0["vega"]) * dsig - float(g0["theta"]) * dt
+            ref.append(float(np.sum(e * x) / np.sum(x * x)))
+    w = O.linear_world(s=s, r=r, q=q)
+    assert_close(w["gamma_hat"], ref, rtol=1e-12)
+    w0 = O.linear_world(s=s)
+    shift = (w["gamma_hat"] / w["gamma_sh"] - 1.0) - (w0["gamma_hat"] / w0["gamma_sh"] - 1.0)
+    assert np.max(np.abs(shift)) <= 1e-2, shift       # the double-counted financing shifts it by +0.08 ... +0.20
+
+
 def test_corr_matches_numpy_corrcoef():
     g = np.random.default_rng(1)
     a, b = g.standard_normal(30), g.standard_normal(30)

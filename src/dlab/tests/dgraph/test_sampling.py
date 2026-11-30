@@ -51,6 +51,21 @@ def test_streams_are_the_documented_numpy_methods():
                  2.0 * np.random.default_rng(s).weibull(1.0, 100), rtol=1e-15)
 
 
+def test_location_and_scale_parameters_reach_the_stream():
+    """Non-default loc / scale (review R5-DG-03): a sampler that dropped DoubleExponential ``loc``, Uniform
+    ``loc`` / ``scale`` or Lognormal ``scale`` would pass every loc-0 / scale-1 check; here each is compared with
+    the numpy method called directly on the same seed (the documented DG2 stream)."""
+    s = 11
+    assert_close(sample_node("DoubleExponential", {"loc": 1.0, "scale": 2.0}, 100, seed=s),
+                 np.random.default_rng(s).laplace(1.0, 2.0, 100), rtol=1e-15)
+    assert_close(sample_node("Uniform", {"loc": -1.5, "scale": 4.0}, 100, seed=s),
+                 -1.5 + 4.0 * np.random.default_rng(s).uniform(size=100), rtol=1e-15, atol=1e-15)
+    assert_close(sample_node("Lognormal", {"s": 0.3, "scale": 2.5}, 100, seed=s),
+                 np.random.default_rng(s).lognormal(math.log(2.5), 0.3, 100), rtol=1e-14)
+    assert_close(sample_node("Cauchy", {"loc": 1.0, "scale": 2.0}, 100, seed=s),
+                 1.0 + 2.0 * np.random.default_rng(s).standard_cauchy(100), rtol=1e-14, atol=1e-14)
+
+
 def test_seed_none_and_generator():
     a = sample_node("Gamma", None, 10, seed=None)
     b = sample_node("Gamma", None, 10, seed=None)
@@ -60,6 +75,19 @@ def test_seed_none_and_generator():
     d = sample_node("Gamma", None, 10, seed=g)       # the Generator is advanced in place
     assert not np.allclose(c, d)
     assert_close(c, sample_node("Gamma", None, 10, seed=4), rtol=1e-15)
+
+
+def test_seed_none_replay_gap_is_documented():
+    """Review R5-DG-02: the frozen §9.1 return (a bare ndarray) cannot carry the ``seed=None`` entropy, so the
+    R3 replay half does not hold for ``sample_node``; the docstrings must say so rather than claim recording."""
+    from dlab.distributions import sampling as S
+
+    a = sample_node("Gamma", None, 10, seed=None)
+    assert type(a) is np.ndarray                      # nothing on the result can record the entropy
+    doc = " ".join(S.sample_node.__doc__.split())
+    assert "not replayable" in doc and "not recorded" in doc
+    mod = " ".join(S.__doc__.split())
+    assert "R3 replay gap" in mod and "None draws fresh entropy and records" not in mod
 
 
 def test_sample_means_within_bonferroni_band():

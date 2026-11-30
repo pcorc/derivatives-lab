@@ -656,7 +656,7 @@ def _draw_d5_error(ax: Any, d: DgD5Data, PALETTE: Sequence[str], INK: Mapping[st
         ax.loglog(d.lr_steps, np.abs(d.lr_error), lw=1.6, color=PALETTE[2],
                   label=f"Leisen-Reimer |err|, odd n (slope {d.lr_slope:.2f})", gid="line:lr")
     ax.set_xlabel("lattice steps n")
-    ax.set_ylabel("|V_tree − V_BS|")
+    ax.set_ylabel("|V_tree − V_BS|\n(currency per unit; Q)")
 
 
 def plot_dg_d5(d):
@@ -676,7 +676,7 @@ def plot_dg_d5(d):
         a2.plot(d.steps[od], d.n_error[od], lw=1.2, color=PALETTE[0], label="odd n", gid="line:nerr_odd")
         a2.plot(d.steps[ev], d.n_error[ev], lw=1.2, color=PALETTE[1], label="even n", gid="line:nerr_even")
         a2.set_xlabel("lattice steps n")
-        a2.set_ylabel("n · (V_CRR − V_BS)")
+        a2.set_ylabel("n · (V_CRR − V_BS)\n(currency per unit × steps; Q)")
         a2.set_title("odd / even oscillation", loc="left")
         a2.legend(loc="best", fontsize=7.0)
         a3.loglog(d.edge11_n, d.edge11_distance, marker="o", lw=1.6, color=INK["secondary"], gid="line:edge11")
@@ -684,7 +684,7 @@ def plot_dg_d5(d):
             a3.annotate(f"{y:.4g}", (x, y), xytext=(4, 4), textcoords="offset points", fontsize=7.0,
                         color=INK["secondary"])
         a3.set_xlabel("Binomial trials n")
-        a3.set_ylabel("sup |F_Bin − Φ| (exact)")
+        a3.set_ylabel("sup |F_Bin − Φ| (exact; dimensionless)")
         a3.set_title(f"edge 11 · Binomial(n, {d.edge11_p:g}) → Normal", loc="left")
     return fig
 
@@ -713,6 +713,7 @@ def plot_dg_dashboard(d):
             axes[0, 1].plot(d.price_diff.strikes, row, color=colors[j], lw=1.4, gid=f"line:dash_diff:{j}")
         axes[0, 1].set_title("D2 · OTM price − BS (effect 1)", loc="left", fontsize=9.0)
         axes[0, 1].set_xlabel("strike K")
+        axes[0, 1].set_ylabel("OTM_law − OTM_BS\n(currency per unit; Q-model / Q)")
         vd.plot_law_smiles(d.smile, ax=axes[0, 2])
         axes[0, 2].set_title("D3 · smiles (effect 2)", loc="left", fontsize=9.0)
         axes[0, 2].get_legend().remove()
@@ -721,6 +722,7 @@ def plot_dg_dashboard(d):
             axes[1, 0].plot(d.greeks.S, row, color=gcol[j], lw=1.4, gid=f"line:dash_gamma:{j}")
         axes[1, 0].set_title("D4 · Γ profile (effect 3)", loc="left", fontsize=9.0)
         axes[1, 0].set_xlabel("spot S")
+        axes[1, 0].set_ylabel("Γ = ∂²V/∂S²\n(price per spot², raw)")
         _draw_d5_error(axes[1, 1], d.d5, PALETTE, INK)
         axes[1, 1].set_title("D5 · lattice → BS (edge 11)", loc="left", fontsize=9.0)
         axes[1, 1].legend(fontsize=6.0, loc="lower left")
@@ -728,5 +730,6 @@ def plot_dg_dashboard(d):
         a.loglog(d.d5.edge11_n, d.d5.edge11_distance, marker="o", lw=1.6, color=INK["secondary"])
         a.set_title("edge 11 · exact distance", loc="left", fontsize=9.0)
         a.set_xlabel("Binomial trials n")
+        a.set_ylabel("sup |F_Bin − Φ| (dimensionless)")
         main.suptitle("Track D · cause → effect", x=0.01, ha="left", fontsize=12.0, color=INK["primary"])
     return fig

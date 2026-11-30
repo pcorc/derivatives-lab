@@ -21,10 +21,12 @@ Model and equations (trading clock: 1 session = 1/A year, A = 252 sessions; 78 f
                  R1 = OLS (no intercept) of dV on [Delta dS, 1/2 Gamma dS^2, Theta h] (the vega column is
                  absent: dsigma = 0 makes it rank-deficient, ERRATA GV-12); optional higher-order columns
                  [speed dS^3/6, charm dS h, 1/2 color dS^2 h] (their coefficients are not 1: documented only).
-    Linear world (R2 / R6, ID-G4) dsigma = s dS/S0 (+ eta); per bucket (K/S0, tau) the delta-hedged,
-                 financed P&L y = dV - Delta dS - r (V0 - Delta S0) dt is regressed, after removing the known
-                 vega and theta terms, through the origin on x = 1/2 dS^2:
-                 Gamma_hat = sum(x (y - vega dsigma - Theta dt)) / sum(x^2).
+    Linear world (R2 / R6, ID-G4) dsigma = s dS/S0 (+ eta); per bucket (K/S0, tau) the delta-hedged P&L,
+                 after removing the known vega and theta terms, is regressed through the origin on
+                 x = 1/2 dS^2: Gamma_hat = sum(x (dV - Delta dS - vega dsigma - Theta dt)) / sum(x^2). This is
+                 spec §3.7's y - vega dsigma - Theta dt at r = 0; with carry the spec form (financed
+                 y = dV - Delta dS - r (V0 - Delta S0) dt) counts the financing twice, since BSM Theta already
+                 carries r V - b S Delta (ERRATA GP-03; review R4-IG-01).
                  Gamma_hat -> Gamma_sh as the moves shrink; Corr_B(Gamma_hat, Gamma_BS) < Corr_B(Gamma_hat,
                  Gamma_sh) is the R6 statement (correlation / relative bands, never z-bands: the higher-order
                  remainder bias dominates the SE).
@@ -322,8 +324,12 @@ def r1_bs_world(*, sigma: float = 0.2, horizon="1d", n: int = 20000, seed=12345,
 # C. Linear spot-vol world (ID-G4 deterministic, ID-G5 MC)
 # --------------------------------------------------------------------------------------------- #
 def _bucket_estimate(g0: Mapping[str, Any], dS, dsig, V1, S0: float, r: float, dt: float) -> dict[str, Any]:
+    """R2 bucket slope on 1/2 dS^2. ``y`` is the contract's financed hedged P&L (returned for reference); the
+    residual is the unfinanced dV - Delta dS - vega dsigma - Theta dt, because BSM Theta already carries the
+    carry r V - b S Delta (ERRATA GP-03) and subtracting it from the financed y counts the financing twice
+    (review R4-IG-01; identical to the spec form at r = 0)."""
     y = V1 - g0["V"] - g0["delta"] * dS - r * (g0["V"] - g0["delta"] * S0) * dt
-    resid = y - g0["vega"] * dsig - g0["theta"] * dt
+    resid = V1 - g0["V"] - g0["delta"] * dS - g0["vega"] * dsig - g0["theta"] * dt
     x = 0.5 * dS ** 2
     gh = float(np.sum(resid * x) / np.sum(x * x))
     e = resid - gh * x

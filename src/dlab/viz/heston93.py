@@ -147,6 +147,9 @@ def _s_grid(S_grid) -> np.ndarray:
     S = _vector(S_grid, "S_grid")
     if not np.all(S > 0.0):
         raise ValueError(f"S_grid must hold positive spots, got {S.tolist()}")
+    if S.size > 1 and not np.all(np.diff(S) > 0.0):
+        raise ValueError(f"S_grid must be strictly increasing (sign-change intervals and the right wing are read "
+                         f"along it), got {S.tolist()}")
     return S
 
 
@@ -482,13 +485,20 @@ def _diff_curves(figure: str, cases: tuple[str, ...], S_grid, what: str) -> H93D
 
     m = _market()
     S = _s_grid(S_grid)
-    hes, bs, mv, pct = [], [], [], []
+    hes, bs, mv, pct, atm = [], [], [], [], []
+    on_grid = np.flatnonzero(S == m["K"])
+    atm_source = "grid" if on_grid.size else "extra_evaluation_at_K"
     for case in cases:
         sd = math.sqrt(_cum(case).variance)
         sig = sd / math.sqrt(m["T"])
         res = heston.price_grid(S, m["K"], m["T"], m["r"], m["q"], params=_table1(case))   # one call per curve
         hes.append(np.asarray(res.price, dtype=float).reshape(S.shape))
         bs.append(_bs_call(S, m["K"], m["T"], m["r"], m["q"], sig).reshape(S.shape))
+        if not on_grid.size:                       # ATM is the diff at S = K exactly (R3-HV-03), never a neighbour
+            h_k = float(np.asarray(heston.price_grid(m["K"], m["K"], m["T"], m["r"], m["q"],
+                                                     params=_table1(case)).price, dtype=float))
+            b_k = float(_bs_call(m["K"], m["K"], m["T"], m["r"], m["q"], sig))
+            atm.append(h_k - b_k)
         mv.append(sig)
         pct.append(100.0 * sd)
     hes_a, bs_a = np.array(hes), np.array(bs)
@@ -501,7 +511,7 @@ def _diff_curves(figure: str, cases: tuple[str, ...], S_grid, what: str) -> H93D
         feats["argmin_S"].append(S[i_min])
         feats["max"].append(row[i_max])
         feats["argmax_S"].append(S[i_max])
-        feats["atm"].append(row[int(np.argmin(np.abs(S - m["K"])))])
+        feats["atm"].append(row[int(on_grid[0])] if on_grid.size else atm[len(feats["atm"])])
         if np.any(right):
             j = int(np.flatnonzero(right)[np.argmax(row[right])])
             feats["rw"].append(row[j])
@@ -527,13 +537,15 @@ def _diff_curves(figure: str, cases: tuple[str, ...], S_grid, what: str) -> H93D
                             max=np.array(feats["max"]), argmax_S=np.array(feats["argmax_S"]),
                             atm=np.array(feats["atm"]), right_wing_max=np.array(feats["rw"]),
                             right_wing_argmax_S=np.array(feats["rwS"]), sign_changes=tuple(feats["sc"]),
-                            caption=caption)
+                            caption=caption, diagnostics={"atm_source": atm_source})
 
 
 def h93_fig2_data(*, S_grid=None) -> H93DiffCurveData:
     """Fig 2 data (contract §5.1; H93-G9, HP-08): Heston - matched Black-Scholes call value for rho -0.5 and +0.5
-    (xi 0.1) on ``S_grid`` (1-D, finite, positive; default 70 ... 140 step 0.5), with extremes, the ATM gap and the
-    sign-change intervals. Deterministic; outside R1."""
+    (xi 0.1) on ``S_grid`` (1-D, finite, positive, strictly increasing, else ValueError naming S_grid; default
+    70 ... 140 step 0.5), with extremes, the ATM gap and the sign-change intervals. The ATM gap is the diff at
+    S = K exactly: the grid value when K is on the grid, else one extra Heston and BS evaluation at S = K
+    (``diagnostics["atm_source"]``). Deterministic; outside R1."""
     return _diff_curves("Fig 2", ("rho-0.5", "rho+0.5"), S_grid,
                         "for correlation ρ −0.5 and +0.5 (ξ 0.1): negative ρ overprices out-of-the-money calls "
                         "and underprices in-the-money ones relative to Black-Scholes, positive ρ the reverse")

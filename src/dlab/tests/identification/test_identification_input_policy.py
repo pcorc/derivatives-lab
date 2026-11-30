@@ -223,3 +223,27 @@ def test_planted_fixture_refusals():
         kw[field] = value
         with pytest.raises(ValueError, match=field):
             planted_exposure_panel(**kw)
+
+
+# --------------------------------------------------------------------------------------------- SkewBeta duck typing
+def _bad_skew_betas():
+    """Review finding R4-IG-03: SkewBeta-shaped objects that the shared GR2 / ID5 rule refuses."""
+    import types
+
+    lab = "Q-model:smile_dynamics:sticky_delta"
+    return {
+        "no_beta_label": types.SimpleNamespace(rule="sticky_delta", beta=-0.8, measures={}),
+        "blank_rule": types.SimpleNamespace(rule="   ", beta=-0.8, measures={"beta": (lab,)}),
+        "two_labels": types.SimpleNamespace(rule="sticky_delta", beta=-0.8, measures={"beta": (lab, "P")}),
+        "p_label": types.SimpleNamespace(rule="sticky_delta", beta=-0.8, measures={"beta": ("P",)}),
+        "other_rule_label": types.SimpleNamespace(rule="sticky_delta", beta=-0.8,
+                                                  measures={"beta": ("Q-model:smile_dynamics:sticky_strike",)}),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_bad_skew_betas()))
+def test_identify_refuses_malformed_skew_beta(name):
+    w = simulate_linear_spot_vol_world(**_lin())
+    ps = build_pairs(w, horizons=("1d",), moneyness_edges=[0.9, 0.975, 1.025, 1.1], maturity_edges=[0.0, 0.1, 1.0])
+    with pytest.raises(ValueError, match="spot_vol_beta"):
+        identify(ps, regressions=("R2", "R6"), cov="classical", spot_vol_beta=_bad_skew_betas()[name])

@@ -36,8 +36,9 @@ Bachelier route (Phase 8 contract BA9)
     and Market refuses S < 0, so this route is K > 0, S >= 0; negative strikes or levels use the
     functional (``bachelier.price(..., allow_nonpositive_strike=True)``) or research
     (``bachelier.price_forward``) API. Greeks: ``vega_kind="normal_sigma"``; measure
-    "Q-model:bachelier", model_id "bachelier". Other keywords (``higher_order``,
-    ``allow_nonpositive_strike``) pass through to the pricer.
+    "Q-model:bachelier", model_id "bachelier". The keywords ``higher_order`` and
+    ``allow_nonpositive_strike`` pass through to the pricer; any other keyword (e.g. ``sigma``)
+    raises ValueError naming it.
 
 Randomness (owner decision R3, Phase 2)
     ``model="monte_carlo"`` forwards ``seed=`` to ``monte_carlo.price``, whose default is
@@ -102,6 +103,8 @@ _REQUIRED_PARAMS = {
     "merton": ("lam", "mu_j", "delta"),
     "bachelier": ("sigma_n",),
 }
+# keywords the bachelier route passes to ``bachelier.price`` besides sigma_n (any other raises, R1-BA-04)
+_BACHELIER_PASS_THROUGH = frozenset({"higher_order", "allow_nonpositive_strike"})
 
 
 def _check_array_capability(model: str, option: Option, market: Market) -> None:
@@ -207,6 +210,13 @@ def _dispatch(option: Option, market: Market, model: str, greeks: bool,
                             greeks=greeks, **params)
     if model == "bachelier":
         rest = {k: v for k, v in params.items() if k != "sigma_n"}
+        unknown = sorted(set(rest) - _BACHELIER_PASS_THROUGH)
+        if unknown:     # review fix R1-BA-04: ValueError naming the keyword, not a raw TypeError
+            hint = (" (model 'bachelier' takes its normal vol as sigma_n=, in price units per sqrt(year))"
+                    if "sigma" in unknown else "")
+            raise ValueError(f"model 'bachelier' does not accept the keyword(s) {', '.join(map(repr, unknown))}; "
+                             f"it takes sigma_n= and the pass-through keywords "
+                             f"{sorted(_BACHELIER_PASS_THROUGH)}{hint}")
         return bachelier.price(S, K, T, r, params["sigma_n"], q, right=right, greeks=greeks,
                                **rest)
     return heston.price(S, K, T, r, q, right=right, greeks=greeks, **params)

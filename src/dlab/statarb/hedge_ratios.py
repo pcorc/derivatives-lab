@@ -90,8 +90,11 @@ Limitations:
   - rolling_ols windows containing NaN return NaN and +/-inf raises; ols_hedge_ratio raises on NaN / inf
     (econometrics.ols); tls/2SLS do not validate finiteness.
   - Phase 8 EC7 (contract SA1): ols_hedge_ratio and rolling_ols delegate to dlab.econometrics.ols /
-    rolling_ols (lazy imports); their values moved by <= 1e-12 relative (pivoted QR vs lstsq), not
-    bit-identical; half_life maps the shared AR(1) slope of statarb.cointegration.
+    rolling_ols (lazy imports); not bit-identical: values agree with the legacy lstsq within the contract
+    SA-G10 / SA-G11 bounds (rtol 1e-12 plus atol 1e-13 max|y|); ols_hedge_ratio centres y and x before the
+    QR, so its alpha / beta are closer to exact arithmetic than the legacy values (review R2-4); half_life
+    classifies with the shared AR(1) slope of statarb.cointegration and evaluates ln(b_AR) as log1p of the
+    centred Delta-slope.
   - Quantile: one tau per call (no default 5-tau profile yet); when tau*n is an integer the optimum
     can be a non-unique face and the returned vertex is solver-dependent.
 
@@ -151,8 +154,11 @@ def ols_hedge_ratio(y, x, cointegration_test: bool = True, adf_lags: int = 1) ->
 
     The fit is ``dlab.econometrics.ols(y, x, add_constant=True)`` (Phase 8 EC7, contract SA1: one OLS of the
     P-measure side; pivoted QR). alpha, beta, residuals, r2 (centred) and beta_se (the classical SE
-    sqrt(s^2 [(X'X)^-1]_11), s^2 = SSR/(n - 2)) agree with the Phase 1-7 SVD least-squares arithmetic to <= 1e-12 relative
-    (not bit-identical; ERRATA-free, contract §6.2 SA-G10). Behaviour changes (CHANGELOG v0.9.0): NaN in y or x
+    sqrt(s^2 [(X'X)^-1]_11), s^2 = SSR/(n - 2)) agree with the Phase 1-7 SVD least-squares arithmetic within the
+    contract §6.2 SA-G10 bounds (rtol 1e-12 with atol 1e-13 max|y|; not bit-identical). y and x are centred before
+    the QR and alpha = ybar - beta xbar is recovered (review R2-4): against exact rational arithmetic beta is
+    accurate to ~1e-15 relative and alpha to a few eps (|ybar| + |beta xbar|), more accurate than the legacy
+    SVD least squares on level data (the uncentred QR missed alpha by 2.5e-11 relative at level 2000). Behaviour changes (CHANGELOG v0.9.0): NaN in y or x
     raises (the legacy code returned beta = NaN), +/-inf raises, a constant x raises naming x (the legacy code
     returned a min-norm beta with an inf / NaN beta_se), bools are refused. The length rule (equal lengths,
     >= 8) and the Engle-Granger delegation (``_engle_granger`` on the residuals) are unchanged."""
@@ -164,8 +170,15 @@ def ols_hedge_ratio(y, x, cointegration_test: bool = True, adf_lags: int = 1) ->
     finite_x = x[np.isfinite(x)]
     if finite_x.size == x.size and float(np.ptp(x)) == 0.0:
         raise ValueError("x is constant: the hedge ratio beta is not identified (pass a non-constant x)")
-    fit = _reg.ols(y, x, add_constant=True, names=("x",))
-    alpha, beta = float(fit.params[0]), float(fit.params[1])
+    # centre both series before the QR (review R2-4): on level data (x around 1e3 .. 1e5) the uncentred design
+    # loses digits in alpha; the slope, residuals, r2 and the slope SE are invariant to the shift and
+    # alpha = ybar - beta xbar (+ the fitted intercept of the centred fit, zero up to rounding)
+    if not (np.all(np.isfinite(y)) and np.all(np.isfinite(x))):
+        _reg.ols(y, x, add_constant=True, names=("x",))   # raises naming y / x (NaN, +/-inf)
+    xm, ym = float(x.mean()), float(y.mean())
+    fit = _reg.ols(y - ym, x - xm, add_constant=True, names=("x",))
+    beta = float(fit.params[1])
+    alpha = float(ym - beta * xm + float(fit.params[0]))
     resid = np.array(fit.resid, dtype=float)              # a plain writable array, as before
     beta_se = float(fit.bse[1])
     eg = _engle_granger(resid, lags=adf_lags) if cointegration_test else {}
@@ -659,7 +672,7 @@ def half_life(spread) -> float:
       b_AR >= 1      -> +inf (unchanged: a non-mean-reverting spread has no half-life);
       b_AR <= 0      -> NaN, no RuntimeWarning (the legacy code warned for b_AR < 0 and returned a plausible
                         0.0 at b_AR = 0: an oscillating spread has no OU half-life);
-      0 < b_AR < 1   -> -ln 2 / ln b_AR (unchanged up to rounding).
+      0 < b_AR < 1   -> -ln 2 / ln b_AR, ln b_AR = log1p(centred Delta-slope) (unchanged up to rounding).
     A constant spread (slope undefined) gives NaN. The spread must be finite with >= 3 points (ValueError)."""
     from .cointegration import _ar1_fit           # the one AR(1) fit of statarb (SA1)
 
@@ -671,6 +684,13 @@ def half_life(spread) -> float:
         return float("inf")
     if not b > 0.0:                                   # b <= 0 or NaN (constant spread)
         return float("nan")
+    # ln b_AR as log1p of the centred Delta-slope b_AR - 1 (review R2-4: log(b_AR) loses ~eps/(1 - b_AR)
+    # relative on slow spreads; the legacy code used log1p of the Delta-slope)
+    lag = u[:-1] - u[:-1].mean()
+    du = np.diff(u)
+    bd = float(np.dot(lag, du - du.mean()) / np.dot(lag, lag))
+    if -1.0 < bd < 0.0:
+        return float(-math.log(2.0) / math.log1p(bd))
     return float(-math.log(2.0) / math.log(b))
 
 

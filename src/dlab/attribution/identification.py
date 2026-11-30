@@ -14,10 +14,20 @@ Regressions (spec §3.7; OLS, HAC, VIF, condition numbers and partial R^2 only t
         ``dropped_columns``, when sd(dsigma) <= 1e-12 max(1, sd(dS/S0)) (ID4, ERRATA GV-12: a constant-sigma
         world makes the design rank-deficient).
     R2  per horizon and bucket B (moneyness x maturity): through-origin OLS of
-        resid = y - vega dsigma - theta dt on x = 1/2 dS^2 -> gamma_hat_B with its SE; gamma_bs_B = bucket
-        mean of the pair gammas; Corr_B(gamma_hat, gamma_bs) over the fitted buckets.
+        resid = dV - delta dS - vega dsigma - theta dt on x = 1/2 dS^2 -> gamma_hat_B with its SE;
+        gamma_bs_B = bucket mean of the pair gammas; Corr_B(gamma_hat, gamma_bs) over the fitted buckets.
+        Corrected spec math (review finding R4-IG-01; ERRATA entry pending): spec §3.7 writes
+        resid = y - vega dsigma - theta dt with the FINANCED y = dV - delta dS - r0 (V0 - delta S0) dt, but the
+        BSM theta already holds the carry, theta = r V - b S delta - 1/2 sigma^2 S^2 gamma (ERRATA GP-03), so
+        the spec residual counts the financing twice (resid ~ 1/2 gamma dS^2 - r0 (V0 - delta S0) dt) and
+        biases gamma_hat by about -(2/3) r (V - delta S)/(sigma^2 S^2) whatever the horizon (BS world, r .05:
+        median gamma_hat/gamma_bs - 1 = +0.117 and 18 of 24 spurious rejections; the unfinanced residual
+        gives the r = 0 behaviour). Identical to the spec form when r0 = 0. R5 deciles and R6 use the same
+        residual.
     R3  per horizon: y/V0 = c0 + c1 (dS/S0)^2 + c2 dsigma + e; partial R^2 of each regressor (c2 dropped
-        when dsigma has zero variance, ID4 rule).
+        when dsigma has zero variance, ID4 rule). Pairs with V0 <= 0 (a floored or zero quote) or a
+        non-finite y/V0 are excluded and counted in ``n_excluded_zero_V`` (``nobs`` = pairs fitted); none
+        left -> NaN coefficients with status "too_few_pairs", never a RuntimeWarning.
     R4  per horizon: Corr(dS, dsigma) and Corr(1/2 gamma dS^2, vega dsigma) ("not_applicable" when dsigma has
         zero variance; never a silent NaN), VIF of the R1 design (flag > 5; perfect collinearity -> inf and a
         flag), condition numbers (Belsley and raw).
@@ -40,11 +50,12 @@ Multiple testing (ID6)
 
 Spot-vol beta for R6 (ID5)
     A float (label "P", ``beta_source="float"``), a ``greeks.shadow.SpotVolBeta`` (its latest value, "P"), or
-    a ``vol.surface.SkewBeta``-shaped object (duck-typed: ``.rule`` non-empty str, ``.beta``, ``.measures``
-    with "beta"): passed to ``shadow_greeks`` as ``float(beta)``, then the beta label and the shadow fields
-    are relabelled ``SkewBeta.measures["beta"]`` ("Q-model:smile_dynamics:<rule>"), ``beta_source="skew"``,
-    ``rule`` recorded. An object without ``.rule`` / ``.measures`` or with an empty rule raises naming
-    spot_vol_beta; so does a missing beta when "R6" is requested.
+    a ``vol.surface.SkewBeta``-shaped object (duck-typed: ``.rule`` non-blank str, ``.beta`` one real number,
+    ``.measures["beta"]`` exactly the one label "Q-model:smile_dynamics:<rule>"): passed to ``shadow_greeks``
+    as ``float(beta)``, then the beta label and the shadow fields are relabelled with that label,
+    ``beta_source="skew"``, ``rule`` recorded. Anything else (no ``.rule`` / ``.measures["beta"]``, a blank
+    rule, several labels, a "P" or other-rule label) raises naming spot_vol_beta, as does a missing beta when
+    "R6" is requested. The resolver is shared with the shadow surfaces (``greeks.surfaces``, GR2).
 
 Labels (ID8, contract §0.5)
     ``IdentificationReport.measures``: r1, r2, r3, r5, r6, testing -> ("Q", "P") (Q Greeks loaded on P
@@ -57,7 +68,8 @@ Units
 
 Sources: SPEC_GREEKS_DISTRIBUTIONS_VOLFORECAST §3.6, §3.7 R1-R6, §6 A5-A7, §7.3 U4, §9.1; catalog GV.C08
     (R6), GV.C09, GV.C10; Phase 8 interface contract §0.3 ID1, ID4-ID8, §7.1, §7.2 (ID-G2 ... ID-G8, ID-G10);
-    ERRATA GV-05, GV-12, GV-14, GV-30. Tag [M] (regressions), [R-exact] (Bonferroni / BH arithmetic).
+    ERRATA GP-03, GV-05, GV-12, GV-14, GV-30; review findings R4-IG-01 (R2 residual), R4-IG-02 (R3 zero
+    prices), R4-IG-03 (shared SkewBeta rule). Tag [M] (regressions), [R-exact] (Bonferroni / BH arithmetic).
 
 Limitations
     * HAC on a stacked panel: the pairs are ordered by (contract, ts0), so the Newey-West lags (at least
@@ -66,6 +78,10 @@ Limitations
     * R2 / R3 / R5 are approximations of S6 (estimator unknown, U4); R5's decile cut points are
       cross-sectional (the X inputs are trailing).
     * R6 uses one beta per call and the linear-in-dS/S0 shadow gamma (GV-05).
+    * The pair field y (``build_pairs``) is contract-literal, y = dV - delta dS - r0 (V0 - delta S0) dt: it
+      leaves out the short stock's dividend (the fully financed hedge is dV - delta dS - (r0 V0 - b0 delta
+      S0) dt), so R3's y/V0 carries a pair-dependent offset +q delta S0 dt / V0 when q != 0 (only its mean
+      goes into R3's intercept). R2 / R5 / R6 no longer use y (unfinanced residual, R4-IG-01).
     * Heston-world results are reported as found, never asserted (ID7).
 """
 from __future__ import annotations
@@ -359,37 +375,19 @@ def _pvalue(stat: float, fit) -> float:
 
 
 def _resolve_beta(spot_vol_beta):
-    """(value passed to shadow_greeks, float beta, label, source, rule)."""
+    """(value passed to shadow_greeks, float beta, label, source, rule).
+
+    One rule with the shadow surfaces (GR2 / ID5; R4-IG-03): everything but a ``SpotVolBeta`` (passed to
+    ``shadow_greeks`` as the object) is resolved by ``greeks.surfaces._shadow_beta``."""
     from ..greeks.shadow import SpotVolBeta
+    from ..greeks.surfaces import _shadow_beta
 
     if isinstance(spot_vol_beta, SpotVolBeta):
         if not math.isfinite(spot_vol_beta.latest):
             raise ValueError("spot_vol_beta: the SpotVolBeta holds no finite estimate (latest is NaN)")
         return spot_vol_beta, float(spot_vol_beta.latest), "P", "spot_vol_beta", None
-    if _is_bool(spot_vol_beta) or isinstance(spot_vol_beta, (str, bytes)):
-        raise ValueError(f"spot_vol_beta must be a float, a SpotVolBeta or a SkewBeta, got {_short(spot_vol_beta)}")
-    if isinstance(spot_vol_beta, (int, float, np.integer, np.floating)):
-        b = float(spot_vol_beta)
-        if not math.isfinite(b):
-            raise ValueError(f"spot_vol_beta must be finite, got {b!r}")
-        return b, b, "P", "float", None
-    # SkewBeta-shaped object (duck-typed: no dlab.vol import here)
-    rule = getattr(spot_vol_beta, "rule", None)
-    meas = getattr(spot_vol_beta, "measures", None)
-    if not isinstance(rule, str) or not rule or not isinstance(meas, Mapping) or not hasattr(spot_vol_beta, "beta"):
-        raise ValueError("spot_vol_beta must be a float, a SpotVolBeta, or a SkewBeta-shaped object with a "
-                         "non-empty .rule, .beta and .measures (ERRATA GV-30: the smile-dynamics rule must be "
-                         f"named), got {_short(spot_vol_beta)}")
-    raw = getattr(spot_vol_beta, "beta")
-    if _is_bool(raw) or np.ndim(raw) != 0:
-        raise ValueError(f"spot_vol_beta.beta must be a scalar, got {_short(raw)}")
-    b = float(raw)
-    if not math.isfinite(b):
-        raise ValueError(f"spot_vol_beta.beta must be finite, got {b!r}")
-    lab = meas.get("beta", (f"Q-model:smile_dynamics:{rule}",))
-    lab = lab if isinstance(lab, str) else tuple(lab)[0]
-    lab = validate_measure(lab)
-    return b, b, lab, "skew", rule
+    b, lab, source, rule, _prov = _shadow_beta(spot_vol_beta)
+    return b, b, lab, source, rule
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -422,7 +420,9 @@ def _r1(reg, p, *, cov, overlap, include_higher_order):
 
 def _bucket_fits(reg, p, idx_by_bucket, *, cov, overlap, gamma_field="gamma"):
     """R2 per bucket over the pair subsets ``idx_by_bucket`` (list of (bucket, indices))."""
-    resid = p["y"] - p["vega"] * p["dsigma"] - p["theta"] * p["dt"]
+    # unfinanced residual: theta already carries r V - b S delta (GP-03), so the spec's financed y would count
+    # the hedge financing twice (R4-IG-01; module docstring R2)
+    resid = p["dV"] - p["delta"] * p["dS"] - p["vega"] * p["dsigma"] - p["theta"] * p["dt"]
     x = 0.5 * p["dS"] ** 2
     rows = []
     for b, idx in idx_by_bucket:
@@ -467,22 +467,30 @@ def _r2(reg, p, bucket_ids, *, cov, overlap):
 
 
 def _r3(reg, p, *, cov, overlap):
-    y = p["y"] / p["V0"]
-    cols = {"dS2": (p["dS"] / p["S0"]) ** 2, "dsigma": p["dsigma"]}
-    dropped = ("dsigma",) if _zero_var(p["dsigma"], p["dS"], p["S0"]) else ()
+    # y/V0 is undefined for a zero (floored or quoted-at-zero) price: such pairs are excluded and counted
+    # (R4-IG-02), never divided (no RuntimeWarning, contract §0.5)
+    keep = p["V0"] > 0.0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        y_all = np.where(keep, p["y"] / np.where(keep, p["V0"], 1.0), np.nan)
+    keep &= np.isfinite(y_all)
+    n_excl = int(np.count_nonzero(~keep))
+    y = y_all[keep]
+    dS, S0, dsig = p["dS"][keep], p["S0"][keep], p["dsigma"][keep]
+    cols = {"dS2": (dS / S0) ** 2, "dsigma": dsig}
+    dropped = ("dsigma",) if _zero_var(dsig, dS, S0) else ()
     names = tuple(c for c in cols if c not in dropped)
     out: dict[str, Any] = {"columns": ("const",) + names, "dropped_columns": dropped,
-                           "label": S6_LABELS["R3"]}
-    if y.size <= len(names) + 1 or not np.all(np.isfinite(y)):
-        out.update(status="too_few_pairs" if y.size <= len(names) + 1 else "non_finite_y_over_V",
-                   coefficients=np.full(len(names) + 1, np.nan), partial_r2=np.full(len(names) + 1, np.nan))
+                           "label": S6_LABELS["R3"], "nobs": int(y.size), "n_excluded_zero_V": n_excl,
+                           "exclusion_rule": "pairs with V0 <= 0 or non-finite y/V0 are excluded (counted)"}
+    if y.size <= len(names) + 1:
+        out.update(status="too_few_pairs", coefficients=np.full(len(names) + 1, np.nan), partial_r2=np.full(len(names) + 1, np.nan))
         return out
     X = np.column_stack([cols[c] for c in names])
     kw: dict[str, Any] = {"cov": cov, "names": names, "add_constant": True}
     if cov == "HAC":
         kw["overlap"] = int(max(1, min(overlap, y.size - 1)))
     elif cov == "cluster":
-        kw["groups"] = p["ts0"].astype(np.int64)
+        kw["groups"] = p["ts0"][keep].astype(np.int64)
     try:
         fit = reg.ols(y, X, **kw)
     except ValueError as exc:

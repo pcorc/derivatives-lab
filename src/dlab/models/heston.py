@@ -2516,7 +2516,8 @@ def log_return_cumulants(T, *, params, r=0.0, q=0.0, n=4, radius=0.5, n_fft=256)
     n_fft = _h93_count("n_fft", n_fft, 8)
     m = max(n, 4)
     if not m < n_fft // 2:
-        raise ValueError(f"n_fft must exceed 2 max(n, 4) = {2 * m}, got {n_fft}")
+        raise ValueError(f"n = {n} needs n_fft > 2 max(n, 4) = {2 * m}, got n_fft = {n_fft}; pass a larger "
+                         f"n_fft or a smaller n")
     radius = _h93_scalar("radius", radius, positive=True)
     diag: dict[str, Any] = {"radius": radius, "n_fft": n_fft, "n": n, "r": r, "q": q}
     if p.xi == 0.0:
@@ -2619,8 +2620,8 @@ def log_return_density(x, T, *, params, r=0.0, q=0.0, quad_tol=1e-12, max_nodes=
     large-u exponential decay e^{-a u}, a = sqrt(1 - rho^2)(v0 + kappa theta T)/xi; ERRATA HP-11, HP-17) at and
     beyond which |phi_x(U)| <= 0.1 quad_tol and the tail bound (1/pi)|phi_x(U)|/rate <= 0.1 quad_tol, checked
     numerically. Quadrature: composite 16-point Gauss-Legendre panels of equal width on (0, U], the initial width
-    from the phase rate max|x| + max|d log phi_x/du|; per x the error estimate is |I_{h/2} - I_h| + tail (panel
-    halving), and the panels are doubled for the x not yet within ``quad_tol`` while the halved set fits in
+    from the phase rate |x| + max|d log phi_x/du| (per group of cells, Limitations); per x the error
+    estimate is |I_{h/2} - I_h| + tail (panel halving), and the panels are doubled for the x not yet within ``quad_tol`` while the halved set fits in
     ``max_nodes``; the finer value is returned. x still above ``quad_tol`` when the budget is spent are NaN with
     code "max_nodes" (never a plausible wrong number). xi == 0: the exact Gaussian N((r - q)T - vbar T/2, vbar T)
     (HP-24; code "exact_gaussian"). Tiny negative pdf values from rounding in the far tails (|p| ~ 1e-16) are
@@ -2638,11 +2639,13 @@ def log_return_density(x, T, *, params, r=0.0, q=0.0, quad_tol=1e-12, max_nodes=
     Tag [M]. Sources: Phase 8 contract §0.3 H93-1, H93-4, §5.1, §5.2 H93-G4 ... H93-G6, H93-G13;
     SPEC_heston_pq_box_rates §4.1, §4.3; catalog HP.C17; Heston (1993) Eq. 17, Fig 1, Fig 3; ERRATA HP-03,
     HP-11, HP-17, HP-24, HP-25, HP-34.
-    Limitations: the error estimate is a panel-halving estimate plus a tail bound, not a proof; one node set is
-    shared by every x of a call, so far-tail x raise the node count for all (about 2 nodes per radian of
-    U (max|x| + max|d log phi_x/du|)). A slowly decaying CF needs a large U: Table 1 with xi 0.4 has U ~ 750, so
-    the default ``max_nodes`` covers |x| <= 1.3 there (every figure grid) and wider x come back NaN with code
-    "max_nodes" unless a larger budget is passed (|x| = 2.5 needs about 7.7k nodes).
+    Limitations: the error estimate is a panel-halving estimate plus a tail bound, not a proof. The cells are
+    grouped by their own starting panel count (about 2 nodes per radian of U (|x| + max|d log phi_x/du|),
+    groups a factor 2 apart), and each group refines on its own node set, so a far-tail x never turns the
+    other cells of the call NaN; ``diagnostics["n_nodes"]`` is the largest node count used by any group. A
+    slowly decaying CF needs a large U: Table 1 with xi 0.4 has U ~ 750, so the default ``max_nodes`` covers
+    |x| <= 1.3 there (every figure grid) and wider x come back NaN with code "max_nodes" (only those cells)
+    unless a larger budget is passed (|x| = 2.5 needs about 7.7k nodes).
     """
     p = _grid_params(params)
     xa = as_real_array(x, "x")
@@ -2673,28 +2676,43 @@ def log_return_density(x, T, *, params, r=0.0, q=0.0, quad_tol=1e-12, max_nodes=
         if U is None:
             code[good] = "cf_tail_unresolved"
         elif np.any(good):
-            rate = _h93_phase_rate(T, p, r, q, U) + float(np.max(np.abs(flat[good])))
-            n_pan = max(_H93_MIN_PANELS, int(math.ceil(U * rate / _H93_PANEL_PHASE)))
-            pending = np.flatnonzero(good)
-            coarse = None
+            # Cells are grouped by their own starting panel count (R3-HV-02): a far-tail x never pushes a
+            # resolvable cell past the budget. Group g holds the cells whose count lies in (base 2^(g-1),
+            # base 2^g] and starts at the largest count of its cells, so every cell starts at or above its
+            # own phase-rate count, and the widest group sees exactly the single-set computation.
+            phase = _h93_phase_rate(T, p, r, q, U)
+            idx = np.flatnonzero(good)
+            n_cell = np.maximum(_H93_MIN_PANELS,
+                                np.ceil(U * (phase + np.abs(flat[idx])) / _H93_PANEL_PHASE)).astype(np.int64)
+            base = int(np.min(n_cell))
+            level = np.ceil(np.log2(n_cell / base) - 1e-12).astype(np.int64)
+            n_nodes_used = 0
             refinements = 0
-            while pending.size and 2 * n_pan * _N_GL <= max_nodes:
-                edges = np.linspace(0.0, U, n_pan + 1)
-                xs = flat[pending]
-                if coarse is None:
-                    coarse = _h93_fourier(xs, edges, T, p, r, q)
-                fine = _h93_fourier(xs, _split(edges), T, p, r, q)
-                e = np.abs(fine - coarse) + tail
-                diag["n_nodes"] = 2 * n_pan * _N_GL
-                ok = e <= quad_tol
-                done = pending[ok]
-                pdf[done], est[done], code[done] = fine[ok], e[ok], "ok"
-                pending, coarse = pending[~ok], fine[~ok]
-                if pending.size:
-                    n_pan *= 2
-                    refinements += 1
+            for g in np.unique(level):
+                pending = idx[level == g]
+                n_pan = int(np.max(n_cell[level == g]))
+                coarse = None
+                ref_g = 0
+                while pending.size and 2 * n_pan * _N_GL <= max_nodes:
+                    edges = np.linspace(0.0, U, n_pan + 1)
+                    xs = flat[pending]
+                    if coarse is None:
+                        coarse = _h93_fourier(xs, edges, T, p, r, q)
+                    fine = _h93_fourier(xs, _split(edges), T, p, r, q)
+                    e = np.abs(fine - coarse) + tail
+                    n_nodes_used = max(n_nodes_used, 2 * n_pan * _N_GL)
+                    ok = e <= quad_tol
+                    done = pending[ok]
+                    pdf[done], est[done], code[done] = fine[ok], e[ok], "ok"
+                    pending, coarse = pending[~ok], fine[~ok]
+                    if pending.size:
+                        n_pan *= 2
+                        ref_g += 1
+                refinements = max(refinements, ref_g)
+                code[pending] = "max_nodes"
+            diag["n_nodes"] = n_nodes_used
             diag["n_refinements"] = refinements
-            code[pending] = "max_nodes"
+            diag["n_node_groups"] = int(np.unique(level).size)
     finite = pdf[np.isfinite(pdf)]
     diag["min_pdf"] = float(np.min(finite)) if finite.size else math.nan
     diag["n_negative"] = int(np.sum(finite < 0.0))

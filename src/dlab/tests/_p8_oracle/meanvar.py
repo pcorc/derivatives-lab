@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
@@ -579,14 +580,22 @@ def annualize_linear(mu, sigma, k: float):
 
 def annualize_compound(mu, sigma, k: int):
     """Exact i.i.d. compounding of simple returns (MK-10): μ_k = (1 + μ)^k − 1,
-    Σ_k,ij = ((1+μ_i)(1+μ_j) + σ_ij)^k − ((1+μ_i)(1+μ_j))^k. Scalars give scalars."""
+    Σ_k,ij = ((1+μ_i)(1+μ_j) + σ_ij)^k − ((1+μ_i)(1+μ_j))^k. Scalars give scalars.
+
+    Evaluated in exact rational arithmetic (``fractions.Fraction`` on the float inputs) and rounded once: the
+    float difference of two powers of ≈ 1.22 cancels ≈ 3 digits (review R2-5; the earlier float form put the
+    MV-G3 golden 9.9e-13 relative off)."""
     mu_a = np.asarray(mu, dtype=float)
     sig_a = np.asarray(sigma, dtype=float)
     if mu_a.ndim == 0:
-        g = 1.0 + float(mu_a)
-        return g ** k - 1.0, (g * g + float(sig_a)) ** k - g ** (2 * k)
-    G = np.outer(1.0 + mu_a, 1.0 + mu_a)
-    return (1.0 + mu_a) ** k - 1.0, (G + sig_a) ** k - G ** k
+        g = 1 + Fraction(float(mu_a))
+        return float(g ** k - 1), float((g * g + Fraction(float(sig_a))) ** k - (g * g) ** k)
+    g = [1 + Fraction(float(v)) for v in mu_a]
+    n = len(g)
+    mk = np.array([float(gi ** k - 1) for gi in g])
+    sk = np.array([[float((g[i] * g[j] + Fraction(float(sig_a[i, j]))) ** k - (g[i] * g[j]) ** k)
+                    for j in range(n)] for i in range(n)])
+    return mk, sk
 
 
 def segment_variance(x, y, sigma, lam):
@@ -811,8 +820,8 @@ def recompute_golden(gid: str) -> dict:
 #: GOLDENS_LITERALS_BEGIN
 _STORED: dict[str, dict] = {'MV-G3': {'linear_E': 0.1008,
            'linear_V': 0.0252,
-           'compound_E': 0.10603311665109372,
-           'compound_V': 0.031192247903120363},
+           'compound_E': 0.10603311665110604,
+           'compound_V': 0.031192247903151126},
  'MV-G4': {'effective_n_2_m1': 0.2, 'rho_m1_w': 0.6, 'rho_m1_V': 0.0},
  'MV-G5': {'effective_n_holdings': 2.0713901783163173,
            'diversification_ratio': 1.33913494831459,

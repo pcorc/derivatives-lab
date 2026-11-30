@@ -136,7 +136,8 @@ def test_cost_ledger_and_flags():
 
 def test_ledger_matches_an_independent_recomputation_from_the_same_paths():
     """Same seed through ``simulate_paths`` (P5 engine), then the ledger with the oracle's erfcx price and scipy
-    Phi for the deltas, in a plain loop (module docstring equations)."""
+    Phi for the deltas, in a plain loop (module docstring equations; exact futures tailing e^{-r(T - t_{k+1})},
+    review fix R1-BA-02)."""
     s, T, K, F0, r, mu, tc = 15.0, 0.75, 95.0, 100.0, 0.04, 8.0, 0.02
     counts, n_p = (2, 4), 6
     out = hedging_illustration(sigma_n=s, T=T, K=K, F0=F0, mu=mu, financing_rate=r, n_rebalances=counts,
@@ -150,8 +151,8 @@ def test_ledger_matches_an_independent_recomputation_from_the_same_paths():
         dt = T / n
         for p in range(n_p):
             X = X_all[p, ::step]
-            deltas = [math.exp(-r * (T - k * dt)) * float(ndtr((X[k] - K) / (s * math.sqrt(T - k * dt))))
-                      for k in range(n)]
+            deltas = [math.exp(-r * (T - (k + 1) * dt))
+                      * float(ndtr((X[k] - K) / (s * math.sqrt(T - k * dt)))) for k in range(n)]
             g = prem
             for k in range(n):
                 g += deltas[k] * (X[k + 1] - X[k]) * math.exp(r * (T - (k + 1) * dt))
@@ -179,3 +180,17 @@ def test_seeds_labels_and_shapes():
     for key in ("pnl", "gross_pnl", "costs", "mean_pnl", "sd_pnl", "premium", "sigma_n", "mu", "financing_rate",
                 "transaction_cost"):
         assert key in default["units"], key
+
+
+@pytest.mark.parametrize("r", [0.2, -0.05])
+def test_exact_futures_tailing_makes_the_gross_pnl_independent_of_the_financing_rate(r):
+    """Review fix R1-BA-02. The hedge held over (t_k, t_{k+1}] has its variation margin paid at t_{k+1} and grown
+    by e^{r(T - t_{k+1})}; exact tailing holds e^{-r(T - t_{k+1})} Phi(d_k) futures, so each margin is worth
+    Phi(d_k) (X_{k+1} - X_k) in time-T currency and the premium V0 e^{rT} = c(F0) is r-free: the gross P&L in
+    time-T currency does not depend on r path by path. Tailing by e^{-r(T - t_k)} under-hedges by e^{-r dt} and
+    adds an r- and drift-dependent bias (review: mean -1.93 at r = 0.2 against -1.18 at r = 0, mu = 40, N = 8)."""
+    kw = dict(sigma_n=20.0, T=1.0, K=100.0, F0=100.0, mu=40.0, n_rebalances=(1, 8, 64), n_paths=400, seed=1)
+    base = hedging_illustration(**kw, financing_rate=0.0)
+    fin = hedging_illustration(**kw, financing_rate=r)
+    assert_close(fin["gross_pnl"], base["gross_pnl"], rtol=1e-11, atol=1e-11)
+    assert_close(fin["premium"], base["premium"] * math.exp(-r * 1.0), rtol=1e-14)

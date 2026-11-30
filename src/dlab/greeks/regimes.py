@@ -307,8 +307,9 @@ class RegimeMap:
     """G3 vega-vs-gamma dominance map of one option (module docstring). [HEUR]
 
     S_grid (n_S,), y_grid (n_y,) sessions to expiry; R (n_y, n_S) the flip ratio (rows sessions, columns
-    spot; NaN where nu == 0); flip_line (n_S,) the flip sessions per spot column (constant for one option);
-    flip_sessions the closed-form tau* in sessions; dominance (n_y, n_S) int8: +1 gamma dominates (R > 1),
+    spot; NaN where nu == 0); flip_line (n_S,) the flip sessions per spot column (constant for one option;
+    NaN in a column where R is NaN throughout); flip_sessions the closed-form tau* in sessions (NaN when the
+    position has N = 0 units); dominance (n_y, n_S) int8: +1 gamma dominates (R > 1),
     -1 vega dominates (R < 1), 0 undefined (NaN R or R == 1). Mixed labels in ``measures``; units per field."""
 
     S_grid: np.ndarray
@@ -384,7 +385,12 @@ def regime_map(S_grid, K, r, sigma, q=0.0, right="call", *, sessions_grid, d, qu
     ss = float(sigma_sigma_from_d(dd, sessions_per_year=A))
     R = flip_ratio(G, nu, np.broadcast_to(S[None, :], G.shape), sig, sigma_sigma=ss, dt=dt, basis=basis)
     flip_years = float(flip_tau(sig, sigma_sigma=ss, dt=dt, basis=basis))
-    flip_sessions = flip_years * A
+    flip_sessions = flip_years * A if N != 0.0 else math.nan       # N = 0: no Greeks, no flip (R4-IG-04)
+    # the flip line exists only where R is defined: a column with no finite R (N = 0, or Gamma / nu
+    # underflowed in a far wing) gets NaN plus a count, never the closed-form value (R4-IG-04)
+    col_ok = np.any(np.isfinite(R), axis=0)
+    flip_line = np.where(col_ok, flip_sessions, math.nan)
+    n_undef = int(np.count_nonzero(~col_ok))
     dominance = np.zeros(R.shape, dtype=np.int8)
     with np.errstate(invalid="ignore"):
         dominance[R > 1.0] = 1
@@ -398,8 +404,8 @@ def regime_map(S_grid, K, r, sigma, q=0.0, right="call", *, sessions_grid, d, qu
         "S_grid": "spot: currency per share of the underlying",
         "y_grid": f"sessions to expiry (tau = sessions / A, A = {A:g} sessions per year; trading-time clock)",
         "R": "dimensionless flip ratio (gamma P&L scale / vega P&L scale); > 1 gamma dominates",
-        "flip_line": "sessions to expiry where R = 1 (per spot column)",
-        "flip_sessions": "sessions to expiry where R = 1 (closed form, strike independent)",
+        "flip_line": "sessions to expiry where R = 1 (per spot column; NaN where R is undefined in the column)",
+        "flip_sessions": "sessions to expiry where R = 1 (closed form, strike independent; NaN when N = 0)",
         "dominance": "int8: +1 gamma dominates (R > 1), -1 vega dominates (R < 1), 0 undefined",
         "sigma_sigma": "decimal implied vol per sqrt(year) (vol of implied vol; declared P assumption)",
         "d": "vol points of implied vol per session (vol point = conventions vol_point, 0.01)",
@@ -410,10 +416,13 @@ def regime_map(S_grid, K, r, sigma, q=0.0, right="call", *, sessions_grid, d, qu
         "sessions_per_year": A, "K": K, "r": r, "q": q, "sigma": sig, "right": right, "quantity": n_units,
         "multiplier": mult, "signed_units": N, "greeks_measure": gm, "flip_years": flip_years,
         "nan_cells": {"zero_vega": n_nan} if n_nan else {},
+        "flip_line_undefined_columns": n_undef,
+        "flip_line_note": ("flip_line = the closed-form tau* in every spot column with a finite R; NaN in a column "
+                           "where R is undefined throughout (nu == 0), and flip_sessions NaN when N == 0"),
         "R_closed_form": closed, "max_rel_dev_from_closed_form": dev,
         "sigma_sigma_label": "P (declared assumption: vol of implied vol)",
     }
-    return RegimeMap(S_grid=S, y_grid=y, R=R, flip_line=np.full(S.size, flip_sessions),
+    return RegimeMap(S_grid=S, y_grid=y, R=R, flip_line=flip_line,
                      flip_sessions=flip_sessions, dominance=dominance, basis=basis, sigma_sigma=ss, d=dd,
                      tag=TAG, measures={"R": labels, "flip_line": labels, "dominance": labels},
                      units=units, diagnostics=diagnostics)

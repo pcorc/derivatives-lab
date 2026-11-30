@@ -24,8 +24,10 @@ API (Phase 8 interface contract §9.1)
     M_BONFERRONI = 28 (the KS statement count), STATEMENT_COUNT_BY_EDGE
 
 Seeds and streams (owner decision R3; contract DG2)
-    ``seed`` follows ``dlab._util.rng.make_rng`` (DEFAULT_SEED 0 recorded; None draws fresh entropy and records
-    it; a Generator is used in place and recorded as "generator"). ``verify_graph`` spawns one child per edge
+    ``seed`` follows ``dlab._util.rng.make_rng`` (DEFAULT_SEED 0; None draws fresh entropy; a Generator is used
+    in place). ``verify_edge`` / ``verify_graph`` record the seed actually used (``EdgeVerdict.seed``, "generator"
+    for a Generator) and replay it bitwise; ``sample_node`` returns a bare array (frozen §9.1 signature), so it
+    records nothing and a ``seed=None`` draw is not replayable (Limitations). ``verify_graph`` spawns one child per edge
     in ascending edge id: ``make_rng(seed)[0].spawn(44)``, child i for edge i + 1 (exact edges consume none);
     a two-statement edge (26) splits its generator with ``.spawn(2)`` (26a, 26b), in ``verify_edge`` too. Within
     a statement the sources are drawn in order, each as one ``(count, n)`` call (row-major), then transformed.
@@ -60,6 +62,10 @@ Limitations
       the exact edges (recorded).
     * The graph is measure-free (no label; contract §0.5 named exemption). Not R1: verdicts are result
       objects; ``sample_node`` returns a fixed-shape (n,) array.
+    * R3 replay gap (contract conflict, reported to the lead): the frozen §9.1 signature returns a bare
+      ``np.ndarray``, so ``sample_node(..., seed=None)`` cannot record the entropy it draws and that draw is
+      not replayable. For a replayable draw pass an int seed or a Generator (the caller then holds the seed);
+      the A10 verdicts (``verify_edge`` / ``verify_graph``) do record and replay ``seed=None``.
     * Import rule: no ``dlab.volforecast`` / ``dlab.econometrics`` / ``dlab.roughvol`` (any level).
 """
 from __future__ import annotations
@@ -207,8 +213,10 @@ def _draw(name: str, p: Mapping[str, Any], size: Any, rng: np.random.Generator) 
 def sample_node(name: Any, params: Any, n: Any, *, seed: Any = DEFAULT_SEED) -> np.ndarray:
     """``n`` iid draws from catalog node ``name`` with ``params`` (a mapping of the node's SciPy parameter
     names; missing ones take the node defaults, ``None`` all defaults), through numpy ``Generator`` methods
-    only (module docstring). Returns a read-only float64 array of shape (n,). ``seed`` per R3. Invalid input
-    raises ValueError naming the argument."""
+    only (module docstring). Returns a read-only float64 array of shape (n,). ``seed``: an int (default
+    DEFAULT_SEED 0) or a Generator replays bitwise; ``seed=None`` draws fresh entropy that is not recorded (the
+    bare-array return of the frozen signature has nowhere to carry it), so it is not replayable (module
+    Limitations, R3 replay gap). Invalid input raises ValueError naming the argument."""
     node(name)
     p = _params(name, params)
     n = _int(n, "n", 1)

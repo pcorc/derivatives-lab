@@ -98,6 +98,12 @@ def test_dashboard_figure(tmp_path):
     fig = G.plot_dg_dashboard(dd)
     assert len({a.get_gid() for a in _gids(fig, "node:")}) == 21
     assert len({a.get_gid() for a in _gids(fig, "line:dash_gamma:")}) == 4
+    titled = {a.get_title(loc="left"): a.get_ylabel() for a in fig.findobj(matplotlib.axes.Axes)}
+    # spec §8 Phase 4 units on every panel (review R5-DG-07): D2 currency per unit (Q), D4 raw Γ, edge 11
+    assert "currency per unit" in titled["D2 · OTM price − BS (effect 1)"]
+    assert "Γ" in titled["D4 · Γ profile (effect 3)"] and "per spot²" in titled["D4 · Γ profile (effect 3)"]
+    assert "currency per unit" in titled["D5 · lattice → BS (edge 11)"]
+    assert "dimensionless" in titled["edge 11 · exact distance"]
     assert save_figure(fig, tmp_path / "dg_dashboard.png").read_bytes()[:8] == PNG_MAGIC
 
 
@@ -110,3 +116,18 @@ def test_wrong_data_type(fn):
 def test_import_does_not_load_matplotlib():
     code = "import sys, dlab.viz.dgraph, dlab.viz.volforecast; assert 'matplotlib' not in sys.modules"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_d5_axes_carry_units_and_the_measure_label():
+    """Spec §8 Phase 4: every figure carries measure and unit labels (review R5-DG-07). The D5 price errors are
+    currency per unit of underlying under Q (``dg_d5_data().units`` / ``measures``; the axis says
+    "currency per unit" to fit the dashboard panel); the edge-11 distance is
+    dimensionless and measure-free."""
+    d = G.dg_d5_data(steps=tuple(range(10, 41)), envelope_N=(10, 20))
+    fig = G.plot_dg_d5(d)
+    a1, a2, a3 = [a for a in fig.findobj(matplotlib.axes.Axes) if a.get_ylabel()][:3]
+    for ax in (a1, a2):
+        y = ax.get_ylabel()
+        assert "currency per unit" in y and "Q" in y.split(";")[-1], y
+    assert "× steps" in a2.get_ylabel()
+    assert "dimensionless" in a3.get_ylabel()
