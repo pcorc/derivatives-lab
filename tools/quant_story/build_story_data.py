@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import Mapping
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -123,7 +124,49 @@ def ids_in(text: str) -> list[str]:
 
 # ----------------------------------------------------------------------------- git
 
-def parse_commits(rev: str) -> list[dict]:
+def parse_milestones() -> list[dict]:
+    """Rows of the index table in docs/milestones/README.md (absent before M02: then no milestone stages)."""
+    path = TREE / "docs" / "milestones" / "README.md"
+    if not path.exists():
+        return []
+    out = []
+    for row in table_rows(read(path).split("\n"))[1:]:
+        if len(row) < 7 or not re.fullmatch(r"M\d{2}", row[0]):
+            continue
+        rng = re.search(r"`([0-9a-f]{7,40})`\s*→\s*`([0-9a-f]{7,40})`", row[2])
+        suite = [int(x.replace(",", "")) for x in re.findall(r"(\d[\d,]*) (?:/|passed)", row[4])]
+        folder = re.search(r"\[([^\]]+)\]", row[6])
+        out.append(dict(id=row[0], branch=row[1].split("`")[1] if "`" in row[1] else row[1],
+                        start=rng.group(1) if rng else None, end=rng.group(2) if rng else None,
+                        version=row[3] if re.fullmatch(r"\d+\.\d+\.\d+", row[3]) else None,
+                        passed=suite[0] if suite else None, passed_floor=suite[1] if len(suite) > 1 else None,
+                        state="complete" if row[5].lower().startswith("complete") else "in progress",
+                        scope=(folder.group(1).split("_", 1)[1].replace("-", " ") if folder and "_" in folder.group(1)
+                               else row[0])))
+    return out
+
+
+def _milestone_of(commits: list[dict], milestones: list[dict]) -> dict[int, str]:
+    """Index -> milestone id for commits after the first milestone's last commit (the end of the plan)."""
+    if not milestones or not milestones[0]["end"]:
+        return {}
+    hashes = [c["hash"] for c in commits]
+    first_end = next((i for i, h in enumerate(hashes) if milestones[0]["end"].startswith(h) or h.startswith(milestones[0]["end"])), None)
+    if first_end is None:
+        return {}
+    out, i = {}, first_end + 1
+    later = milestones[1:]
+    for k, m in enumerate(later):
+        end = next((j for j, h in enumerate(hashes) if m["end"] and (m["end"].startswith(h) or h.startswith(m["end"]))),
+                   None) if m["end"] else None
+        stop = end if end is not None else (len(commits) - 1 if k == len(later) - 1 else i - 1)
+        for j in range(i, stop + 1):
+            out[j] = m["id"]
+        i = stop + 1
+    return out
+
+
+def parse_commits(rev: str, milestones: list[dict] | None = None) -> list[dict]:
     raw = git("log", "--reverse", "--numstat", "--date=iso-strict",
               "--format=%x00%h%x1f%ad%x1f%s", rev)
     commits: list[dict] = []
@@ -153,9 +196,14 @@ def parse_commits(rev: str) -> list[dict]:
         commits.append(c)
 
     # phase labels: commits before the governance commit are "pre"; an unlabelled
-    # commit takes the phase of the next labelled one
+    # commit takes the phase of the next labelled one. Commits after the plan's last commit (the end of the first
+    # milestone in docs/milestones/README.md) belong to their milestone; "Phase N" in their subject is ignored.
+    in_milestone = _milestone_of(commits, milestones or [])
     started = False
-    for c in commits:
+    for i, c in enumerate(commits):
+        if i in in_milestone:
+            c["phase"], c["kind"] = in_milestone[i], ("wip" if c["subject"].startswith("WIP") else "milestone")
+            continue
         m = re.search(r"Phase (\d+)", c["subject"])
         if not started and re.search(r"Phase 0\b", c["subject"]):
             started = True
@@ -165,8 +213,11 @@ def parse_commits(rev: str) -> list[dict]:
                      else "automation" if c["subject"].startswith("automation")
                      else "baseline" if c["phase"] == "pre" else "other")
     nxt = None
-    for c in reversed(commits):
-        if c["phase"] is None:
+    for i in range(len(commits) - 1, -1, -1):
+        c = commits[i]
+        if i in in_milestone:          # a milestone never lends its id to the plan's unnumbered commits
+            nxt = None
+        elif c["phase"] is None:
             c["phase"] = nxt
         else:
             nxt = c["phase"]
@@ -392,6 +443,17 @@ def parse_errata() -> dict:
 
 
 COMPONENT_REF = re.compile(r"\b([A-Z]{2})\.(C\d+[a-z]?(?:\s*/\s*C\d+[a-z]?)*)")
+COMPONENT_RANGE = re.compile(r"\b([A-Z]{2})\.C(\d+)\s*[–-]\s*(?:\1\.)?C(\d+)\b")
+
+
+def components_in(line: str) -> list[str]:
+    """Catalog ids cited on a line: ``XX.Cnn``, ``XX.Cnn / Cmm`` and ranges ``XX.Cnn–XX.Cmm`` (M02 WP6)."""
+    found = {f"{m.group(1)}.{c}" for m in COMPONENT_REF.finditer(line) for c in re.split(r"\s*/\s*", m.group(2))}
+    for m in COMPONENT_RANGE.finditer(line):
+        lo, hi, width = int(m.group(2)), int(m.group(3)), len(m.group(2))
+        if lo < hi <= lo + 50:
+            found.update(f"{m.group(1)}.C{n:0{width}d}" for n in range(lo, hi + 1))
+    return sorted(found)
 
 
 def parse_trace() -> list[dict]:
@@ -415,8 +477,7 @@ def parse_trace() -> list[dict]:
                          status=re.split(r"[ —(,;]", c[7])[0], note=clip(c[7], 260),
                          pkgs=sorted({f.split(".")[1] for f in funcs if f.count(".") and f.split(".")[1] != "tests"
                                 and ((SRC / f.split(".")[1]).is_dir() or (SRC / (f.split(".")[1] + ".py")).is_file())}),
-                         components=sorted({f"{m.group(1)}.{c}" for m in COMPONENT_REF.finditer(line)
-                                            for c in re.split(r"\s*/\s*", m.group(2))})))
+                         components=components_in(line)))
     return rows
 
 
@@ -443,7 +504,7 @@ def parse_catalog() -> list[dict]:
     return comps
 
 
-def parse_plan(commits: list[dict]) -> list[dict]:
+def parse_plan(commits: list[dict], milestones: list[dict] | None = None) -> list[dict]:
     text = read(TREE / "IMPLEMENTATION_PLAN.md").split("\n")
     start = next(i for i, line in enumerate(text) if line.startswith("## Phase tracker"))
     end = next(i for i in range(start + 1, len(text)) if text[i].startswith("## "))
@@ -485,11 +546,22 @@ def parse_plan(commits: list[dict]) -> list[dict]:
         p["n_commits"] = len(mine)
         phases.append(p)
     post = [c for c in commits if c["phase"] == "post"]
+    plan_closed = bool(milestones) and milestones[0]["state"] == "complete"
     if post:
-        phases.append(dict(id="post", scope="After the plan: hand-off and follow-on milestones",
-                           raw="commits after the last numbered phase", state="in progress", version=None,
+        phases.append(dict(id="post", scope=("Plan close-out: summary and hand-off" if plan_closed
+                                             else "After the plan: hand-off and follow-on milestones"),
+                           raw="commits after the last numbered phase",
+                           state="complete" if plan_closed else "in progress", version=None,
                            commit=None, date=post[-1]["date"][:10], passed=None, skipped=None,
                            passed_floor=None, n_commits=len(post)))
+    for m in (milestones or [])[1:]:
+        mine = [c for c in commits if c["phase"] == m["id"]]
+        if not mine and m["state"] != "complete":
+            continue
+        phases.append(dict(id=m["id"], scope=f"Milestone {m['id']}: {m['scope']}", raw=f"branch {m['branch']}",
+                           state=m["state"], version=m["version"], commit=(m["end"] or "")[:7] or None,
+                           date=mine[-1]["date"][:10] if mine else None, passed=m["passed"], skipped=None,
+                           passed_floor=m["passed_floor"], n_commits=len(mine)))
     pre = [c for c in commits if c["phase"] == "pre"]
     base = re.search(r"7 tests \((\d+) total\)", changelog)
     phases.insert(0, dict(id="pre", scope="Baseline library (original roadmap Phase 1 + measures)",
@@ -501,14 +573,16 @@ def parse_plan(commits: list[dict]) -> list[dict]:
     return phases
 
 
-def parse_runbooks() -> list[dict]:
+def parse_runbooks(stages: Mapping[str, str] | None = None) -> list[dict]:
+    """Data-gated runbooks; the stage is the phase number in the file name, else ``curated.json`` runbook_stages."""
     out = []
     for path in sorted((TREE / "docs" / "runbooks").glob("*.md")):
         text = read(path)
         m = re.search(r"phase(\d+)", path.name)
         items = [re.sub(r"^\d+\.\s*", "", h) for h in re.findall(r"^## (.+)", text, re.M)]
         title = re.search(r"^# (.+)", text, re.M)
-        out.append(dict(file=f"docs/runbooks/{path.name}", phase=m.group(1) if m else None,
+        out.append(dict(file=f"docs/runbooks/{path.name}",
+                        phase=m.group(1) if m else (stages or {}).get(path.name),
                         title=title.group(1) if title else path.stem, items=[clip(i, 150) for i in items]))
     return out
 
@@ -544,14 +618,15 @@ def build(rev: str) -> dict:
         for s in chats["sessions"]:
             if links.get(s["id"]):
                 s["url"] = links[s["id"]]
-    commits = parse_commits(rev)
+    milestones = parse_milestones()
+    commits = parse_commits(rev, milestones)
     hist = file_history(rev, commits)
     modules, edges = parse_modules(hist)
     tests = parse_tests()
     errata = parse_errata()
     trace = parse_trace()
     catalog = parse_catalog()
-    phases = parse_plan(commits)
+    phases = parse_plan(commits, milestones)
     order = [p["id"] for p in phases]
 
     layer_of = {pkg: layer["id"] for layer in curated["layers"] for pkg in layer["pkgs"]}
@@ -575,7 +650,7 @@ def build(rev: str) -> dict:
         e["closed"] = e["in_code"] or bool(trace_status[e["id"]] & {"implemented", "partial"})
 
     # component status today: the best status among traceability rows citing the component
-    rank = ["implemented", "partial", "planned", "deferred", "moved"]
+    rank = ["implemented", "partial", "planned", "owner-gated", "deferred", "moved"]
     seen = collections.defaultdict(set)
     for r in trace:
         for cid in r["components"]:
@@ -678,7 +753,8 @@ def build(rev: str) -> dict:
         edges=[dict(s=a, t=b, w=w) for (a, b), w in sorted(edges.items())],
         modules=modules, tests=tests, errata=errata["entries"], specs=specs, trace=trace,
         catalog=catalog, sankey=sankey, chats=chats["sessions"], chat_note=chats.get("_note", ""),
-        runbooks=parse_runbooks(), automation=parse_automation(), spotlights=curated["spotlights"])
+        runbooks=parse_runbooks(curated.get("runbook_stages")), automation=parse_automation(),
+        spotlights=curated["spotlights"], links=curated.get("links", {}), milestones=milestones)
 
 
 def print_audit(story: dict) -> None:
@@ -747,9 +823,11 @@ def render_data_js(story: dict) -> str:
     return "window.DLAB_STORY = " + payload + ";\n"
 
 
-def render_standalone(data_js: str) -> str:
+def render_standalone(data_js: str, root: str = "../../") -> str:
+    """index.html with data.js and app.js inlined; ``root`` is the repository root relative to the output file."""
     html = read(HERE / "index.html")
     html = html.replace('<script src="data.js"></script>',
+                        "<script>window.DLAB_ROOT = " + json.dumps(root) + ";</script>\n"
                         "<script>" + data_js.replace("</script", "<\\/script") + "</script>")
     return html.replace('<script src="app.js"></script>',
                         "<script>" + read(HERE / "app.js").replace("</script", "<\\/script") + "</script>")
@@ -761,6 +839,13 @@ def render_audit(story: dict) -> str:
                  phases=[{k: ph[k] for k in ("id", "state", "version", "commit", "passed", "passed_floor")}
                          for ph in story["phases"]])
     return json.dumps(audit, indent=1) + "\n"
+
+
+def _rel_root(repo: pathlib.Path, target: pathlib.Path) -> str:
+    """Repository root relative to the folder of an output file, with forward slashes and a trailing slash."""
+    import os
+    rel = os.path.relpath(repo.resolve(), pathlib.Path(target).resolve())
+    return "" if rel == "." else rel.replace("\\", "/").rstrip("/") + "/"
 
 
 def write(path: pathlib.Path, text: str) -> None:
@@ -796,11 +881,12 @@ def main(argv: list[str] | None = None) -> int:
     data_js = render_data_js(story)
     write(out / "data.js", data_js)
     if args.standalone or args.snapshot:
-        html = render_standalone(data_js)
+        repo = REPO
         if args.standalone:
-            write(out / "story_standalone.html", html)
+            write(out / "story_standalone.html", render_standalone(data_js, _rel_root(repo, out)))
         if args.snapshot:
-            write(pathlib.Path(args.snapshot) / "story_standalone.html", html)
+            snap = pathlib.Path(args.snapshot)
+            write(snap / "story_standalone.html", render_standalone(data_js, _rel_root(repo, snap)))
             write(pathlib.Path(args.snapshot) / "audit.json", render_audit(story))
     return 0
 

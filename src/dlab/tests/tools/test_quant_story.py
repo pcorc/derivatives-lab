@@ -384,3 +384,94 @@ def test_parse_plan_fixture_ignores_non_digit_rows(qs, fixture_tree):
     assert (by_id["8"]["passed"], by_id["8"]["passed_floor"], by_id["8"]["version"]) == (22077, 21573, "0.9.0")
     assert by_id["0"]["passed"] == 53 and by_id["0"]["commit"] == "4414b2d"
     assert by_id["pre"]["passed"] == 43
+
+
+# ----------------------------------------------------------------------------- WP6: milestones, ranges, links (fast)
+
+def test_component_ranges_expand_and_lists_still_parse(qs):
+    assert qs.components_in("catalog BA.C01–BA.C03; HP.C04 / C05; MS.C19") == [
+        "BA.C01", "BA.C02", "BA.C03", "HP.C04", "HP.C05", "MS.C19"]
+    assert qs.components_in("GV.C06-C08 and GV.C10") == ["GV.C06", "GV.C07", "GV.C08", "GV.C10"]
+    assert qs.components_in("no catalog id here, C01 alone") == []
+
+
+MILESTONES_FIXTURE = """# Milestones
+| Id | Branch | Range | Version | Suite (numpy 2.x / 1.26 floor) | Status | Folder |
+|---|---|---|---|---|---|---|
+| M01 | `spec-integration/auto` | `{start}` → `{end}` (3 commits) | 0.9.0 | 22,077 / 21,573 passed, 0 failed | complete | [M01_spec-integration](M01_spec-integration/MILESTONE.md) |
+| M02 | `viz/m02-visualization` | — | — | — | in progress | [M02_visualization](M02_visualization/MILESTONE.md) |
+"""
+
+
+def test_commits_after_the_plan_stage_into_their_milestone(qs, tmp_path):
+    repo = tmp_path / "r"
+    (repo / "src" / "dlab").mkdir(parents=True)
+    _git(tmp_path, "init", "-q", str(repo))
+    subjects = ["seed", "Phase 0: governance", "docs: hand-off", "M02 WP1: Phase 3 of nothing", "M02 WP2: more"]
+    hashes = []
+    for i, subject in enumerate(subjects):
+        (repo / "src" / "dlab" / f"m{i}.py").write_text(f"x = {i}\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", subject)
+        hashes.append(subprocess.run(["git", "-C", str(repo), "rev-parse", "--short=7", "HEAD"], capture_output=True,
+                                     text=True, check=True).stdout.strip())
+    (repo / "docs" / "milestones").mkdir(parents=True)
+    (repo / "docs" / "milestones" / "README.md").write_text(
+        MILESTONES_FIXTURE.format(start=hashes[0], end=hashes[2]), encoding="utf-8")
+    qs.use_tree(repo, repo)
+    try:
+        ms = qs.parse_milestones()
+        commits = qs.parse_commits("HEAD", ms)
+    finally:
+        qs.use_tree(REPO, REPO)
+    assert [m["id"] for m in ms] == ["M01", "M02"] and ms[0]["passed"] == 22077 and ms[0]["passed_floor"] == 21573
+    assert [c["phase"] for c in commits] == ["pre", "0", "post", "M02", "M02"], "Phase N in a milestone subject is ignored"
+
+
+def test_runbook_without_a_phase_number_takes_its_curated_stage(qs, tmp_path):
+    (tmp_path / "docs" / "runbooks").mkdir(parents=True)
+    (tmp_path / "docs" / "runbooks" / "phase5_data_gated.md").write_text("# Five\n## a\n", encoding="utf-8")
+    (tmp_path / "docs" / "runbooks" / "ticket_b_reconciliation.md").write_text("# Ticket\n## b\n", encoding="utf-8")
+    qs.use_tree(REPO, tmp_path)
+    try:
+        books = qs.parse_runbooks({"ticket_b_reconciliation.md": "4"})
+    finally:
+        qs.use_tree(REPO, REPO)
+    assert [(b["file"].rsplit("/", 1)[1], b["phase"]) for b in books] == [
+        ("phase5_data_gated.md", "5"), ("ticket_b_reconciliation.md", "4")]
+    curated = json.loads((HERE / "curated.json").read_text(encoding="utf-8"))
+    on_disk = {p.name for p in (REPO / "docs" / "runbooks").glob("*.md")}
+    unnumbered = {n for n in on_disk if not re.search(r"phase\d+", n)}
+    assert unnumbered <= set(curated["runbook_stages"]), "every runbook without a phase number has a stage"
+
+
+def test_links_name_real_modules_folders_scripts_sections_and_tabs():
+    curated = json.loads((HERE / "curated.json").read_text(encoding="utf-8"))
+    src = REPO / "src" / "dlab"
+    tour = json.loads((REPO / "notebooks" / "dlab_tour.ipynb").read_text(encoding="utf-8"))
+    sections = {int(m.group(1)) for c in tour["cells"] if c["cell_type"] == "markdown"
+                for m in [re.match(r"## (\d+)\. ", "".join(c["source"]))] if m}
+    tabs = {"pricing", "exposure", "variance", "pmeasure", "qcal", "labs", "stats"}
+    for pkg, link in curated["links"].items():
+        assert (src / pkg).is_dir() or (src / f"{pkg}.py").is_file(), pkg
+        assert set(link) <= {"viz", "figures", "scripts", "tour", "dashboard"}, pkg
+        assert all((src / "viz" / f"{m}.py").is_file() for m in link.get("viz", ())), pkg
+        assert all((REPO / "docs" / "figures" / f).is_dir() for f in link.get("figures", ())), pkg
+        assert all((REPO / "notebooks" / s).is_file() for s in link.get("scripts", ())), pkg
+        assert set(link.get("tour", ())) <= sections, pkg
+        assert set(link.get("dashboard", ())) <= tabs, pkg
+
+
+def test_dashboard_tab_ids_in_the_page_match_the_registry():
+    pytest.importorskip("numpy")
+    from dlab.viz import dashboard
+    app = (HERE / "app.js").read_text(encoding="utf-8")
+    for tab, _ in dashboard.TABS:
+        assert f"{tab}: '" in app, tab
+
+
+def test_standalone_root_is_relative_to_the_output_folder(qs, tmp_path):
+    assert qs._rel_root(REPO, REPO / "tools" / "quant_story") == "../../"
+    assert qs._rel_root(REPO, REPO / "docs" / "milestones" / "M02_visualization") == "../../../"
+    html = qs.render_standalone(qs.render_data_js({"a": 1}), "../../../")
+    assert 'window.DLAB_ROOT = "../../../";' in html

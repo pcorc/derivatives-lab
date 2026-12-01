@@ -1,5 +1,5 @@
 {
- "_note": "Editorial layer for the storyboard: layer taxonomy and KaTeX formulas. Everything else in data.js is parsed from the repo. A subpackage missing from 'layers' lands in the last layer.",
+ "_note": "Editorial layer for the storyboard: layer taxonomy and KaTeX formulas. Everything else in data.js is parsed from the repo. A subpackage missing from 'layers' lands in the last layer. Hand-written also: 'links' (where each package is shown: viz modules, figure folders, static scripts, tour sections, dashboard tabs; checked by tests), 'runbook_stages' (stage of a runbook whose file name has no phase number) and the milestone spotlights.",
  "layers": [
   {
    "id": 1,
@@ -269,6 +269,371 @@
   "post": [
    "Next milestone: make the risk visible",
    "\\mathrm{ES}_\\alpha = \\mathbb{E}\\left[\\,L \\mid L \\ge \\mathrm{VaR}_\\alpha\\,\\right]"
+  ],
+  "M02": [
+   "M02: every number on a chart carries its measure label (conventions §4, §14)",
+   "\\mathrm{ES}_\\alpha = -\\mu + \\sigma\\,\\frac{\\varphi(z_\\alpha)}{\\alpha},\\qquad z_\\alpha = \\Phi^{-1}(\\alpha)"
   ]
+ },
+ "links": {
+  "api": {
+   "tour": [
+    1
+   ],
+   "dashboard": [
+    "pricing"
+   ]
+  },
+  "core": {
+   "tour": [
+    2,
+    3
+   ]
+  },
+  "data": {
+   "tour": [
+    4,
+    5
+   ]
+  },
+  "diagnostics": {
+   "tour": [
+    1,
+    3
+   ]
+  },
+  "models": {
+   "viz": [
+    "heston93",
+    "merton1973",
+    "bs1973",
+    "mc_lab",
+    "explore"
+   ],
+   "figures": [
+    "heston1993",
+    "merton1973",
+    "bs1973",
+    "mc_lab"
+   ],
+   "scripts": [
+    "heston1993.py",
+    "merton1973.py",
+    "bs1973.py",
+    "master_charts.py"
+   ],
+   "tour": [
+    1,
+    3,
+    4,
+    5,
+    6
+   ],
+   "dashboard": [
+    "pricing",
+    "variance",
+    "qcal",
+    "labs"
+   ]
+  },
+  "vol": {
+   "viz": [
+    "explore"
+   ],
+   "figures": [
+    "calibration"
+   ],
+   "scripts": [
+    "q_calibration.py"
+   ],
+   "tour": [
+    1,
+    5,
+    6
+   ],
+   "dashboard": [
+    "qcal"
+   ]
+  },
+  "greeks": {
+   "viz": [
+    "greeks"
+   ],
+   "figures": [
+    "greeks"
+   ],
+   "scripts": [
+    "greeks_labs.py"
+   ],
+   "tour": [
+    1,
+    2,
+    4,
+    6
+   ],
+   "dashboard": [
+    "pricing"
+   ]
+  },
+  "measures": {
+   "tour": [
+    3,
+    4
+   ],
+   "dashboard": [
+    "variance"
+   ]
+  },
+  "varswaps": {
+   "viz": [
+    "varswaps"
+   ],
+   "figures": [
+    "variance_swaps"
+   ],
+   "scripts": [
+    "variance_swaps.py"
+   ],
+   "tour": [
+    3,
+    5
+   ],
+   "dashboard": [
+    "variance"
+   ]
+  },
+  "exposure": {
+   "viz": [
+    "risk"
+   ],
+   "figures": [
+    "risk",
+    "greek_pnl"
+   ],
+   "scripts": [
+    "risk_lab.py",
+    "greek_pnl_attribution.py"
+   ],
+   "tour": [
+    2,
+    6
+   ]
+  },
+  "attribution": {
+   "viz": [
+    "attribution",
+    "identification"
+   ],
+   "figures": [
+    "greek_pnl",
+    "identification"
+   ],
+   "scripts": [
+    "greek_pnl_attribution.py",
+    "identification_lab.py"
+   ],
+   "tour": [
+    2,
+    6
+   ],
+   "dashboard": [
+    "pricing",
+    "labs"
+   ]
+  },
+  "structures": {
+   "viz": [
+    "structures",
+    "explore"
+   ],
+   "figures": [
+    "defined_outcome"
+   ],
+   "scripts": [
+    "defined_outcome.py"
+   ],
+   "tour": [
+    2,
+    4
+   ],
+   "dashboard": [
+    "exposure"
+   ]
+  },
+  "structural": {
+   "tour": [
+    3
+   ]
+  },
+  "calibration": {
+   "viz": [
+    "calibration",
+    "explore"
+   ],
+   "figures": [
+    "calibration"
+   ],
+   "scripts": [
+    "q_calibration.py"
+   ],
+   "tour": [
+    5
+   ],
+   "dashboard": [
+    "qcal"
+   ]
+  },
+  "rates": {
+   "viz": [
+    "calibration"
+   ],
+   "figures": [
+    "calibration"
+   ],
+   "scripts": [
+    "q_calibration.py"
+   ],
+   "tour": [
+    5
+   ]
+  },
+  "volforecast": {
+   "viz": [
+    "volforecast"
+   ],
+   "figures": [
+    "volforecast"
+   ],
+   "scripts": [
+    "volforecast_figures.py",
+    "volforecast_lab.py"
+   ],
+   "tour": [
+    4
+   ],
+   "dashboard": [
+    "pmeasure"
+   ]
+  },
+  "roughvol": {
+   "viz": [
+    "roughvol"
+   ],
+   "figures": [
+    "roughvol"
+   ],
+   "scripts": [
+    "rough_volatility.py"
+   ],
+   "tour": [
+    4
+   ],
+   "dashboard": [
+    "pmeasure"
+   ]
+  },
+  "econometrics": {
+   "tour": [
+    4
+   ]
+  },
+  "distributions": {
+   "viz": [
+    "distributions",
+    "dgraph"
+   ],
+   "figures": [
+    "distributions"
+   ],
+   "scripts": [
+    "distributions_lab.py",
+    "relationship_graph.py"
+   ],
+   "tour": [
+    4,
+    6
+   ],
+   "dashboard": [
+    "pricing",
+    "labs"
+   ]
+  },
+  "statarb": {
+   "viz": [
+    "statarb"
+   ],
+   "figures": [
+    "statarb"
+   ],
+   "scripts": [
+    "statarb_lab.py"
+   ],
+   "tour": [
+    6
+   ],
+   "dashboard": [
+    "labs"
+   ]
+  },
+  "meanvar": {
+   "viz": [
+    "meanvar",
+    "explore"
+   ],
+   "figures": [
+    "markowitz1952"
+   ],
+   "scripts": [
+    "markowitz1952.py"
+   ],
+   "tour": [
+    6
+   ],
+   "dashboard": [
+    "labs"
+   ]
+  },
+  "bachelier": {
+   "viz": [
+    "bachelier"
+   ],
+   "figures": [
+    "bachelier1900"
+   ],
+   "scripts": [
+    "bachelier1900.py"
+   ],
+   "tour": [
+    6
+   ],
+   "dashboard": [
+    "labs"
+   ]
+  },
+  "analytics": {
+   "viz": [
+    "explore"
+   ],
+   "dashboard": [
+    "stats"
+   ]
+  },
+  "viz": {
+   "viz": [
+    "dashboard"
+   ],
+   "dashboard": [
+    "pricing",
+    "exposure",
+    "variance",
+    "pmeasure",
+    "qcal",
+    "labs",
+    "stats"
+   ]
+  }
+ },
+ "runbook_stages": {
+  "ticket_b_reconciliation.md": "4"
  }
 }

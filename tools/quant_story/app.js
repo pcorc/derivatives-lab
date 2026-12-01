@@ -14,8 +14,11 @@
   const PH = Object.fromEntries(S.phases.map((p) => [p.id, p]));
   const PCOL = ['#7d8a9e', '#a7b3c4', '#e3b04b', '#f08c5a', '#e0607e', '#b07cd8', '#7c8ff0', '#4fa8e8', '#4fc3c7', '#6fd18b', '#c3d66a'];
   const pcol = (id) => PCOL[Math.max(0, ORDER.indexOf(id)) % PCOL.length];
-  const plabel = (id) => (id === 'pre' ? 'Baseline' : id === 'post' ? 'Post-plan' : 'Phase ' + id);
-  const pshort = (id) => (id === 'pre' ? 'Base' : id === 'post' ? 'Post' : 'P' + id);
+  const isMilestone = (id) => /^M\d{2}$/.test(id || '');
+  const plabel = (id) => (id === 'pre' ? 'Baseline' : id === 'post' ? 'Post-plan' : isMilestone(id) ? 'Milestone ' + id : 'Phase ' + id);
+  const pshort = (id) => (id === 'pre' ? 'Base' : id === 'post' ? 'Post' : isMilestone(id) ? id : 'P' + id);
+  const ROOT = window.DLAB_ROOT || '../../';   // repository root relative to this page (set by the build)
+  const TABNAME = { pricing: '1 Pricing', exposure: '2 Exposure', variance: '3 Variance', pmeasure: '4 P-measure', qcal: '5 Q calibration', labs: '6 Labs', stats: '7 Statistics' };
   const VERDICTS = ['INCORRECT', 'CAVEAT', 'CONFIRMED-CONCERN', 'UNVERIFIABLE', 'ADDITIONAL'];
   const VCOL = { INCORRECT: '#ec6a6a', CAVEAT: '#e3b04b', 'CONFIRMED-CONCERN': '#f08c5a', UNVERIFIABLE: '#8794a9', ADDITIONAL: '#7c8ff0' };
   const VNAME = { INCORRECT: 'Incorrect', CAVEAT: 'Caveat', 'CONFIRMED-CONCERN': 'Confirmed concern', UNVERIFIABLE: 'Unverifiable', ADDITIONAL: 'Additional error' };
@@ -211,6 +214,7 @@
       '<div class="facts"><div><b>' + fmt(p.loc) + '</b><span>lines</span></div><div><b>' + p.files + '</b><span>modules</span></div><div><b>' + fmt(p.n_public) + '</b><span>public names</span></div>' +
       '<div><b>' + fmt(p.churn) + '</b><span>lines churned</span></div><div><b>' + p.errata.length + '</b><span>errata linked</span></div><div><b>' + (100 * p.cx / Math.max(1, p.loc)).toFixed(1) + '</b><span>branches / 100 loc</span></div></div>' +
       (p.formulas.length ? '<h4>Signature mathematics</h4>' + p.formulas.map((f) => '<div class="formula"><div class="cap">' + esc(f[0]) + '</div><div data-tex="' + esc(f[1]) + '"></div></div>').join('') : '') +
+      linksHtml(p.id) +
       '<h4>Traceability rows</h4><div class="chips">' + (tr || '<span class="mute">No rows yet.</span>') + '</div>' +
       '<h4>Uses</h4><div class="chips">' + (uses.map((u) => '<button class="chip" data-pkg="' + u + '">' + u + '</button>').join('') || '<span class="mute">nothing inside dlab</span>') + '</div>' +
       '<h4>Feeds</h4><div class="chips">' + (feeds.map((u) => '<button class="chip" data-pkg="' + u + '">' + u + '</button>').join('') || '<span class="mute">nothing yet</span>') + '</div>' +
@@ -222,6 +226,19 @@
     renderMath($('inspect'));
     $('inspect').querySelectorAll('[data-pkg]').forEach((b) => b.addEventListener('click', () => selectPkg(b.dataset.pkg)));
     const btn = $('pkgErr'); if (btn) btn.addEventListener('click', () => { clearFilters(false); state.f.pkg = p.id; syncFilters(); table(); $('etable').scrollIntoView({ block: 'center' }); });
+  }
+  function linksHtml(id) {
+    const L = (S.links || {})[id];
+    if (!L) return '';
+    const a = (href, text) => '<a href="' + esc(ROOT + href) + '" target="_blank" rel="noopener">' + esc(text) + '</a>';
+    const rows = [];
+    if (L.viz) rows.push(['viz module', L.viz.map((m) => a('src/dlab/viz/' + m + '.py', 'dlab.viz.' + m)).join(', ')]);
+    if (L.figures) rows.push(['figures', L.figures.map((f) => a('docs/figures/' + f + '/', f + '/')).join(', ')]);
+    if (L.scripts) rows.push(['static script', L.scripts.map((s) => a('notebooks/' + s, s)).join(', ')]);
+    if (L.tour) rows.push(['tour notebook', a('notebooks/dlab_tour.ipynb', 'section ' + L.tour.join(', '))]);
+    if (L.dashboard) rows.push(['dashboard', a('notebooks/dlab_dashboard.ipynb', L.dashboard.map((t) => TABNAME[t] || t).join(', '))]);
+    return '<h4>Where it is shown <span class="mute">(hand-written map, curated.json)</span></h4><table class="mini">' +
+      rows.map((r) => '<tr><th>' + r[0] + '</th><td>' + r[1] + '</td></tr>').join('') + '</table>';
   }
   function selectPkg(id) { state.pkg = state.pkg === id ? null : id; dag(); inspector(); }
 
@@ -388,8 +405,9 @@
       $('heat').on('plotly_click', (ev) => { const pt = ev.points[0], v = VERDICTS[colName.indexOf(pt.x)]; clearFilters(false); state.f.spec = pt.y; if (v) state.f.verdict = v; syncFilters(); table(); $('etable').scrollIntoView({ block: 'center' }); });
 
       const st = ['implemented', 'partial', 'planned', 'deferred', 'no trace row'], sc = { implemented: '#6fd18b', partial: '#e3b04b', planned: '#4fa8e8', deferred: '#8794a9', 'no trace row': '#3a4660' };
-      Plotly.newPlot('catbars', st.map((k) => ({ type: 'bar', orientation: 'h', name: k.replace(/_/g, ' '), y: specs.map((s) => s.code),
-        x: specs.map((s) => S.catalog.filter((c) => c.spec === s.code && (c.now === k || (k === 'deferred' && c.now === 'moved'))).length), marker: { color: sc[k] }, hovertemplate: '%{y} · ' + k.replace(/_/g, ' ') + ': %{x}<extra></extra>' })),
+      const stName = { 'no trace row': 'no row cites it', planned: 'planned or owner-gated' };
+      Plotly.newPlot('catbars', st.map((k) => ({ type: 'bar', orientation: 'h', name: stName[k] || k, y: specs.map((s) => s.code),
+        x: specs.map((s) => S.catalog.filter((c) => c.spec === s.code && (c.now === k || (k === 'deferred' && c.now === 'moved') || (k === 'planned' && c.now === 'owner-gated'))).length), marker: { color: sc[k] }, hovertemplate: '%{y} · ' + (stName[k] || k) + ': %{x}<extra></extra>' })),
         layout({ barmode: 'stack', margin: { l: 44, r: 10, t: 54, b: 36 }, title: { text: S.catalog.length + ' requested components: status on the traceability matrix today', font: { size: 12, color: '#8794a9' }, x: 0.02 },
           legend: { orientation: 'h', y: 1.1, x: 0, font: { size: 10.5, color: '#8794a9' } }, xaxis: axis(), yaxis: axis({ tickfont: { family: 'IBM Plex Mono, monospace', size: 11, color: '#8794a9' } }) }), PCFG);
     }

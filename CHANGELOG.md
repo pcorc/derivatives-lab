@@ -188,6 +188,26 @@ Entries are grouped by work package (WP).
   `dashboard` not an export, no matplotlib on import, frozen labelled types. The registry and headless tests cover
   the new panels automatically.
 
+### WP6 — build-story content (gaps G7, G8, G9, G16)
+
+- **Milestone stages (G7).** The extractor reads the index table of `docs/milestones/README.md`. Commits after the
+  plan's last commit (the end of M01) belong to their milestone and show as stage `M02` on the stepper; a "Phase N"
+  in their subject no longer moves them into a plan phase (finding F9). The plan's close-out commit `3e1c815`
+  stays in the "post" stage, now marked complete. Trees without the index (the M01 anchors) build as before.
+- **Runbook stages (G8).** A runbook without a phase number in its file name takes its stage from `curated.json`
+  (`ticket_b_reconciliation.md` → Phase 4, where it was added).
+- **Component status (G9).** Catalog ids cited as ranges (`BA.C01–BA.C03`) now count: components with no
+  traceability row citing them 41 → 39 at HEAD (BA.C02, BA.C07). `owner-gated` ranks as a status. The chart label
+  reads "no row cites it". About 27 of the 39 are implemented but their rows cite another id; citing them is left
+  for a later governance pass (listed on the M02 card).
+- **Links between the tracks (G16).** The package inspector shows where each package is shown: its viz modules,
+  figure folders, static scripts, tour sections and dashboard tabs, from a hand-written `links` block in
+  `curated.json` (labelled as such). Links are relative to the page, so they work from `tools/quant_story/` and from
+  a milestone folder.
+- **Tests (6 new).** Range expansion; milestone staging in a scratch git repository; the runbook stage map; every
+  linked module, folder, script, tour section and tab exists; the page's tab names match the registry; the
+  relative root of each output location.
+
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 
 Phase 8 is the last plan phase. It adds the reference replications and the research labs:
