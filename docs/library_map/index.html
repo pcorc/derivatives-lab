@@ -1,0 +1,187 @@
+<title>dlab Library Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: a left-to-right flow of six columns (data moves left to right), arrows drawn over it, and a detail card below. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #18202b; --mute: #5d6878; --line: #d8dde5;
+  --up: #1f7a8c; --down: #c46a1c; --sel: #18202b; --soft: #eef1f5;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151b; --panel: #18202a; --ink: #e7ebf1; --mute: #98a3b3; --line: #2a3442;
+  --up: #49b6c9; --down: #e39a52; --sel: #e7ebf1; --soft: #1e2833; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #11151b; --panel: #18202a; --ink: #e7ebf1; --mute: #98a3b3; --line: #2a3442;
+  --up: #49b6c9; --down: #e39a52; --sel: #e7ebf1; --soft: #1e2833; color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); letter-spacing: -0.01em; }
+.lede { color: var(--mute); max-width: 68ch; margin: 8px 0 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 18px 0 10px; color: var(--mute); font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend i { width: 26px; height: 3px; border-radius: 2px; display: inline-block; }
+.map { position: relative; overflow-x: auto; }
+.cols { position: relative; display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 26px; min-width: 980px; padding: 6px 2px 10px; z-index: 1; }
+.col h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; }
+.col p { color: var(--mute); font-size: 12.5px; margin: 2px 0 12px; min-height: 2.6em; }
+.node { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 9px 11px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; transition: border-color .15s, opacity .15s, box-shadow .15s; }
+.node b { display: block; font-weight: 600; font-size: 13.5px; line-height: 1.3; }
+.node code { font: 11.5px var(--mono); color: var(--mute); }
+.node:hover { border-color: var(--mute); }
+.node:focus-visible { outline: 2px solid var(--up); outline-offset: 2px; }
+.node.sel { border-color: var(--sel); box-shadow: 0 0 0 2px var(--sel) inset; }
+.node.up { border-color: var(--up); box-shadow: inset 3px 0 0 var(--up); }
+.node.down { border-color: var(--down); box-shadow: inset 3px 0 0 var(--down); }
+.map.focus .node:not(.sel):not(.up):not(.down) { opacity: .38; }
+svg.edges { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: visible; }
+svg.edges path { fill: none; stroke: var(--line); stroke-width: 1.1; }
+svg.edges path.up { stroke: var(--up); stroke-width: 2.2; }
+svg.edges path.down { stroke: var(--down); stroke-width: 2.2; }
+.map.focus svg.edges path:not(.up):not(.down) { opacity: .25; }
+.detail { margin-top: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+.detail .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.detail h3 { font-size: 1.5rem; }
+.detail .head code { font: 13px var(--mono); color: var(--mute); }
+.detail .does { font-size: 16px; max-width: 72ch; margin: 10px 0 16px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.fact { background: var(--soft); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.fact h4 { margin: 0 0 4px; font: 600 12px var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--mute); }
+.fact p { margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid currentColor; background: transparent; border-radius: 999px; padding: 2px 10px; font: 13px var(--body); cursor: pointer; }
+.chip.up { color: var(--up); } .chip.down { color: var(--down); }
+.none { color: var(--mute); font-size: 13.5px; }
+.charts h4 { margin: 20px 0 10px; font: 600 12px var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--mute); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; cursor: zoom-in; padding: 0; text-align: left; font: inherit; color: #18202b; }
+.card img { display: block; width: 100%; height: 170px; object-fit: contain; background: #fff; }
+.card span { display: block; padding: 8px 10px; font-size: 13px; border-top: 1px solid #e3e7ee; background: #fafbfc; }
+.card small { display: block; color: #5d6878; font-size: 11.5px; }
+dialog { border: none; border-radius: 12px; padding: 0; max-width: min(1100px, 94vw); background: #fff; }
+dialog::backdrop { background: rgba(10, 14, 20, .7); }
+dialog img { display: block; max-width: 100%; max-height: 80vh; }
+dialog p { margin: 0; padding: 10px 14px; color: #18202b; font-size: 14px; display: flex; justify-content: space-between; gap: 12px; }
+dialog button { font: inherit; border: 1px solid #c9d0da; background: #fff; border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+footer { margin-top: 28px; color: var(--mute); font-size: 13px; max-width: 80ch; }
+@media (max-width: 760px) { .facts { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <h1>How dlab fits together</h1>
+  <p class="lede">dlab is a toolkit for pricing options, measuring their risk and testing the models behind them. Data moves from left to right: market inputs are priced, models are fitted to what the market shows, the results feed risk and P&amp;L, and forecasting and research build on top. Click any box to see what it does.</p>
+  <div class="legend" aria-hidden="true">
+    <span><i style="background:var(--up)"></i>draws on (inputs it uses)</span>
+    <span><i style="background:var(--down)"></i>feeds (parts that use it)</span>
+  </div>
+  <div class="map" id="map">
+    <svg class="edges" id="edges"></svg>
+    <div class="cols" id="cols"></div>
+  </div>
+  <section class="detail" id="detail" aria-live="polite"></section>
+  <footer id="foot"></footer>
+</div>
+<dialog id="zoom"><img id="zimg" alt=""><p><span id="zcap"></span><button id="zclose" type="button">Close</button></p></dialog>
+
+<script>
+const D = {"columns": [{"id": "foundations", "title": "Foundations", "blurb": "Dates, rates, contracts and market data"}, {"id": "pricing", "title": "Pricing", "blurb": "What is an option worth, and how does that change?"}, {"id": "fitting", "title": "Fitting to the market", "blurb": "Reading what option prices are telling us"}, {"id": "risk", "title": "Risk & P&L", "blurb": "What a book is exposed to and why it made or lost money"}, {"id": "forecasting", "title": "Forecasting & statistics", "blurb": "What volatility will do, and how good the forecasts are"}, {"id": "portfolio", "title": "Portfolio & research", "blurb": "Building portfolios and testing classic ideas"}], "parts": {"analytics": {"column": "forecasting", "name": "Performance scorecard", "does": "The standard numbers for judging any return stream (Sharpe and Sortino ratios, drawdowns, Value-at-Risk and Expected Shortfall), plus tables that grade how accurate a model is.", "in": "Returns or daily P&L", "out": "Performance and risk tables", "question": "How bad was the worst drawdown, and how long did recovery take?", "uses": ["core", "exposure"], "used_by": [], "charts": ["gl_dm_matrix", "xp_model_prices", "xp_leg_jacobian", "xp_surface", "xp_surface_inverted", "xp_calibration_residuals"]}, "attribution": {"column": "risk", "name": "Explaining P&L", "does": "Breaks a day's or period's profit and loss into its causes (the stock move, the volatility move, time passing, rates) with three methods: a Greek-based estimate, step-by-step repricing, and a fair-share (Shapley) split. Anything left unexplained is shown, never hidden.", "in": "The book and the market on two dates", "out": "P&L by cause, and the unexplained remainder", "question": "We made $40k today: how much came from delta, how much from vol, how much from decay?", "uses": ["core", "data", "econometrics", "exposure", "greeks", "models", "vol"], "used_by": ["exposure", "structures", "varswaps"], "charts": ["id_power", "gl_pnl_waterfalls", "gl_fdr_size", "sign_table", "value_curve"]}, "bachelier": {"column": "portfolio", "name": "Bachelier lab (1900)", "does": "A research lab around the very first option model, from 1900, in which prices move by amounts rather than percentages. It covers replication, how long until a price first hits a level, and comparisons with Black-Scholes.", "in": "Price-model settings", "out": "Prices, hitting probabilities, comparisons with Black-Scholes", "question": "How different would option prices be if moves were in dollars, not percent?", "uses": ["core", "models"], "used_by": [], "charts": ["ba_fig1_2", "ba_fig3", "ba_fig4_6", "ba_fig5", "ba_fig7_10", "ba_fig11"]}, "calibration": {"column": "fitting", "name": "Fitting models to the market", "does": "Finds the model settings (Heston, Merton jump, SABR) that best reproduce today's option prices, shows where the fit misses, and says how confident we can be in each fitted number.", "in": "Market option quotes and the model to fit", "out": "Fitted model settings, pricing errors per quote, confidence ranges", "question": "Which Heston settings explain today's S&P smile, and how well determined are they?", "uses": ["core", "data", "models", "vol"], "used_by": ["vol"], "charts": ["gl_multistart", "cal_sabr_deltas", "xp_model_prices", "xp_leg_jacobian", "xp_surface", "xp_surface_inverted"]}, "core": {"column": "foundations", "name": "Foundations", "does": "The building blocks every other part relies on: dates and day counts, interest-rate curves and discounting, what an option or a stock position is, and a snapshot of the market at one moment.", "in": "Trade dates, expiries, interest rates, contract terms", "out": "Year fractions, discount factors, standard option and position records", "question": "How many years until this option expires, and what is a dollar paid then worth today?", "uses": [], "used_by": ["analytics", "attribution", "bachelier", "calibration", "data", "diagnostics", "distributions", "econometrics", "exposure", "greeks", "meanvar", "measures", "models", "rates", "roughvol", "statarb", "structural", "structures", "varswaps", "vol", "volforecast"], "charts": []}, "data": {"column": "foundations", "name": "Market data", "does": "Keeps option chains, price histories and portfolio holdings in one tidy, checked format, and can generate realistic made-up markets for demos and experiments.", "in": "Option quotes, price histories, holdings files", "out": "Clean option chains, return series, holdings, synthetic markets", "question": "Are these option quotes complete and consistent enough to use?", "uses": ["core", "models"], "used_by": ["attribution", "calibration", "diagnostics", "econometrics", "exposure", "measures", "models", "rates", "roughvol", "structures", "varswaps", "vol", "volforecast"], "charts": []}, "diagnostics": {"column": "fitting", "name": "Sanity checks on prices", "does": "Checks whether option prices obey the basic rules any sensible price must follow, such as upper and lower bounds and a smooth shape across strikes, and points to the quotes that break them.", "in": "An option chain", "out": "Pass or fail for each rule, and the quotes that fail", "question": "Is any quote in this chain impossible, a sign of bad data or free money?", "uses": ["core", "data", "models"], "used_by": ["structures", "vol"], "charts": ["gl_rational_bounds"]}, "distributions": {"column": "pricing", "name": "Return shapes", "does": "Alternatives to the bell curve, with fat tails, skew and jumps, and what each does to option prices and to the shape of the volatility smile.", "in": "A choice of return distribution and its settings", "out": "Probabilities, option prices and smiles under that shape", "question": "How much more is a crash put worth if big moves are more likely than the bell curve says?", "uses": ["core", "exposure", "greeks", "vol"], "used_by": ["volforecast"], "charts": ["law_price_diff", "dg_graph", "dg_d5", "dg_dashboard"]}, "econometrics": {"column": "forecasting", "name": "Statistics toolkit", "does": "The regressions and statistical tests the forecasting and research parts lean on, with error bars that stay honest when data are noisy or correlated over time.", "in": "Data series", "out": "Estimates with reliable error bars, test results", "question": "Is this relationship real, or could it be noise?", "uses": ["core", "data", "volforecast"], "used_by": ["attribution", "greeks", "meanvar", "roughvol", "statarb", "volforecast"], "charts": ["rough_fsv_m2", "rough_f_theta", "rough_m_delta", "rough_kernel_weights", "gl_garch_diagnostics", "gl_fdr_size"]}, "exposure": {"column": "risk", "name": "Portfolio risk", "does": "Adds up the Greeks of a whole book by position, underlying, structure and fund. It revalues the book under spot and volatility shocks and estimates Value-at-Risk from simulated markets.", "in": "Holdings plus a market snapshot", "out": "Exposures by group, shock tables, VaR and Expected Shortfall", "question": "What does the fund lose if the market falls 10% and volatility jumps?", "uses": ["attribution", "core", "data", "greeks", "models"], "used_by": ["analytics", "attribution", "distributions", "greeks", "measures", "structures"], "charts": ["gl_spot_vol_pnl", "gl_pnl_waterfalls", "gl_var_fan", "sign_table", "value_curve", "gl_dollar_greeks"]}, "greeks": {"column": "pricing", "name": "Sensitivities (Greeks)", "does": "Measures how an option's value moves when the market moves: delta, gamma, vega, theta and beyond. It converts them into the units a desk reads, such as dollar delta, P&L for a 1% move and value per vol point.", "in": "A priced option or a position", "out": "Greeks in raw and in desk units", "question": "If the stock drops 1% and volatility rises 2 points, roughly what happens to this position?", "uses": ["core", "econometrics", "exposure", "models", "structures"], "used_by": ["attribution", "distributions", "exposure", "measures", "models", "structural", "structures", "varswaps", "vol", "volforecast"], "charts": ["gk_atlas", "gk_helvia", "gk_timeline", "gk_shadow", "law_price_diff", "me73_figure1"]}, "meanvar": {"column": "portfolio", "name": "Portfolio construction", "does": "Markowitz mean-variance investing: the efficient frontier, the best weights for each level of risk, and how concentrated those weights are.", "in": "Expected returns and how assets move together", "out": "The efficient frontier and portfolio weights", "question": "What mix of assets gives the most return for a given risk?", "uses": ["core", "econometrics"], "used_by": [], "charts": ["payoff", "engine_smiles", "cost_curve", "cap_curves", "rough_scaling", "mc_se_ladder"]}, "measures": {"column": "fitting", "name": "Market view vs. real world", "does": "Compares what option prices imply about the future (the market's risk-adjusted view) with what actually tends to happen (the real-world view). The gap between the two is the price of insurance, such as the variance risk premium.", "in": "Option prices and price history", "out": "Implied probability curves, real-world comparisons, risk premia", "question": "How much extra are investors paying for downside protection?", "uses": ["core", "data", "exposure", "greeks", "vol"], "used_by": ["models", "varswaps", "vol", "volforecast"], "charts": ["gl_vrp_history", "vs_payoff", "vs_strip_weights", "vs_replication_error", "vs_gamma_pnl", "vs_jensen_gap"]}, "models": {"column": "pricing", "name": "Pricing engines", "does": "Puts a price on an option. It has the classic Black-Scholes formula plus trees, grids and simulation, models where prices can jump (Merton) or volatility itself moves (Heston), and early exercise for American options.", "in": "Spot price, strike, time to expiry, interest rate, volatility (or model settings)", "out": "Option price, and on request its sensitivities", "question": "What is this put worth, and do the different engines agree?", "uses": ["core", "data", "greeks", "measures", "vol"], "used_by": ["attribution", "bachelier", "calibration", "data", "diagnostics", "exposure", "greeks", "structures", "varswaps", "vol"], "charts": ["me73_figure1", "me73_figure2", "me73_figure3", "me73_figure4", "h93_fig1", "h93_fig2"]}, "rates": {"column": "fitting", "name": "Financing rates from options", "does": "Reads the interest rate the market is really charging from box spreads, a combination of four options that behaves like a loan, after screening the quotes for quality.", "in": "Option quotes at matching strikes and expiries", "out": "An implied financing-rate curve with quality flags", "question": "What borrowing rate is built into listed options right now?", "uses": ["core", "data"], "used_by": [], "charts": ["cal_sabr_deltas"]}, "roughvol": {"column": "forecasting", "name": "Rough volatility", "does": "Research on the finding that volatility moves in a jagged, 'rough' way rather than smoothly. It simulates that behaviour, measures how rough a series is and forecasts with it.", "in": "Realised-volatility history", "out": "A roughness measure and volatility forecasts", "question": "How rough is volatility, and does that help forecasting?", "uses": ["core", "data", "econometrics", "volforecast"], "used_by": [], "charts": ["rough_fsv_m2", "rough_f_theta", "rough_m_delta", "rough_kernel_weights", "gl_dm_matrix", "payoff"]}, "statarb": {"column": "portfolio", "name": "Statistical arbitrage", "does": "Finds the hidden common drivers behind many stocks, builds 'eigenportfolios' and mean-reverting spreads from them, and estimates hedge ratios.", "in": "Returns of many stocks", "out": "Common factors, trading signals, hedge ratios", "question": "Which stocks have drifted from their peers and may snap back?", "uses": ["core", "econometrics"], "used_by": [], "charts": ["gl_eigenportfolios", "payoff", "engine_smiles", "cost_curve", "cap_curves", "rough_scaling"]}, "structural": {"column": "risk", "name": "Company debt as an option", "does": "The 1973 insight that a company's shares are a call option on its assets. It values equity and debt, the credit spread a lender should charge, and warrants after dilution.", "in": "Company asset value, asset volatility, the debt owed", "out": "Equity and debt values, credit spread, warrant price", "question": "How does a firm's credit spread widen as its assets get riskier?", "uses": ["core", "greeks"], "used_by": [], "charts": ["gl_structural"]}, "structures": {"column": "risk", "name": "Buffer and cap products", "does": "Builds, prices and stress-tests the four-option package behind buffer (defined-outcome) ETFs. It solves the cap at launch, marks the package daily and shows how buffer and cap react as markets move.", "in": "Buffer terms, the outcome period, market data", "out": "Cap level, daily marks, sensitivities of the package", "question": "Given today's volatility, what cap can a 10% buffer fund offer for the year?", "uses": ["attribution", "core", "data", "diagnostics", "exposure", "greeks", "models", "vol"], "used_by": ["greeks"], "charts": ["binomial_convergence", "dynamics_smiles", "payoff", "engine_smiles", "cost_curve", "cap_curves"]}, "varswaps": {"column": "risk", "name": "Variance swaps", "does": "Prices contracts that pay on how volatile the market actually turns out to be: the fair strike from option prices, the daily mark-to-market, the hedge, and the bias that sudden jumps introduce.", "in": "An option chain and a price path", "out": "Fair strike, mark-to-market, hedging P&L", "question": "What volatility level should this variance swap be struck at?", "uses": ["attribution", "core", "data", "greeks", "measures", "models"], "used_by": [], "charts": ["gl_vs_mtm_path", "gl_jump_bias", "bs73_figure1", "bs73_hedging", "gl_fair_strike", "gl_vrp_history"]}, "vol": {"column": "pricing", "name": "Implied volatility", "does": "Turns option prices back into implied volatility, builds the full volatility surface across strikes and expiries, checks it for arbitrage, and fits the SABR smile.", "in": "Option prices across strikes and expiries", "out": "Implied vols, a smooth volatility surface, arbitrage warnings", "question": "What volatility is the market charging for each strike and expiry?", "uses": ["calibration", "core", "data", "diagnostics", "greeks", "measures", "models"], "used_by": ["attribution", "calibration", "distributions", "measures", "models", "structures"], "charts": ["gl_surface_3d", "gl_sabr_risk", "gl_sabr_smile", "h93_fig1", "h93_fig2", "h93_fig3"]}, "volforecast": {"column": "forecasting", "name": "Volatility forecasting", "does": "Forecasts future volatility from price history (EWMA, GARCH and related models), scores the forecasts fairly against what happened, and connects them to the volatility implied by option prices.", "in": "Return history", "out": "Volatility forecasts, accuracy scores, forecast comparisons", "question": "Which model would have forecast last year's volatility best?", "uses": ["core", "data", "distributions", "econometrics", "greeks", "measures"], "used_by": ["econometrics", "roughvol"], "charts": ["gl_mincer_zarnowitz", "gl_rolling_losses", "vf_paths", "vf_term_structure", "vf_nic", "vf_forecast_value"]}}, "charts": {"gl_dm_matrix": {"title": "Diebold-Mariano matrix and QLIKE / MSE loss table", "tab": "P-measure volatility"}, "xp_model_prices": {"title": "One option, five engines: errors against the closed form", "tab": "Pricing, implied vol and Greeks"}, "xp_leg_jacobian": {"title": "Leg-bump Jacobian of the cap", "tab": "Exposure, attribution and defined outcome"}, "xp_surface": {"title": "Implied-vol surface slices and total variance, arbitrage-checked", "tab": "Q calibration and Monte Carlo"}, "xp_surface_inverted": {"title": "An inverted term structure: the calendar-arbitrage finding", "tab": "Q calibration and Monte Carlo"}, "xp_calibration_residuals": {"title": "Heston calibration residuals by expiry and strike", "tab": "Q calibration and Monte Carlo"}, "id_power": {"title": "Greek identification: power by sample size", "tab": "Reference replications and labs"}, "gl_pnl_waterfalls": {"title": "P&L attribution three ways: Taylor, step-wise and Shapley", "tab": "Exposure, attribution and defined outcome"}, "gl_fdr_size": {"title": "False discovery rate (Benjamini-Hochberg) and test size under the null", "tab": "Reference replications and labs"}, "sign_table": {"title": "Greek sign table across moneyness and maturity", "tab": "Pricing, implied vol and Greeks"}, "value_curve": {"title": "Option value, delta and gamma across spot", "tab": "Pricing, implied vol and Greeks"}, "ba_fig1_2": {"title": "Bachelier: forward carry (Figures 1-2)", "tab": "Reference replications and labs"}, "ba_fig3": {"title": "Bachelier: forward payoff (Figure 3)", "tab": "Reference replications and labs"}, "ba_fig4_6": {"title": "Bachelier: prime payoffs (Figures 4-6)", "tab": "Reference replications and labs"}, "ba_fig5": {"title": "Bachelier: prime density (Figure 5)", "tab": "Reference replications and labs"}, "ba_fig7_10": {"title": "Bachelier: combinations (Figures 7-10)", "tab": "Reference replications and labs"}, "ba_fig11": {"title": "Bachelier: absorbed density (Figure 11)", "tab": "Reference replications and labs"}, "gl_multistart": {"title": "Latin-hypercube multistart spread of a SABR calibration", "tab": "Q calibration and Monte Carlo"}, "cal_sabr_deltas": {"title": "SABR deltas (Bartlett vs Hagan)", "tab": "Q calibration and Monte Carlo"}, "gl_rational_bounds": {"title": "No-arbitrage bounds check of an option chain (dlab.diagnostics)", "tab": "Model-free variance, Merton-73, BS-73"}, "law_price_diff": {"title": "Non-Gaussian law prices minus Black-Scholes", "tab": "Pricing, implied vol and Greeks"}, "dg_graph": {"title": "Distribution relationship graph", "tab": "Reference replications and labs"}, "dg_d5": {"title": "Lattice convergence envelope (D5)", "tab": "Reference replications and labs"}, "dg_dashboard": {"title": "Distributions dashboard", "tab": "Reference replications and labs"}, "rough_fsv_m2": {"title": "Rough volatility: second moment of increments", "tab": "P-measure volatility"}, "rough_f_theta": {"title": "Rough volatility: f(theta)", "tab": "P-measure volatility"}, "rough_m_delta": {"title": "Rough volatility: m(q, Delta)", "tab": "P-measure volatility"}, "rough_kernel_weights": {"title": "Rough volatility: forecast kernel weights", "tab": "P-measure volatility"}, "gl_garch_diagnostics": {"title": "GARCH(1,1) fit diagnostics: residuals, QQ, ACF, parameters", "tab": "P-measure volatility"}, "gl_spot_vol_pnl": {"title": "Spot x vol P&L grid of a book, with the Taylor error", "tab": "Exposure, attribution and defined outcome"}, "gl_var_fan": {"title": "VaR fan of a book from the P-scenario sample", "tab": "Reference replications and labs"}, "gl_dollar_greeks": {"title": "Dollar Greeks by underlying, structure and fund", "tab": "Exposure, attribution and defined outcome"}, "gk_atlas": {"title": "Greek atlas to third order (small multiples)", "tab": "Pricing, implied vol and Greeks"}, "gk_helvia": {"title": "Position Greeks near expiry (Helvia trio)", "tab": "Pricing, implied vol and Greeks"}, "gk_timeline": {"title": "Greek regime timeline to expiry", "tab": "Pricing, implied vol and Greeks"}, "gk_shadow": {"title": "Shadow Greeks under a spot-vol beta", "tab": "Pricing, implied vol and Greeks"}, "me73_figure1": {"title": "Merton (1973) Figure 1", "tab": "Model-free variance, Merton-73, BS-73"}, "payoff": {"title": "Defined-outcome payoff with the corrected bounds (ERRATA DO-04)", "tab": "Exposure, attribution and defined outcome"}, "engine_smiles": {"title": "Cap across pricing engines", "tab": "Exposure, attribution and defined outcome"}, "cost_curve": {"title": "Package cost against the plug strike", "tab": "Exposure, attribution and defined outcome"}, "cap_curves": {"title": "Cap against ATM vol and skew slope", "tab": "Exposure, attribution and defined outcome"}, "rough_scaling": {"title": "Rough volatility: scaling of log-vol increments (H estimate)", "tab": "P-measure volatility"}, "mc_se_ladder": {"title": "Monte Carlo standard-error ladder by control variate", "tab": "Q calibration and Monte Carlo"}, "gl_vrp_history": {"title": "Variance risk premium history: model-free implied against realised", "tab": "Reference replications and labs"}, "vs_payoff": {"title": "Variance-swap payoff", "tab": "Model-free variance, Merton-73, BS-73"}, "vs_strip_weights": {"title": "MFIV strip weights and contributions per strike", "tab": "Model-free variance, Merton-73, BS-73"}, "vs_replication_error": {"title": "Replication error: truncation vs discretisation", "tab": "Model-free variance, Merton-73, BS-73"}, "vs_gamma_pnl": {"title": "Delta-hedged variance-swap P&L distribution", "tab": "Model-free variance, Merton-73, BS-73"}, "vs_jensen_gap": {"title": "Vol-swap convexity (Jensen gap)", "tab": "Model-free variance, Merton-73, BS-73"}, "me73_figure2": {"title": "Merton (1973) Figure 2", "tab": "Model-free variance, Merton-73, BS-73"}, "me73_figure3": {"title": "Merton (1973) Figure 3 (American, CRR)", "tab": "Model-free variance, Merton-73, BS-73"}, "me73_figure4": {"title": "Merton (1973) Figure 4", "tab": "Model-free variance, Merton-73, BS-73"}, "h93_fig1": {"title": "Heston (1993) Figure 1: densities", "tab": "Reference replications and labs"}, "h93_fig2": {"title": "Heston (1993) Figure 2", "tab": "Reference replications and labs"}, "gl_eigenportfolios": {"title": "Eigenportfolio weights and explained variance", "tab": "Reference replications and labs"}, "gl_structural": {"title": "Structural credit spreads and warrant dilution (Black-Scholes 1973)", "tab": "Model-free variance, Merton-73, BS-73"}, "binomial_convergence": {"title": "Binomial convergence (CRR vs Leisen-Reimer)", "tab": "Exposure, attribution and defined outcome"}, "dynamics_smiles": {"title": "Smiles of the BS, Merton and Heston engines", "tab": "Exposure, attribution and defined outcome"}, "gl_vs_mtm_path": {"title": "Variance-swap mark-to-market along a path", "tab": "Model-free variance, Merton-73, BS-73"}, "gl_jump_bias": {"title": "Jump bias of the variance-swap replication (Merton jumps)", "tab": "Model-free variance, Merton-73, BS-73"}, "bs73_figure1": {"title": "Black-Scholes (1973) Figure 1", "tab": "Model-free variance, Merton-73, BS-73"}, "bs73_hedging": {"title": "Discrete-hedging error against rebalancing frequency", "tab": "Model-free variance, Merton-73, BS-73"}, "gl_fair_strike": {"title": "Fair variance strike against realised variance", "tab": "Model-free variance, Merton-73, BS-73"}, "gl_surface_3d": {"title": "Implied-vol surface in 3-D", "tab": "Q calibration and Monte Carlo"}, "gl_sabr_risk": {"title": "SABR risk bars: delta, vega and parameter sensitivities", "tab": "Q calibration and Monte Carlo"}, "gl_sabr_smile": {"title": "SABR smile from raw parameters (Hagan)", "tab": "Q calibration and Monte Carlo"}, "h93_fig3": {"title": "Heston (1993) Figure 3: smiles", "tab": "Reference replications and labs"}, "gl_mincer_zarnowitz": {"title": "Mincer-Zarnowitz regression of realised on forecast variance", "tab": "P-measure volatility"}, "gl_rolling_losses": {"title": "Rolling-origin QLIKE losses of volatility forecasters", "tab": "P-measure volatility"}, "vf_paths": {"title": "GARCH-family conditional volatility paths", "tab": "P-measure volatility"}, "vf_term_structure": {"title": "Forecast term structure of total variance", "tab": "P-measure volatility"}, "vf_nic": {"title": "News-impact curves", "tab": "P-measure volatility"}, "vf_forecast_value": {"title": "Value of a volatility forecast", "tab": "P-measure volatility"}}, "n_panels": 89};
+const cols = document.getElementById("cols"), svg = document.getElementById("edges"), map = document.getElementById("map");
+const detail = document.getElementById("detail");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const label = (n) => (n === "measures" ? "dlab.measures" : "dlab." + n);
+const nodes = {};
+for (const c of D.columns) {
+  const col = document.createElement("div");
+  col.className = "col";
+  col.innerHTML = `<h2>${esc(c.title)}</h2><p>${esc(c.blurb)}</p>`;
+  for (const [n, p] of Object.entries(D.parts).filter(([, p]) => p.column === c.id)) {
+    const b = document.createElement("button");
+    b.className = "node"; b.type = "button"; b.id = "n-" + n;
+    b.innerHTML = `<b>${esc(p.name)}</b><code>${esc(label(n))}</code>`;
+    b.addEventListener("click", () => { location.hash = n; });
+    col.appendChild(b); nodes[n] = b;
+  }
+  cols.appendChild(col);
+}
+const order = Object.fromEntries(D.columns.map((c, i) => [c.id, i]));
+function drawEdges(sel) {
+  const box = map.getBoundingClientRect(), sx = map.scrollLeft;
+  svg.setAttribute("width", cols.scrollWidth); svg.setAttribute("height", cols.scrollHeight);
+  const parts = [];
+  for (const [b, p] of Object.entries(D.parts)) for (const a of p.uses) {
+    const ra = nodes[a].getBoundingClientRect(), rb = nodes[b].getBoundingClientRect();
+    const ax = ra.right - box.left + sx, ay = ra.top + ra.height / 2 - box.top;
+    const bx = rb.left - box.left + sx, by = rb.top + rb.height / 2 - box.top;
+    let d;
+    if (order[D.parts[a].column] < order[D.parts[b].column]) {
+      const k = Math.max(30, (bx - ax) * 0.45);
+      d = `M${ax},${ay} C${ax + k},${ay} ${bx - k},${by} ${bx},${by}`;
+    } else {  // same column or flowing back: a loop on the left side
+      const lx = Math.min(ra.left, rb.left) - box.left + sx, k = 26;
+      d = `M${lx},${ay} C${lx - k},${ay} ${lx - k},${by} ${lx},${by}`;
+    }
+    const cls = sel && b === sel ? "up" : sel && a === sel ? "down" : "";
+    parts.push(`<path d="${d}" class="${cls}"/>`);
+  }
+  // highlighted paths last, so they draw on top
+  parts.sort((x, y) => (x.includes('class=""') ? 0 : 1) - (y.includes('class=""') ? 0 : 1));
+  svg.innerHTML = parts.join("");
+}
+function chips(list, cls) {
+  if (!list.length) return `<span class="none">nothing</span>`;
+  return `<div class="chips">${list.map((n) => `<button class="chip ${cls}" type="button" data-n="${n}">${esc(D.parts[n].name)}</button>`).join("")}</div>`;
+}
+function show(n) {
+  if (!D.parts[n]) n = "calibration";
+  const p = D.parts[n];
+  for (const [m, b] of Object.entries(nodes)) {
+    b.classList.toggle("sel", m === n);
+    b.classList.toggle("up", p.uses.includes(m));
+    b.classList.toggle("down", p.used_by.includes(m));
+    b.setAttribute("aria-pressed", m === n ? "true" : "false");
+  }
+  map.classList.add("focus");
+  drawEdges(n);
+  const charts = p.charts.length
+    ? `<div class="grid">${p.charts.map((c) => `<button class="card" type="button" data-c="${c}"><img loading="lazy" src="img/${c}.png" alt="${esc(D.charts[c].title)}"><span>${esc(D.charts[c].title)}<small>Dashboard tab: ${esc(D.charts[c].tab)}</small></span></button>`).join("")}</div>`
+    : `<p class="none">Every other part is built on this one, so its work shows up inside all ${D.n_panels} dashboard charts rather than in charts of its own.</p>`;
+  detail.innerHTML = `
+    <div class="head"><h3>${esc(p.name)}</h3><code>${esc(label(n))}</code></div>
+    <p class="does">${esc(p.does)}</p>
+    <div class="facts">
+      <div class="fact"><h4>You give it</h4><p>${esc(p.in)}</p></div>
+      <div class="fact"><h4>You get back</h4><p>${esc(p.out)}</p></div>
+      <div class="fact"><h4>A question it answers</h4><p>${esc(p.question)}</p></div>
+      <div class="fact"><h4 style="color:var(--up)">Draws on</h4>${chips(p.uses, "up")}</div>
+      <div class="fact"><h4 style="color:var(--down)">Feeds</h4>${chips(p.used_by, "down")}</div>
+    </div>
+    <div class="charts"><h4>What it looks like</h4>${charts}</div>`;
+  detail.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => { location.hash = c.dataset.n; }));
+  detail.querySelectorAll(".card").forEach((c) => c.addEventListener("click", () => zoom(c.dataset.c)));
+}
+const dlg = document.getElementById("zoom");
+function zoom(c) {
+  document.getElementById("zimg").src = `img/${c}.png`;
+  document.getElementById("zimg").alt = D.charts[c].title;
+  document.getElementById("zcap").textContent = `${D.charts[c].title} (dashboard tab: ${D.charts[c].tab})`;
+  if (dlg.showModal) dlg.showModal();
+}
+document.getElementById("zclose").addEventListener("click", () => dlg.close());
+dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+const route = () => show(location.hash.slice(1) || "calibration");
+window.addEventListener("hashchange", route);
+window.addEventListener("resize", () => drawEdges(location.hash.slice(1) || "calibration"));
+map.addEventListener("scroll", () => drawEdges(location.hash.slice(1) || "calibration"));
+document.getElementById("foot").textContent =
+  `The boxes and arrows are read from the code itself: an arrow from one box to another means the second uses the first. ` +
+  `Charts come from the live dashboard (${D.n_panels} charts in all, notebooks/dlab_dashboard.ipynb), drawn here at their default settings with example data.`;
+route();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(route);
+</script>
