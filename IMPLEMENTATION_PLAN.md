@@ -31,7 +31,8 @@ Work after Phase 8 is organised in milestones, one folder each under `docs/miles
 `docs/milestones/README.md`). A milestone has its own owner-approved `PLAN.md`; it is not a plan phase and gets no
 row in the tracker above. **M02 Visualization** (branch `viz/m02-visualization`, plan
 `docs/milestones/M02_visualization/PLAN.md`, approved 2026-11-30): built, v0.10.0; card
-`docs/milestones/M02_visualization/MILESTONE.md`; merge to `master` awaits the owner.
+`docs/milestones/M02_visualization/MILESTONE.md`; merged to `master`. **M03 Complete the visualization** (branch
+`viz/m03-visualization-complete`): built, v0.11.0; card `docs/milestones/M03_visualization-complete/MILESTONE.md`.
 
 ## Context
 
