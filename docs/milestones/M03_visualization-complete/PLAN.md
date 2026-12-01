@@ -59,9 +59,11 @@ If an existing builder already draws a chart, it is registered instead of rebuil
 | WP1 | This plan, the card, the index row |
 | WP2 | Charts 1–20, built in parallel, one file and one test file each |
 | WP3 | Integration: `gallery.py`, registry panels, import pins, notebook (book builder), HTML export script, `docs/visualization.md`, coverage test (every package has a panel) |
+| WP3b | **Library map** (owner request 2026-12-01): a plain-language page of the architecture and data flow. Click any part of the library (e.g. `dlab.calibration`) to see what it does in everyday words, what goes in and comes out, which parts it uses and which use it, and pictures of its dashboard charts. No governance content (no test counts, stages, traceability, errata, specs, chat history or "first shipped"). Published as a private claude.ai page with a link; the generator lives in `tools/library_map/` and rebuilds from the code |
 | WP4 | Close-out: both suites, scans, snapshot, version 0.11.0, CHANGELOG, TRACEABILITY, card; merge only on the owner's yes |
 
 ## Verification
 
 Both full suites green (numpy 2.x and the 1.26 floor); `trace_check`, hygiene scan and figure manifest green;
-dashboard runs headless; a coverage test proves every `src/dlab` package is named by at least one panel.
+dashboard runs headless; a coverage test proves every `src/dlab` package is named by at least one panel; the
+library map opens from its link and every package on it has a plain-language description and its charts.
