@@ -353,7 +353,7 @@ def test_sa_g5_alignment_recovers_permutation_and_signs(planted77):
     assert_close(a["signs"], sg[a["order"]], rtol=1e-15)
     assert_close(a["aligned"], V, atol=1e-15, label="aligned == previous")
     same = O.align_eigenvectors(V, V)
-    assert_close(same["overlaps"], 1.0, atol=1e-15)
+    assert_close(same["overlaps"], 1.0, atol=1e-14)  # |v.v| of unit eigenvectors: Linux CI 1.7e-15 below 1
     assert tuple(same["order"]) == (0, 1, 2)
     assert_close(same["signs"], 1.0, rtol=1e-15)
 

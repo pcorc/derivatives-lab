@@ -216,7 +216,8 @@ def test_fdm_boundary_vs_kim_ie(fdm801):
         assert abs(curve["S_star"][i] - ref) <= 2.0 * dx * curve["S_star"][i], (tau, curve["S_star"][i], ref)
     fin = np.isfinite(curve["S_star"])
     assert_close(curve["node_spacing"][fin], curve["S_star"][fin] * dx, rtol=1e-15)
-    assert_close(fdm801.price, 9.869463342011077, rtol=1e-15, label="pre-edit price")
+    # pinned on Windows; a different BLAS / libm moves the last digits (Linux CI: within 1e-14 relative)
+    assert_close(fdm801.price, 9.869463342011077, rtol=1e-12, label="pre-edit price")
 
 
 def test_fdm_boundary_monotone_with_one_dx_slack(fdm801):
@@ -260,7 +261,7 @@ def test_no_early_exercise_put_r0_fdm_and_call_q0_both_engines():
         assert res.diagnostics["exercise_boundary_curve"] is None
         assert res.diagnostics["boundary_at_valuation"] is None
         assert res.diagnostics["boundary_note"] == GATE_NOTE
-        assert_close(res.price, pinned, rtol=1e-15)
+        assert_close(res.price, pinned, rtol=1e-12)  # Linux CI: 1.3e-15 relative off the Windows pin
 
 
 @pytest.mark.parametrize("r, q, right", [(-0.02, -0.01, "put"), (-0.02, -0.03, "call"),

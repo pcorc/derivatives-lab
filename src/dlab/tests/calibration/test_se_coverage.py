@@ -80,7 +80,9 @@ def test_harness_matches_the_oracle_recipe_on_two_seeds_vega_weights():
         rf = oc.residual_function(f, iv, v / v.sum(), "iv")
         fit = oc.fit_reference(rf, list(X0.values()), oc.MERTON_LB, oc.MERTON_UB)
         rep = oc.se_report(rf, fit["x"], oc.MERTON_LB, oc.MERTON_UB, fit["active_mask"])
-        assert_close(est[i], fit["x"], rtol=1e-5)
+        # two least-squares solves of the same problem stop at the optimizer tolerance, not at
+        # roundoff: 1.7e-5 relative apart on Linux CI (numpy 1.26), well inside the SEs compared below
+        assert_close(est[i], fit["x"], rtol=1e-4)
         assert_close(cl[i], rep["classical"], rtol=1e-4)
         assert_close(hc[i], rep["hc1"], rtol=1e-4)
 

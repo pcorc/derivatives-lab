@@ -844,6 +844,13 @@ ROUNDOFF_BOUNDS: Mapping[tuple[str, str], float] = MappingProxyType({
 #: (rtol, atol) for values whose last digits carry second-difference or optimizer roundoff
 GOLDEN_TOLERANCES: Mapping[tuple[str, str], tuple[float, float]] = MappingProxyType({
     ("SF-G5", "k_min"): (0.0, 1e-8),                 # bounded Brent on a flat minimum
+    # SF-G3 biases are 400-seed means of fit errors (~1e-4, so cancellation): summation order differs across
+    # BLAS builds, Linux CI up to 1.1e-10 relative
+    ("SF-G3", "bias_F_ols"): (1e-9, 1e-15),
+    ("SF-G3", "bias_F_atm10"): (1e-9, 1e-15),
+    ("SF-G3", "bias_F_wls_spread"): (1e-9, 1e-15),
+    ("SF-G3", "bias_F_known_df_wls"): (1e-9, 1e-15),
+    ("SF-G3", "bias_F_known_df_equal"): (1e-9, 1e-15),
     ("SF-G5", "g_min"): (1e-11, 0.0),
     ("SF-G5", "fd_density_K_at_k"): (1e-7, 0.0),      # eps c / h^2 ~ 1e-8 relative
     # SF-G6 / SF-G8 rest on the fixed-node GL Lewis pricer: its prices carry ~1e-13 absolute

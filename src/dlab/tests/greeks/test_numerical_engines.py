@@ -37,7 +37,8 @@ def _check(g, ref, tols, label):
 #   FDM:     delta 1.1e-4, gamma 4.8e-5, vega 0.13 (0.45%), theta 3.1e-2 (0.7%), rho 1.8e-3,
 #            epsilon 1.5e-3 -- vega / theta re-solve on a domain whose half-width moves with
 #            sigma sqrt(T) (finite_difference.price exposes no way to freeze it)
-TOL_LR = {"delta": (5e-7, 0), "gamma": (3e-6, 0), "vega": (5e-5, 0), "theta": (1e-5, 0),
+# LR gamma is a finite difference of lattice prices: Linux CI measures 3.3e-6 at T 0.25 (Windows 7.6e-7)
+TOL_LR = {"delta": (5e-7, 0), "gamma": (1e-5, 0), "vega": (5e-5, 0), "theta": (1e-5, 0),
           "rho": (5e-5, 0), "epsilon": (5e-5, 0)}
 TOL_FD = {"delta": (3.5e-4, 0), "gamma": (1.5e-4, 0), "vega": (0.4, 0), "theta": (0.1, 0),
           "rho": (6e-3, 0), "epsilon": (5e-3, 0)}

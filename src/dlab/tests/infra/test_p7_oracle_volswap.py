@@ -450,9 +450,12 @@ def _cmp_leaf(gid, key, new, old):
         return
     if gid == "VC-G9" and abs(old) < 1e-6:
         assert_close(new, old, atol=1e-13, label=f"{gid} {key}")      # contract Appendix C F12
+    elif gid == "VC-G9":
+        assert_close(new, old, rtol=1e-9, atol=1e-15, label=f"{gid} {key}")  # quadrature: Linux CI 1.7e-10
     elif gid == "VC-G2" and "leading_coef" in key:
-        # Cauchy-FFT cumulant combination with cancellation: 1.6e-9 relative between numpy 1.26 and 2.5
-        assert_close(new, old, rtol=1e-8, label=f"{gid} {key}")
+        # Cauchy-FFT cumulant combination with cancellation: 1.6e-9 relative between numpy 1.26 and 2.5 on
+        # Windows, 2.0e-7 on Linux CI (pocketfft rounding differs with the SIMD path)
+        assert_close(new, old, rtol=1e-6, label=f"{gid} {key}")
     elif gid == "VC-G2" and "max_bl_minus_exact" in key:
         assert_close(new, old, atol=2e-12, label=f"{gid} {key}")      # differences of O(20) quadratures
     else:
@@ -482,8 +485,8 @@ def test_vc_g2_base_row_recomputes_without_the_sign_grid():
         assert_close(r["sd_over_mean"], st["sd_over_mean"][i], rtol=1e-11)
         assert r["taylor_unreliable"] == st["taylor_unreliable"][i]
     assert_close(O.bl_leading_coefficient(kappa=1.0, theta=0.04, v0=0.09, T=0.25),
-                 st["leading_coef_k1_v0.09_T0.25"], rtol=1e-8)
-    assert_close(O.bl_leading_coefficient(**BASE), st["leading_coef_k2_v0.04_T1"], rtol=1e-8)
+                 st["leading_coef_k1_v0.09_T0.25"], rtol=1e-6)  # see _cmp_leaf: FFT cancellation
+    assert_close(O.bl_leading_coefficient(**BASE), st["leading_coef_k2_v0.04_T1"], rtol=1e-6)
     worst = st["max_bl_minus_exact_per_cell"]
     assert max(worst) < 1e-7 and sum(w > 0 for w in worst) == 1
     assert O.VC_G2_SIGN_GRID[int(np.argmax(worst))] == (1.0, 0.04, 0.09, 0.25)

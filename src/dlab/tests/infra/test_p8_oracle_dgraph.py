@@ -505,6 +505,9 @@ def _cmp_leaf(gid, key, new, old):
     if gid == "DG-G4" and key.startswith(CONTINUOUS_LIMIT_KEYS):
         # scipy beta / gamma / t / F cdfs differ by ~1e-13 between scipy 1.11 and 1.18 (edge 29, k 1000: 7.7e-14)
         assert_close(new, old, rtol=1e-11, atol=1e-13, label=f"{gid} {key}")
+    elif gid == "DG-G6" and "lr_err" in key:
+        # lattice error = price (~10) minus Black-Scholes: one ulp of the prices is 5e-11 of a 3.4e-5 error
+        assert_close(new, old, rtol=1e-9, atol=1e-15, label=f"{gid} {key}")
     else:
         assert_close(new, old, rtol=1e-11, atol=1e-15, label=f"{gid} {key}")
 
