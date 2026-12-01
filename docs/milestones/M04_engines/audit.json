@@ -1,0 +1,162 @@
+{
+ "commits": 43,
+ "head": "56873a1",
+ "head_subject": "M04: extend two heston.price_mc signature pins append-only (scheme, martingale_correction)",
+ "version": "0.12.0",
+ "spec_files": 12,
+ "spec_registers": 11,
+ "components": 229,
+ "errata": 321,
+ "errata_stated": 321,
+ "errata_closed": 312,
+ "errata_in_code": 305,
+ "trace_rows": 317,
+ "trace_status": {
+  "implemented": 291,
+  "partial": 7,
+  "deferred": 17,
+  "moved": 1,
+  "owner-gated": 1
+ },
+ "trace_tags": {
+  "M": 189,
+  "R-approx": 19,
+  "R-exact": 31,
+  "INFRA": 50,
+  "X": 22,
+  "H": 6
+ },
+ "src_files": 208,
+ "src_loc": 95590,
+ "packages": 25,
+ "public_names": 2263,
+ "test_files": 735,
+ "test_loc": 155427,
+ "test_funcs": 7987,
+ "suite_passed": 22775,
+ "chats": 12,
+ "figures": 102,
+ "notebooks": 19,
+ "numpy": [
+  "1.26.4",
+  "2.5.5"
+ ],
+ "generated": "2026-12-01 22:53 UTC",
+ "rev": "56873a1",
+ "data_commit": "56873a1",
+ "tool_commit": "28ad014",
+ "phases": [
+  {
+   "id": "pre",
+   "state": "complete",
+   "version": "0.1.0",
+   "commit": "70101d3",
+   "passed": 43,
+   "passed_floor": null
+  },
+  {
+   "id": "0",
+   "state": "complete",
+   "version": null,
+   "commit": "4414b2d",
+   "passed": 53,
+   "passed_floor": null
+  },
+  {
+   "id": "1",
+   "state": "complete",
+   "version": "0.2.0",
+   "commit": "f7891ae",
+   "passed": 1115,
+   "passed_floor": null
+  },
+  {
+   "id": "2",
+   "state": "complete",
+   "version": "0.3.0",
+   "commit": "5c5f8a6",
+   "passed": 4494,
+   "passed_floor": null
+  },
+  {
+   "id": "3",
+   "state": "complete",
+   "version": "0.4.0",
+   "commit": "e7113ce",
+   "passed": 6140,
+   "passed_floor": 6104
+  },
+  {
+   "id": "4",
+   "state": "complete",
+   "version": "0.5.0",
+   "commit": "b47adc6",
+   "passed": 7345,
+   "passed_floor": 7267
+  },
+  {
+   "id": "5",
+   "state": "complete",
+   "version": "0.6.0",
+   "commit": "2cc035c",
+   "passed": 10293,
+   "passed_floor": 10161
+  },
+  {
+   "id": "6",
+   "state": "complete",
+   "version": "0.7.0",
+   "commit": "38b665b",
+   "passed": 15465,
+   "passed_floor": 15116
+  },
+  {
+   "id": "7",
+   "state": "complete",
+   "version": "0.8.0",
+   "commit": "15e29e9",
+   "passed": 18618,
+   "passed_floor": 18237
+  },
+  {
+   "id": "8",
+   "state": "complete",
+   "version": "0.9.0",
+   "commit": "dc42681",
+   "passed": 22077,
+   "passed_floor": 21573
+  },
+  {
+   "id": "post",
+   "state": "complete",
+   "version": null,
+   "commit": null,
+   "passed": null,
+   "passed_floor": null
+  },
+  {
+   "id": "M02",
+   "state": "complete",
+   "version": "0.10.0",
+   "commit": "a908968",
+   "passed": 22284,
+   "passed_floor": 21666
+  },
+  {
+   "id": "M03",
+   "state": "complete",
+   "version": "0.11.0",
+   "commit": "1f3574f",
+   "passed": 22775,
+   "passed_floor": 22087
+  },
+  {
+   "id": "M04",
+   "state": "in progress",
+   "version": null,
+   "commit": null,
+   "passed": null,
+   "passed_floor": null
+  }
+ ]
+}

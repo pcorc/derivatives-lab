@@ -20,6 +20,9 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 > **Milestone M03 (2026-12-01, v0.11.0): complete the visualization.** Every deferred chart (`dlab.viz.gallery`),
 > a panel for every package, a book builder, a static HTML export and the plain-language library map; see
 > `docs/milestones/M03_visualization-complete/`.
+>
+> **Milestone M04 (2026-12-01, v0.12.0): American and stochastic-volatility engines.** Bjerksund-Stensland 2002,
+> PSOR, Longstaff-Schwartz, Heston QE and Bates, with comparison charts; see `docs/milestones/M04_engines/`.
 
 ## Phase 0 — Knowledge base (✅ this commit)
 - Master study document for the 7 core option pricing models, with code-level reviews of all reference implementations and a bug catalog.

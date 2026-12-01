@@ -15,6 +15,9 @@ A living knowledge base + Python library (`dlab`) for derivatives quant work —
 > `dlab.analytics` and the build story `tools/quant_story/`; M03 completes the charts (89 panels, every package
 > shown), a book builder, a static export and a plain-language library map (`tools/library_map/`). Start with
 > `docs/visualization.md`.
+>
+> **Milestone M04, American and stochastic-volatility engines (v0.12.0).** Bjerksund-Stensland 2002, PSOR,
+> Longstaff-Schwartz, the Heston QE scheme and the Bates model, with two comparison charts (91 panels).
 
 ```
 derivatives-lab/
@@ -141,7 +144,7 @@ derivatives-lab/
 ├── tools/hygiene_scan.py            ← M02: no local paths, e-mail addresses or chat links in tracked files
 ├── tools/quant_story/               ← M02: the build story (extractor + page); snapshots in docs/milestones/
 ├── docs/milestones/                 ← one folder per milestone: card, brief, plan, build-story snapshot
-├── pyproject.toml                   ← dlab 0.11.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── pyproject.toml                   ← dlab 0.12.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]; [stats] = statsmodels +
 │                                       arch as test oracles only (marker stats_oracle), never imported
 │                                       by the library

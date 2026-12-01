@@ -1,6 +1,10 @@
 # CHANGELOG — derivatives-lab
 
-## Unreleased — Milestone M04: American and stochastic-volatility engines (branch `models/m04-engines`)
+## 2026-12-01 — Milestone M04: American and stochastic-volatility engines, v0.12.0 (branch `models/m04-engines`)
+
+Suite at close: numpy 2.x (Python 3.12) 23,171 passed, 8 skipped, 0 failed; numpy 1.26 floor (Python 3.11) 22,477 passed, 104 skipped, 0 failed.
+Two further signature pins of `heston.price_mc` (`test_p2_engines_a2`, `test_price_grid`) were extended append-only
+for the new keyword-only `scheme` and `martingale_correction`.
 
 Plan: `docs/milestones/M04_engines/PLAN.md` (the owner asked for the next milestone of Claude's choosing, 2026-12-01).
 Each engine was built test-first by one agent and then reviewed by a second, independent one; every defect the
