@@ -9,7 +9,9 @@ Central differences on n_space nodes (odd, so ln S sits on the centre node) give
 weights a = sigma^2/(2dx^2) - nu/(2dx), b = -sigma^2/dx^2 - r, c = sigma^2/(2dx^2) + nu/(2dx).
 theta-family stepping in tau: 0 explicit, 1 fully implicit, 0.5 Crank-Nicolson (default) with
 Rannacher start-up (first two steps implicit) to damp the payoff-kink oscillation. American exercise
-by projection V = max(V, intrinsic) after each step.
+by projection V = max(V, intrinsic) after each step (default, ``american_solver="projection"``), or
+(M04, catalog MS.C14) by projected SOR on each step's linear complementarity problem
+(``american_solver="psor"``; section "American LCP by PSOR" below).
 - Cell Peclet number Pe = |nu| dx / sigma^2. a, c >= 0 (no negative off-diagonal weight) iff
   Pe <= 1 (the classical "cell Reynolds number <= 2" for D = sigma^2/2).
 - Domain: half-width L = max(5 sigma sqrt(T), max_K |ln(K/S)| + 3 sigma sqrt(T)) around ln S
@@ -127,6 +129,14 @@ IMPLEMENTATION_PLAN §1.2 (BC at calendar time, explicit garbage, clipped bumps 
 contract §0, §1, §9). Phase 5 diagnostics: interface contract §7.4 (decisions M8, M11),
 SPEC_MERTON_1973 §3.6 (Eqs. 44a/44b/45), §4 Fig. 3, catalog ME.C11, ME.C18; ERRATA ME-02 (and its
 Phase 5 clarification: the automatic grid at long maturity), ME-26 (gate).
+PSOR (M04): specs/COMPONENT_CATALOG MS.C14; Cryer (1971), SIAM J. Control 9(3),
+"The solution of a quadratic programming problem using systematic overrelaxation" (projected
+SOR for the LCP); Wilmott, Howison & Dewynne (1995), The Mathematics of Financial Derivatives,
+ch. 9 (American LCP, PSOR); Young (1971) (optimal SOR factor for consistently ordered
+matrices); Forsyth & Vetzal (2002), SIAM J. Sci. Comput. 23(6) (projection vs exact LCP,
+convergence order of CN American); Reisinger & Whitley (2014), IMA J. Numer. Anal. 34(3)
+(order reduction of uniform-step CN at the expiry free boundary). No ERRATA ids apply (the
+catalog card states no equations).
 
 Limitations:
 - Central differencing in x is not monotone for 1 < Pe <= 3 (flagged; measured errors up to ~8%
@@ -150,7 +160,8 @@ Limitations:
   within the drift footprint; otherwise the wall value is the deterministic (sigma = 0) American
   value, which omits the wall's own sigma-premium. Band exercise regions (r < 0 puts with q < r,
   q < 0 calls with r < q) are not specially handled. American exercise by projection is first
-  order in dt near the free boundary (PSOR is Phase 4).
+  order in dt near the free boundary; ``american_solver="psor"`` removes that splitting error
+  (section "American LCP by PSOR").
 - One grid per strike chain: L covers the farthest strike, so each strike's price (and error)
   depends on the other strikes in the call (ATM S = K = 100, T = 1, r = 5%, sigma = 20%:
   10.44997 alone, 10.44829 in a chain with K = 1000 on the default grid, 583 nodes (10.44579 on
@@ -207,6 +218,49 @@ Limitations:
   engine): +15% to +19% on the automatic 401 x 200 grid, +14% to +17% at 801 x 2000, +10% to
   +15% at 1601 x 8000 (the reviewer measured +37% there with the full in-the-money scan);
   contract target <= 25%.
+
+American LCP by PSOR (M04, catalog MS.C14; ``american_solver="psor"``)
+- Each step solves the linear complementarity problem on the interior nodes
+    M v >= f,   v >= g,   (M v - f)'(v - g) = 0,   M = I - th dt A (tridiagonal),
+  f = (I + (1 - th) dt A) v_prev plus the new wall terms, g the payoff: the exact discrete
+  American step, instead of the projection max(M^{-1} f, g) (which is first order in dt at the
+  free boundary). Explicit steps (th = 0, M = I) make the two identical.
+- Projected SOR, red-black ordering (vectorized over one colour's nodes and over the strikes):
+  v_i <- max(g_i, v_i + omega ((f_i - l v_{i-1} - u v_{i+1})/d - v_i)), warm-started from the
+  projected linear solve (the projection's answer). Stop when max |update| <= psor_tol x
+  max(S, max K) x min(omega, 1) (default psor_tol 1e-10) in every strike column; the factor
+  min(omega, 1) keeps under-relaxed runs honest (an update is omega times the Gauss-Seidel
+  correction). At most psor_max_iter sweeps per step (default 1000). The stopping quantity is
+  an update, not the error: measured price error against psor_tol = 1e-15 on a 201 x 100 put
+  grid, in units of psor_tol x max(S, max K): 0.3 with the automatic omega, at most 21 for
+  omega in [0.05, 1.98] (per-step errors accumulate over the steps). omega (default) is
+  Young's linear-system optimum 2/(1 + sqrt(1 - rho_J^2)),
+  rho_J = 2 sqrt(l u) cos(pi/(n_int + 1))/d (red-black is a consistent ordering), separately for
+  the CN and the Rannacher (implicit) steps; for cell Peclet > 1 (l u < 0) 2/(1 + sqrt(1 +
+  rho_J^2)) < 1. M is an M-matrix for Peclet <= 1, so the LCP has a unique solution.
+- Diagnostics (American, psor only): ``american_solver``, ``psor_status`` ("converged" or
+  "not converged: ..."), ``psor_tol``, ``psor_max_iter``, ``psor_omega`` (and
+  ``psor_omega_rannacher``), ``psor_iterations_max`` / ``psor_iterations_mean`` (sweeps per
+  step), ``psor_residual`` (largest final update), ``psor_lcp_residual``
+  (max |min(M v - f, v - g)|, zero exactly at the LCP solution) and ``psor_complementarity``
+  (max |(M v - f)(v - g)|), maxima over steps and converged strikes, in price units. A strike
+  that has not converged at some step is NaN with ``diagnostics["error"]`` naming it (never the
+  last iterate). European style ignores the solver; the default (projection) output, including
+  its diagnostics, is unchanged. The Greek re-solves (vega, rho) use the same solver.
+- Measured (S = K = 100, T = 1, 401 nodes): put r 5%, q 0, sigma 30% on the automatic
+  401 x 200 grid: PSOR 9.868090, projection 9.865319, CRR-4000/4001 9.870224 (errors -2.1e-3 /
+  -4.9e-3); 11 sweeps per step on average, 15 at most. Time convergence at a fixed space grid
+  (local orders over n_time 25 -> 400): put S = 85, r 6%, q 8%, sigma 20% (boundary starts at
+  r K / q = 75 < K): PSOR 2.00 / 1.99 / 1.99 / 2.00, projection 1.52 / 1.36 / 1.22 / 1.13 (-> 1).
+- Limitation: with uniform time steps and the boundary starting AT the strike (put r > q, call
+  q > r) the free-boundary singularity at expiry (S* ~ K (1 - c sqrt(tau |ln tau|))) caps
+  PSOR + CN + Rannacher at order ~1.3 in time (put S = K = 100, r 5%, sigma 30%: 1.38 / 1.31 /
+  1.34 / 1.28; projection ~1.1); second order there needs non-uniform (e.g. tau = s^2) time
+  steps (Reisinger & Whitley 2014), not offered. Cost: PSOR adds ~10-30 vectorized sweeps per
+  step (more on coarse time grids: 32 on average at n_time = 25) of a few numpy operations
+  each, so it is much slower than the projection: ~0.25 s vs ~0.01 s for that put on the
+  automatic 401 x 200 grid (5x that with greeks=True). The exercise-boundary scan still reads
+  the linear solve before the LCP, as for the projection.
 
 Exercise-boundary [X] and long-maturity diagnostics (Phase 5 contract §7.4; decisions M8, M11)
 - American single-option calls (all six numeric inputs 0-d) record, on the base solve only (the
@@ -300,6 +354,72 @@ _AUTO_W_MAX = 2.0         # sigma sqrt(T) above which an auto-sized grid is flag
 _AUTO_INSIDE_WORST = 1.1e-3
 _LONG_MATURITY_KEY = "auto_grid_long_maturity"
 _NAN_GRID_NOTE = "no boundary (grid price NaN: see diagnostics['error'])"
+# American LCP solver (M04, catalog MS.C14): "projection" (default, Phase 1 behaviour) or "psor"
+_AMERICAN_SOLVERS = ("projection", "psor")
+_PSOR_TOL = 1e-10         # default stopping tolerance on max |update|, relative to max(S, max K)
+_PSOR_MAX_ITER = 1000     # default PSOR sweep cap per time step
+
+
+def _check_real(name: str, x, lo: float, hi: float) -> float:
+    """A real scalar strictly inside (lo, hi) (bool, str, NaN, inf rejected) -> float."""
+    if isinstance(x, (bool, np.bool_)) or not isinstance(x, (int, float, np.integer,
+                                                             np.floating)):
+        raise ValueError(f"{name} must be a real number, got {x!r}")
+    v = float(x)
+    if not (lo < v < hi):
+        raise ValueError(f"{name} must lie in ({lo:g}, {hi:g}), got {x!r}")
+    return v
+
+
+def _psor_settings(tol, omega, max_iter, S, K) -> dict:
+    """Per-solve PSOR settings (internal): ``tol`` relative to max(S, max K), ``omega`` None for
+    the automatic relaxation factor (``_psor_omega``). ``_solve`` writes its statistics under
+    ``"stats"``."""
+    return {"tol": float(tol), "tol_abs": float(tol) * max(float(S), float(np.max(K))),
+            "omega": omega, "max_iter": int(max_iter)}
+
+
+def _psor_omega(lo, d, up, n_int) -> float:
+    """SOR-optimal relaxation for the constant tridiagonal (lo, d, up) of size n_int (Young):
+    the Jacobi spectral radius is rho = 2 sqrt(|lo up|) cos(pi/(n_int + 1)) / d; red-black is a
+    consistent ordering, so omega* = 2/(1 + sqrt(1 - rho^2)) when lo up >= 0 (real Jacobi
+    spectrum, cell Peclet <= 1) and 2/(1 + sqrt(1 + rho^2)) < 1 when lo up < 0 (imaginary
+    spectrum, Peclet > 1). For the LCP this is the linear-system optimum: a good, not an
+    optimal, choice."""
+    rho = 2.0 * math.sqrt(abs(lo * up)) * math.cos(math.pi / (n_int + 1)) / d
+    if lo * up >= 0.0:
+        return 2.0 / (1.0 + math.sqrt(max(0.0, 1.0 - rho * rho)))
+    return 2.0 / (1.0 + math.sqrt(1.0 + rho * rho))
+
+
+def _psor_lcp(P, f, g, lo, d, up, omega, tol, max_iter):
+    """Projected SOR (red-black ordering, vectorized over the nodes of one colour and over the
+    strikes) for the LCP  lo v_{i-1} + d v_i + up v_{i+1} >= f_i,  v_i >= g_i, with equality in
+    one of the two at every node, on the interior P[1:-1] of the padded array P (P[0] = P[-1] =
+    0: the wall terms are already in f). P holds the warm start and is updated in place. Sweep:
+    for each colour, v_i <- max(g_i, v_i + omega ((f_i - lo v_{i-1} - up v_{i+1})/d - v_i)).
+    Stops when max |update| <= tol in every column. Returns (sweeps, max |last update| per
+    column)."""
+    n_int = P.shape[0] - 2
+    sets = []
+    for s in (1, 2):
+        if s <= n_int:
+            sets.append((P[s:n_int + 1:2], P[s - 1:n_int:2], P[s + 1:n_int + 2:2],
+                         f[s - 1::2], g[s - 1::2]))
+    delta = np.zeros(P.shape[1])
+    for k in range(1, max_iter + 1):
+        delta[:] = 0.0
+        for cur, low, upp, fs, gs in sets:
+            new = (fs - lo * low - up * upp) / d
+            new -= cur
+            new *= omega
+            new += cur
+            np.maximum(new, gs, out=new)
+            np.maximum(delta, np.max(np.abs(new - cur), axis=0), out=delta)
+            cur[...] = new
+        if np.all(delta <= tol):
+            return k, delta
+    return max_iter, delta
 
 
 def _long_maturity_warning(T, w, auto_space, auto_time) -> str | None:
@@ -546,7 +666,7 @@ def _explicit_guard(T, sigma, r, q, half, n_time, n_space, leg="price"):
 
 
 def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rannacher, half,
-           boundary_out=None):
+           boundary_out=None, psor=None):
     """March the theta-scheme from tau = 0 to tau = T. Returns the final grid (n_space, m), the
     centre-node values at tau = T - 2dt, T - dt, T (as far as they exist) and dx.
 
@@ -565,7 +685,16 @@ def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rann
     Gaussian tails of low-volatility solutions underflowed into subnormal numbers inside the
     LAPACK back-substitution, which ran 4-5x slower (measured 4500 subnormal entries per step
     at sigma = 1e-3; Phase 2 draft flushed |V| < 1e-200 after each step, which does not reach
-    the substitution's intermediates). Outputs below 64 eps c_n in magnitude are set to 0."""
+    the substitution's intermediates). Outputs below 64 eps c_n in magnitude are set to 0.
+
+    ``psor`` (internal; American only; ``_psor_settings``): solve each step's LCP by projected
+    SOR (``_psor_lcp``) warm-started from the projected linear solve, instead of projecting.
+    The LCP is solved for U (the shifted grid): the constant offset is an exact solution of the
+    linear scheme and shifts the obstacle by the same c_n, so the shifted LCP is equivalent.
+    The exercise-boundary scan still reads the linear solve before the LCP (unchanged rule).
+    Statistics land in ``psor["stats"]`` (sweeps per step; per strike the max final update,
+    the natural residual max |min(M U - f, U - g)|, max |(M U - f)(U - g)| and a mask of
+    strikes that did not converge at some step)."""
     x0 = math.log(S)
     x = np.linspace(x0 - half, x0 + half, n_space)
     dx = x[1] - x[0]
@@ -608,6 +737,26 @@ def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rann
 
     lhs = {th: factor(th) for th in {theta_s, 1.0} if th > 0.0}
     n_rann = 2 if (rannacher and theta_s == 0.5) else 0
+    use_psor = american and psor is not None
+    if use_psor:
+        n_k = K.size
+        coef = {}
+        for th in {theta_s, 1.0}:
+            lo_c, d_c, up_c = -th * dt * a, 1.0 - th * dt * b, -th * dt * c
+            om = psor["omega"]
+            if om is None:
+                om = _psor_omega(lo_c, d_c, up_c, n_int)
+            # stop on max |update| <= tol_abs min(omega, 1): under-relaxed updates are omega
+            # times the Gauss-Seidel correction (review: omega = 0.05 stopped ~300 tol_abs away)
+            coef[th] = (lo_c, d_c, up_c, om, psor["tol_abs"] * min(om, 1.0))
+        P = np.zeros((n_space, n_k))
+        fbuf = np.empty((n_int, n_k))
+        gbuf = np.empty((n_int, n_k))
+        sweeps = np.zeros(n_time, dtype=np.int64)
+        p_delta = np.zeros(n_k)
+        p_nat = np.zeros(n_k)
+        p_comp = np.zeros(n_k)
+        p_fail = np.zeros(n_k, dtype=bool)
     centre = []
     V = np.asfortranarray(V)          # columns (strikes) contiguous for LAPACK, no copies
     buf = np.empty((n_int, V.shape[1]), order="F")   # right-hand side (overwritten by dgttrs)
@@ -657,11 +806,15 @@ def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rann
             # implicit side: the new wall values are known; move them to the right-hand side
             rhs[0] += th * dt * a * lo
             rhs[-1] += th * dt * c * hi
+            if use_psor:
+                np.copyto(fbuf, rhs)   # the LCP right-hand side f (dgttrs overwrites rhs)
             Vn, info = dgttrs(*lhs[th], rhs, overwrite_b=1)
             if info != 0:
                 raise ArithmeticError(f"FDM tridiagonal solve failed (info={info})")
         else:
             Vn = rhs
+            if use_psor:
+                np.copyto(fbuf, rhs)
         V[0], V[1:-1], V[-1] = lo, Vn, hi
         if scan:  # intrinsic - 64 eps max(K, S) > continuation - c_n, before the projection
             # windowed (review R3-F3): put, from k_prev - 3 up to the in-the-money end, falling
@@ -701,10 +854,29 @@ def _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s, rann
             if k >= 0:    # put: largest exercised S; call: smallest
                 boundary_out[n_time - 1 - m] = S_itm[k]
             kp = k
+        if use_psor:  # this step's LCP by projected SOR; warm start = projected linear solve
+            lo_c, d_c, up_c, om, tol_m = coef[th]
+            np.add(payoff[1:-1], off, out=gbuf)
+            np.maximum(V[1:-1], gbuf, out=P[1:-1])
+            k, dlt = _psor_lcp(P, fbuf, gbuf, lo_c, d_c, up_c, om, tol_m, psor["max_iter"])
+            sweeps[m] = k
+            p_fail |= ~(dlt <= tol_m)
+            np.maximum(p_delta, dlt, out=p_delta)
+            U = P[1:-1]
+            wres = d_c * U + lo_c * P[:-2] + up_c * P[2:] - fbuf   # M U - f
+            slack = U - gbuf
+            np.maximum(p_nat, np.max(np.abs(np.minimum(wres, slack)), axis=0), out=p_nat)
+            np.maximum(p_comp, np.max(np.abs(wres * slack), axis=0), out=p_comp)
+            V[1:-1] = U
         if american:
             np.maximum(V, payoff + off, out=V)
         if m >= n_time - 3:
             centre.append(_unshift(V[i0], off))
+    if use_psor:
+        psor["stats"] = {"sweeps": sweeps, "delta": p_delta, "natural": p_nat,
+                         "complementarity": p_comp, "failed": p_fail,
+                         "omega": coef[theta_s][3],
+                         "omega_rannacher": coef[1.0][3] if n_rann else None}
     return _unshift(V, off), centre, dx
 
 
@@ -716,13 +888,19 @@ def _unshift(U, off):
 
 
 def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, rannacher, greeks,
-           half=None, boundary=False):
+           half=None, boundary=False, psor=None):
     """Scalar market, 1-D vector of non-NaN strikes -> (price (m,), greeks dict | None, diag).
     ``half`` freezes the grid (used by the vega/rho re-solves, which also get the resolved
     ``n_space``). ``n_space=None`` sizes the grid automatically (``_auto_n_space``).
     ``boundary`` (internal; ``price`` sets it for single-option American calls, the re-solves
-    never do): record the exercise-boundary diagnostics of the base solve (contract §7.4)."""
+    never do): record the exercise-boundary diagnostics of the base solve (contract §7.4).
+    ``psor`` (American only): (tol, omega, max_iter) of the PSOR LCP solver (M04), None for the
+    projection."""
     diag = {"model": "finite_difference", "scheme": scheme, "n_space": n_space, "n_time": n_time}
+    psor = psor if american else None
+    if psor is not None:
+        diag["american_solver"] = "psor"
+        diag["psor_status"] = "no grid solve (closed limit, or NaN before the solve)"
     boundary = boundary and american and K.size == 1
     if boundary and _no_early_exercise(right, r, q):  # ME-26 gate first: no scan
         _no_boundary(diag, _GATE_NOTE)
@@ -835,8 +1013,9 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
         nan = np.full(K.size, np.nan)
         return nan, ({f: nan.copy() for f in _GREEK_FIELDS} if greeks else None), diag
     s_star = np.full(n_time, np.nan) if boundary else None
+    ps = None if psor is None else _psor_settings(*psor, S, K)
     V, centre, dx = _solve(S, K, T, r, sigma, q, right, american, n_space, n_time, theta_s,
-                           rannacher, half, boundary_out=s_star)
+                           rannacher, half, boundary_out=s_star, psor=ps)
     i0 = n_space // 2
     px = V[i0].copy()
     if pe > 1.0:
@@ -844,6 +1023,9 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
         if out.any():
             bad = bad | out
             errors.append(msg)
+    if ps is not None:  # a strike whose LCP did not converge is NaN, never the last iterate
+        _psor_diagnostics(diag, ps, K, errors)
+        bad = bad | ps["stats"]["failed"]
     if bad.any():
         px[bad] = np.nan
         diag["error"] = "; ".join(errors)
@@ -880,7 +1062,7 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
     def leg(**kw):
         a = dict(S=S, K=K, T=T, r=r, sigma=sigma, q=q, right=right, american=american,
                  n_space=n_space, n_time=n_time, scheme=scheme, rannacher=rannacher, greeks=False,
-                 half=half)
+                 half=half, psor=psor)
         a.update(kw)
         return _chain(**a)[0]
 
@@ -896,6 +1078,38 @@ def _chain(S, K, T, r, sigma, q, right, american, n_space, n_time, scheme, ranna
     if warns:
         diag["warnings"] = warns
     return px, g, diag
+
+
+def _psor_diagnostics(diag, ps, K, errors) -> None:
+    """PSOR keys of ``diagnostics`` (M04): sweeps per step (max and mean over the steps), the
+    largest final update (``psor_residual``, the stopping quantity), the natural LCP residual
+    max |min(M v - f, v - g)| (``psor_lcp_residual``) and max |(M v - f)(v - g)|
+    (``psor_complementarity``) over steps and the converged strikes, in price units, the
+    relaxation factor(s) and the status. Strikes whose LCP did not converge at some step within
+    ``psor_max_iter`` sweeps are named in an error (the caller sets them to NaN)."""
+    st = ps["stats"]
+    failed = st["failed"]
+    ok = ~failed
+    sw = st["sweeps"]
+    diag.update(psor_tol=ps["tol"], psor_max_iter=ps["max_iter"], psor_omega=float(st["omega"]),
+                psor_iterations_max=int(sw.max()), psor_iterations_mean=float(sw.mean()))
+    if st["omega_rannacher"] is not None:
+        diag["psor_omega_rannacher"] = float(st["omega_rannacher"])
+    pick = ok if ok.any() else np.ones_like(ok)
+    diag.update(psor_residual=float(st["delta"][pick].max()),
+                psor_lcp_residual=float(st["natural"][pick].max()),
+                psor_complementarity=float(st["complementarity"][pick].max()))
+    if ok.all():
+        diag["psor_status"] = "converged"
+        return
+    ks = ", ".join(f"{k:g}" for k in K[failed])
+    diag["psor_status"] = (f"not converged: {int(failed.sum())} of {K.size} strike(s) "
+                           f"(K = {ks})")
+    errors.append(f"psor: the LCP did not converge to tol_abs = {ps['tol_abs']:.3g} "
+                  f"(x min(omega, 1)) within psor_max_iter = {ps['max_iter']} sweeps at some "
+                  f"time step for K = {ks} "
+                  f"(largest final update {float(st['delta'].max()):.3g}); returning NaN. "
+                  "Raise psor_max_iter, loosen psor_tol or set psor_omega")
 
 
 def _courant_near(S, K, T, nu, w, dx, dt):
@@ -1028,6 +1242,11 @@ def price(
     scheme: str = "crank_nicolson",
     rannacher: bool = True,
     greeks: bool = False,
+    *,
+    american_solver: str = "projection",
+    psor_tol: float = _PSOR_TOL,
+    psor_omega: float | None = None,
+    psor_max_iter: int = _PSOR_MAX_ITER,
 ) -> PricingResult:
     """Finite-difference price of a European or American vanilla option.
 
@@ -1049,10 +1268,25 @@ def price(
     and flag (prices unchanged). American single-option calls add the exercise-boundary keys
     ``exercise_boundary_curve`` / ``boundary_at_valuation`` (array calls:
     ``exercise_boundary_note``). ``measure = "Q"``, ``model_id = "finite_difference:<scheme>"``.
+
+    American exercise (M04): ``american_solver="projection"`` (default, unchanged) projects each
+    step's linear solve onto the payoff; ``"psor"`` solves each step's linear complementarity
+    problem by projected SOR (stop when the largest update is <= ``psor_tol`` x max(S, max K)
+    x min(omega, 1);
+    relaxation ``psor_omega`` in (0, 2), None = automatic; at most ``psor_max_iter`` sweeps per
+    step; a strike that does not converge is NaN with ``diagnostics["error"]``). European style
+    ignores these keywords (they are still validated).
     See the module docstring for equations, stability conditions, diagnostics and limitations.
     """
     check_right(right)
     check_style(style)
+    if not isinstance(american_solver, str) or american_solver not in _AMERICAN_SOLVERS:
+        raise ValueError(f"american_solver must be one of {list(_AMERICAN_SOLVERS)}, "
+                         f"got {american_solver!r}")
+    psor_tol = _check_real("psor_tol", psor_tol, 0.0, math.inf)
+    if psor_omega is not None:
+        psor_omega = _check_real("psor_omega", psor_omega, 0.0, 2.0)
+    psor_max_iter = _check_count("psor_max_iter", psor_max_iter, 1)
     if scheme not in _SCHEMES:
         raise ValueError(f"scheme must be one of {sorted(_SCHEMES)}, got {scheme!r}")
     if n_space is not None:
@@ -1069,10 +1303,12 @@ def price(
     S, K, T, r, sigma, q = _validated_inputs(S, K, T, r, sigma, q)
     american = style == "american"
     record = american and scalar  # exercise-boundary diagnostics: single-option calls only (M8)
+    psor = ((psor_tol, psor_omega, psor_max_iter)
+            if american and american_solver == "psor" else None)
 
     def chain(s, k, t, rr, sg, qq):
         return _chain(s, k, t, rr, sg, qq, right, american, n_space, n_time, scheme, rannacher,
-                      greeks, boundary=record)
+                      greeks, boundary=record, psor=psor)
 
     px, gk, diag = _broadcast_price(chain, S, K, T, r, sigma, q, greeks)
     _long_maturity_scope(diag)

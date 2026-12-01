@@ -300,6 +300,14 @@ PANELS: tuple[Panel, ...] = (
                  _f("factor_vol", 0.01, 0.002, 0.03), _f("idio_vol", 0.012, 0.002, 0.04))),
     _g("fdr_size", "labs", "False discovery rate (Benjamini-Hochberg) and test size under the null",
        controls=(_i("m_alt", 10, 0, 40), _f("effect", 3.0, 0.0, 8.0), _f("alpha", 0.1, 0.01, 0.3))),
+    # M04 (new engines): lattice / PDE / approximation / LSM comparison and the Heston QE vs Euler bias. Path
+    # counts, step ladders and the spot grid stay fixed (NOT_LIVE); only cheap market and model inputs are live.
+    _g("american_engines", "pricing", "American put across engines: CRR, FD (projection, PSOR), BAW, BJS, LSM",
+       controls=(_f("sigma", 0.3, 0.1, 0.6), _f("r", 0.05, 0.0, 0.1), _f("q", 0.0, 0.0, 0.08),
+                 _f("T", 1.0, 0.25, 2.0))),
+    _g("heston_schemes", "qcal", "Heston MC bias: full-truncation Euler vs QE against the CF; Bates smile",
+       controls=(_f("xi", 0.8, 0.3, 1.0), _f("rho", -0.7, -0.9, 0.3), _f("kappa", 1.5, 0.5, 3.0),
+                 _f("lam", 0.5, 0.0, 2.0), _f("mu_j", -0.1, -0.3, 0.1), _f("delta", 0.15, 0.05, 0.4))),
 )
 
 

@@ -1,5 +1,55 @@
 # CHANGELOG — derivatives-lab
 
+## Unreleased — Milestone M04: American and stochastic-volatility engines (branch `models/m04-engines`)
+
+Plan: `docs/milestones/M04_engines/PLAN.md` (the owner asked for the next milestone of Claude's choosing, 2026-12-01).
+Each engine was built test-first by one agent and then reviewed by a second, independent one; every defect the
+review found was fixed with a failing test first. All defaults of existing functions are unchanged.
+
+### WP2 — engines (catalog MS.C14, MS.C17, MS.C20, MS.C21, MS.C23)
+
+- **Bjerksund-Stensland (2002)**, `approximations.price(method="bjs2002")` and the public helper
+  `approximations.bvn_cdf` (bivariate normal in log space). Two flat triggers, t1 = (√5 − 1)/2 · T (Haug §3.2.2);
+  puts by the put-call transformation. Checked against an independent transcription, a from-scratch Crank-Nicolson
+  PDE of the same two-trigger strategy (agreement 1e-7 to 1e-5) and a CRR-4000 lattice (a lower bound, tighter than
+  the 1993 flat boundary in 76% of 250 random cells). Diagnostics add `exercise_boundary_late`; `boundary_solver`
+  gains `flat_t1` (project rule when I(t1) > I(T)) and `flat_fallback`. Open point: the paper's late trigger may use
+  h(T − t1) rather than Haug's h(t1); both readings are feasible strategies, so both are lower bounds.
+- **PSOR for the American LCP**, `finite_difference.price(..., american_solver="psor", psor_tol=, psor_omega=,
+  psor_max_iter=)` (keyword-only). Red-black projected SOR per time step on M v ≥ f, v ≥ g, (Mv − f)'(v − g) = 0;
+  iterations, residuals and omega in the diagnostics; non-convergence gives NaN with a status. Review fix: the stopping
+  rule scales with min(omega, 1), so under-relaxation no longer stops early while reporting convergence.
+- **Longstaff-Schwartz LSM**, new `dlab.models.lsm.price` (American, Bermudan, European under GBM; Laguerre, monomial
+  or Chebyshev basis; in-the-money regression; independent out-of-sample pricing; exercise boundary per date). The
+  Longstaff-Schwartz (2001) Table 1 rows replicate within the MC band; the printed finite-difference column is
+  confirmed by an independent lattice first. Review fixes: American Greeks apply the t = 0 exercise decision at the
+  bumped spots (gamma was 0.073 against 0.104), and overflow returns NaN with a diagnostic instead of raising.
+- **Andersen (2008) QE for Heston**, `heston.price_mc(..., scheme="qe", martingale_correction=True)` (keyword-only;
+  default `full_truncation` unchanged bit for bit). QE-M with ψc = 1.5 and γ1 = γ2 = ½; branch shares in the
+  diagnostics. CIR conditional moments, the martingale-corrected forward and Andersen's Cases I-III are tested.
+  Review fixes: an exact deterministic branch for ξ → 0, and overflow to NaN with a diagnostic.
+- **Bates (1996)**, new `dlab.models.bates.price` (CF, Heston quadrature machinery reused) and `bates.price_mc`.
+  λ = 0 reproduces Heston to 1e-10; ξ → 0 with v0 = θ = σ² reproduces the Merton series; an independent Lewis-form
+  oracle agrees to 1e-13. Review fix: the jump phase-rate bound that sizes the quadrature panels now uses
+  max(1, 1 + m), which also covers the real-u line for crash jumps (m < 0); prices were already within tolerance.
+
+### WP3 — integration
+
+- `dlab.models.__all__` appends `lsm` and `bates` after `bachelier`. Pins extended append-only, as Phase 8 did:
+  the models import order (`infra/test_p5_imports.py`, `test_p7_imports.py`, `test_p8_imports.py`), the Phase 5
+  append-only signature pin (new FDM keywords) and the Phase 7 frozen signature of `heston.price_mc` (`scheme`,
+  `martingale_correction`, keyword-only). No pinned name moved and no default changed. Model ids in
+  `docs/conventions.md`.
+- No `dlab.api` routes: `api._MODELS` is pinned with `bachelier` last, so the new engines are called from
+  `dlab.models` directly (as `heston.price_mc` is).
+- Library map: the pricing-engines card names the new engines.
+- **Two dashboard charts** in `dlab.viz.gallery` (91 panels): `gl_american_engines` (tab 1: the American put from
+  CRR, FD projection, FD PSOR, BAW, BjS 1993, BjS 2002 and LSM against a fine lattice, with premium, error and cost
+  against accuracy) and `gl_heston_schemes` (tab 5: Euler and QE bias against the CF as the step shrinks, where
+  2κθ < ξ²; Heston and Bates smiles). Values tested against independent lattices, a Gil-Pelaez integral and Bonferroni
+  MC bands. A first chart title claimed that jumps steepen the short-dated skew; the test showed that is false for
+  those parameters (jumps lift the smile most near the money), so the title is neutral.
+
 ## Unreleased — Milestone M03: complete the visualization (branch `viz/m03-visualization-complete`)
 
 Plan: `docs/milestones/M03_visualization-complete/PLAN.md` (approved by the owner 2026-12-01; work back to back).

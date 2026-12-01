@@ -464,7 +464,10 @@ FROZEN = {
     "heston.price_mc": (H.price_mc, [("S", _P, None), ("K", _P, None), ("T", _P, None), ("r", _P, None),
                                      ("q", _P, 0.0), ("right", _P, "call"), ("kappa", _P, 2.0),
                                      ("theta", _P, 0.04), ("xi", _P, 0.4), ("rho", _P, -0.7), ("v0", _P, 0.04),
-                                     ("n_paths", _P, 40000), ("n_steps", _P, 64), ("seed", _P, 0)]),
+                                     ("n_paths", _P, 40000), ("n_steps", _P, 64), ("seed", _P, 0),
+                                     # milestone M04 (Andersen QE): keyword-only, appended; defaults keep
+                                     # the full-truncation path bit for bit
+                                     ("scheme", _K, "full_truncation"), ("martingale_correction", _K, True)]),
     "monte_carlo.price": (MC.price, [("S", _P, None), ("K", _P, None), ("T", _P, None), ("r", _P, None),
                                      ("sigma", _P, None), ("q", _P, 0.0), ("right", _P, "call"),
                                      ("n_paths", _P, 100000), ("antithetic", _P, True),

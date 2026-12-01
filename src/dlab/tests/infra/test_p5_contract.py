@@ -557,7 +557,7 @@ def p4_rational_bounds_report(K, call_prices=None, put_prices=None, S=None, T=No
     (M.model_free_implied_variance, p4_model_free_implied_variance,
      ("F", "DF", "wing_extrapolation")),
     (binomial.price, p4_binomial_price, ()),                 # M8: no new engine keyword
-    (finite_difference.price, p4_fdm_price, ()),             # M8, M11: diagnostics only
+    (finite_difference.price, p4_fdm_price, ("american_solver", "psor_tol", "psor_omega", "psor_max_iter")),             # M8, M11: diagnostics only
     (black_scholes.price, p4_bs_price, ()),
     (bsm.price, p4_bsm_price, ()),                           # BS.C18 (v): the Q price has no mu
     (D.rational_bounds_report, p4_rational_bounds_report, ()),
