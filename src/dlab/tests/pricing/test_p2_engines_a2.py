@@ -256,7 +256,8 @@ def test_r3_signature_default_seed_and_argument_order(engine):
         "merton_mc": ["S", "K", "T", "r", "sigma", "q", "right", "lam", "mu_j", "delta",
                       "n_paths", "seed"],
         "heston_mc": ["S", "K", "T", "r", "q", "right", "kappa", "theta", "xi", "rho", "v0",
-                      "n_paths", "n_steps", "seed"],
+                      "n_paths", "n_steps", "seed",
+                      "scheme", "martingale_correction"],   # M04: appended keyword-only (QE scheme)
     }[engine]
     assert names == expected_head
 

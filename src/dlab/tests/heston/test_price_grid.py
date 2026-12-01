@@ -275,7 +275,7 @@ def test_scalar_engine_signatures_are_frozen():
                    "max_nodes: 'int' = 262144) -> 'PricingResult'")
     names = list(inspect.signature(heston.price_mc).parameters)
     assert names == ["S", "K", "T", "r", "q", "right", "kappa", "theta", "xi", "rho", "v0", "n_paths",
-                     "n_steps", "seed"]
+                     "n_steps", "seed", "scheme", "martingale_correction"]  # M04: appended keyword-only
     pg = inspect.signature(heston.price_grid)
     assert list(pg.parameters) == ["S", "K", "T", "r", "q", "right", "params", "v0", "greeks", "quad_tol",
                                    "max_nodes"]
