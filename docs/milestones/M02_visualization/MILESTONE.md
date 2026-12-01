@@ -7,7 +7,7 @@
 | Commit range | `e90c273` → the close-out commit (local tag `m02-visualization`) |
 | Version | 0.10.0 |
 | Plan | `PLAN.md` (approved 2026-11-30); inputs `START_HERE.md`, `BRIEF.md`, Part D of `PROJECT_SUMMARY_2026-11-30.md` |
-| Suite | pending: the final runs of both suites on the close-out tree were in progress at commit time. On the WP4-5 commit the numpy 2 suite gave 22,274 passed, 8 skipped, 3 failed (two fixed in WP7, one timing guard). |
+| Suite | numpy 2.x (Python 3.12): 22,284 passed, 8 skipped, 0 failed; numpy 1.26 floor (Python 3.11): 21,666 passed, 74 skipped, 0 failed. Both at the close-out code (`28ad014`), run on 2026-12-01. |
 
 ## Goal
 
@@ -51,5 +51,5 @@ records that revision and the tool commit. Rebuild check:
   `m02-visualization`: not done, awaiting the owner.
 - CI results of the pushed branch (no `gh` CLI on the development machine), including whether the Python 3.11 legs
   were red at `3e1c815`.
-- Timing guards: the Heston five-slice joint fit took 68 s against its 30 s guard under parallel load (numpy 2, WP4-5 commit); on the 3.11 floor in WP1 the E2 low-vol, rolling-H and m_q_delta guards failed on time only. No guard was weakened (CHANGELOG O-2).
+- Timing guards: all green at close-out. Earlier runs under parallel load failed on time only (Heston five-slice joint fit 68 s against 30 s; on the 3.11 floor in WP1, E2 low-vol, rolling-H and m_q_delta); run alone, `pytest -m performance` passes 30 of 30 in 24 s (joint fit 4.6 s, rolling-H 4.4 s; `performance-durations.txt`). No guard was weakened (CHANGELOG O-2).
 - Chat mapping C06 → `SPEC_black_scholes_1973.md`, C07 → `_v2.md` is labelled inferred, not confirmed.

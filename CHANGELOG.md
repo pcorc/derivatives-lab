@@ -5,7 +5,7 @@
 Work after the specification-integration plan. The approved plan is `docs/milestones/M02_visualization/PLAN.md`; the
 card is `docs/milestones/M02_visualization/MILESTONE.md`. Entries are grouped by work package (WP).
 
-**Suite:** pending: the final runs of both suites on the close-out tree were in progress at commit time. On the WP4-5 commit the numpy 2 suite gave 22,274 passed, 8 skipped, 3 failed (two fixed in WP7, one timing guard).
+**Suite:** numpy 2.x (Python 3.12): 22,284 passed, 8 skipped, 0 failed; numpy 1.26 floor (Python 3.11): 21,666 passed, 74 skipped, 0 failed. Both at the close-out code (`28ad014`), run on 2026-12-01.
 
 ### Owner decisions (2026-11-30)
 
@@ -229,7 +229,7 @@ card is `docs/milestones/M02_visualization/MILESTONE.md`. Entries are grouped by
 - **Fixed: a flaky analytics property test.** Hypothesis found returns `[0, 0, 0, 0.125, -6e-106]`: the unshifted
   Sortino is a correct 6.7e104, but adding the shift c absorbs the tiny loss ((x + c) − c = 0), so the shifted Sortino
   is undefined. The test's returns now lie on a 1e-8 grid; the library is unchanged.
-- **Timing guards.** the Heston five-slice joint fit took 68 s against its 30 s guard under parallel load (numpy 2, WP4-5 commit); on the 3.11 floor in WP1 the E2 low-vol, rolling-H and m_q_delta guards failed on time only. No guard was weakened (CHANGELOG O-2).
+- **Timing guards.** all green at close-out. Earlier runs under parallel load failed on time only (Heston five-slice joint fit 68 s against 30 s; on the 3.11 floor in WP1, E2 low-vol, rolling-H and m_q_delta); run alone, `pytest -m performance` passes 30 of 30 in 24 s (joint fit 4.6 s, rolling-H 4.4 s; `performance-durations.txt`). No guard was weakened (CHANGELOG O-2).
 
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 

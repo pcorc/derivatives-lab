@@ -1,0 +1,32 @@
+# pytest -m performance --durations=0 at the M02 close-out (2026-12-01; numpy 2 venv, Python 3.12, development laptop)
+# Raw data for a later benchmarks chart (gap G5). Timing on this laptop varies 2-3x with core placement and load.
+
+============================== slowest durations ==============================
+4.62s call     src/dlab/tests/calibration/test_fit_perf.py::test_five_slice_joint_fit_from_six_starts_under_thirty_seconds
+4.39s call     src/dlab/tests/roughvol/test_rolling_h.py::test_rolling_h_backtest_n3500_within_20_seconds
+3.11s call     src/dlab/tests/viz/test_greeks_figures.py::test_gr_g6_g1_and_g2_render_under_ten_seconds
+0.78s call     src/dlab/tests/distributions/test_law_perf.py::test_1000_strikes_per_law[poisson_normal_mixture-auto]
+0.48s call     src/dlab/tests/distributions/test_p6_fix_r2_distributions.py::test_narrow_mixture_cost_does_not_grow_as_sigma_d_shrinks
+0.31s call     src/dlab/tests/volforecast/test_garch_fit.py::test_fit_speed[t]
+0.31s call     src/dlab/tests/greeks/test_surfaces_perf.py::test_package_surface_241_by_120_at_order_3_within_one_second
+0.30s call     src/dlab/tests/heston/test_heston_perf.py::test_241_spots_prices_under_0p2_s_and_ratio_to_scalar_loop
+0.25s setup    src/dlab/tests/econometrics/test_garch_spec.py::test_runtime_of_the_default_grid_at_n_5000
+0.25s call     src/dlab/tests/heston/test_heston_perf.py::test_241_spots_with_greeks_under_1_s
+0.24s call     src/dlab/tests/distributions/test_law_perf.py::test_greeks_and_smile_cost_stay_bounded
+0.20s call     src/dlab/tests/distributions/test_law_perf.py::test_1000_strikes_per_law[laplace-quad]
+0.17s call     src/dlab/tests/distributions/test_law_perf.py::test_1000_strikes_per_law[t_trunc-auto1]
+0.17s call     src/dlab/tests/distributions/test_law_perf.py::test_1000_strikes_per_law[t_trunc-auto0]
+0.13s call     src/dlab/tests/volforecast/test_garch_fit.py::test_fit_speed[gjr]
+0.09s call     src/dlab/tests/distributions/test_law_perf.py::test_1000_strikes_per_law[normal-auto]
+0.09s call     src/dlab/tests/volforecast/test_garch_fit.py::test_fit_speed[garch]
+0.07s call     src/dlab/tests/vol/test_surface_perf.py::test_build_5x11_under_half_a_second
+0.07s call     src/dlab/tests/meanvar/test_meanvar_perf.py::test_cold_slsqp_solve_n100_mv_g22
+0.05s call     src/dlab/tests/roughvol/test_rfsv_sim.py::test_simulate_rfsv_performance
+0.04s call     src/dlab/tests/roughvol/test_fbm.py::test_dh_performance_n84000
+0.02s call     src/dlab/tests/structures/test_mark.py::test_mark_curve_timing
+0.01s setup    src/dlab/tests/structural/test_warrant_battery.py::test_stress_grid_runtime
+0.01s call     src/dlab/tests/roughvol/test_scaling.py::test_m_q_delta_performance
+0.01s call     src/dlab/tests/merton73/test_price_generalized.py::test_performance_1e4_rows
+
+(65 durations < 0.005s hidden.  Use -vv to show these durations.)
+30 passed, 22262 deselected in 23.79s
