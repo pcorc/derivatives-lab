@@ -18,10 +18,12 @@ jobs:
             python: "3.11"
             extras: "test"
             pins: "'numpy==1.26.*' 'scipy==1.11.*'"
+            fetch_depth: 1
           - name: latest
             python: "3.12"
             extras: "test"
             pins: ""
+            fetch_depth: 1
           # Optional extras: dlab.data.io (pandas), dlab.viz and the notebook test (matplotlib).
           # Without these legs the io round trips, figures and notebook tests only skip in CI
           # (Phase 3 review R5-2).
@@ -29,10 +31,12 @@ jobs:
             python: "3.12"
             extras: "test,data,plot"
             pins: ""
+            fetch_depth: 1
           - name: extras-pandas2-floor
             python: "3.11"
             extras: "test,data,plot"
             pins: "'numpy==1.26.*' 'scipy==1.11.*' 'pandas==2.2.*'"
+            fetch_depth: 1
           # Phase 6: the statsmodels / arch test oracles (tests/stats_oracles/, marker stats_oracle).
           # statsmodels and arch pull in pandas, so this leg also runs the dlab.data.io tests.
           # Library code never imports them (owner decision D2).
@@ -40,8 +44,18 @@ jobs:
             python: "3.12"
             extras: "test,stats"
             pins: ""
+            fetch_depth: 1
+          # M02: the dashboard and tour notebooks headless under nbclient, the build-story anchors (full git
+          # history), the leak scan and the byte-identity manifest.
+          - name: notebooks-and-tools
+            python: "3.12"
+            extras: "test,notebook"
+            pins: ""
+            fetch_depth: 0
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ matrix.fetch_depth }}  # 0 = full history
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}

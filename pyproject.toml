@@ -18,6 +18,9 @@ data = ["pandas>=2.0"]               # dlab.data.io adapters only
 stats = ["statsmodels>=0.14", "arch>=6.2"]   # test oracles only
 opt = ["cvxpy>=1.4"]                 # optional meanvar solver backend
 dev = ["ruff>=0.4", "pytest-cov>=4", "mpmath>=1.3"]
+# M02: the dashboard notebook and its headless test (notebooks/ and tests only; never library modules)
+notebook = ["ipywidgets>=8", "ipykernel>=6", "nbclient>=0.8", "nbformat>=5.7", "notebook>=7",
+            "matplotlib>=3.7", "pandas>=2.0"]
 
 [tool.setuptools.dynamic]
 version = { attr = "dlab._version.__version__" }

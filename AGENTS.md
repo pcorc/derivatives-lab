@@ -37,7 +37,7 @@ Read this first in every session. It is short on purpose; the documents it point
 
 ```
 python -m venv .venv                          # once
-.venv\Scripts\pip install -e .[test]          # add extras as needed: [plot] [data] [stats] [opt] [dev]
+.venv\Scripts\pip install -e .[test]          # add extras as needed: [plot] [data] [stats] [opt] [dev] [notebook]
 .venv\Scripts\python -m pytest -q             # full suite (mark tests > 5 s with @pytest.mark.slow)
 .venv\Scripts\python tools\trace_check.py     # traceability consistency (also runs in the suite)
 ```
@@ -47,7 +47,7 @@ The `.venv` tracks current numpy 2.x. The declared floor is numpy 1.26: CI runs 
 ## Hard rules (enforced by tests where possible)
 
 - Core dependencies are numpy + scipy only. Optional packages load lazily through
-  `dlab._util.compat.require_extra`. pandas only in `dlab/data/io.py`; matplotlib only in `dlab/viz/` and
+  `dlab._util.compat.require_extra`. pandas only in `dlab/data/io.py` (notebooks may also use it for display tables); matplotlib only in `dlab/viz/` and
   `notebooks/`.
 - Greeks are raw calculus, opt-in (`greeks=False` default); θ = ∂V/∂t per calendar year; vega per 1.00 σ. Display
   scaling happens only in `dlab.greeks.units`.

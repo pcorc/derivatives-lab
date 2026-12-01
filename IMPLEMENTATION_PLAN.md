@@ -53,7 +53,7 @@ locally; `docs/papers/*.md` are reviews, not primary sources.
 | # | Decision |
 |---|---|
 | D1 | **Priority:** desk tooling first (Greeks → exposure/attribution → defined-outcome engine), after foundations and bug fixes |
-| D2 | **Deps:** numpy+scipy core; lazy optional extras `[plot]` matplotlib, `[data]` pandas, `[stats]` statsmodels/arch (test oracles), `[opt]` cvxpy; pandas never in compute modules |
+| D2 | **Deps:** numpy+scipy core; lazy optional extras `[plot]` matplotlib, `[data]` pandas, `[stats]` statsmodels/arch (test oracles), `[opt]` cvxpy; pandas never in compute modules. *Amended for M02 (2026-11-30):* `[notebook]` (ipywidgets, ipykernel, nbclient, nbformat, notebook, with matplotlib and pandas) for the dashboard notebook and its headless test; never imported by library modules |
 | D3 | **numpy:** keep the `>=1.26` floor plus a compat `trapezoid`; project `.venv` with `pip install -e .[test]` |
 | D4 | **Layout:** commit `specs/` as-is; tests stay under `src/dlab/tests/`; add `notebooks/`, `data/fixtures/` and `papers/` only when a phase needs them |
 | D5 | **Time-Greek display** defaults to calendar day ÷365 (raw library stays per-year calculus); ÷252 sessions via `ConventionSet` |
@@ -249,7 +249,8 @@ docs/ TRACEABILITY.md, conventions.md, audits/;  specs/ERRATA.md;  AGENTS.md;  I
 ### 2.5 Packages
 - **Core:** `numpy>=1.26`, `scipy>=1.11`.
 - **Extras:** `[test]` pytest + hypothesis; `[plot]` matplotlib; `[data]` pandas; `[stats]` statsmodels + arch (oracles only); `[opt]` cvxpy; `[dev]` ruff, pytest-cov, mpmath.
-- **Not adopted:** plotly, numba, QuantLib (revisit on request).
+- **Not adopted:** plotly, numba, QuantLib (revisit on request). *M02 exception (owner decision O2):* plotly.js in the browser for the build-story page `tools/quant_story/` only; no Python plotly.
+- **M02 addition:** `[notebook]` extra for `notebooks/dlab_dashboard.ipynb` and its headless test (ipympl not included: charts re-render inline).
 
 ---
 

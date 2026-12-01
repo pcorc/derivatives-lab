@@ -66,6 +66,15 @@ dgraph         — the Track D relationship graph, D5 CRR -> BS and the Track D 
 volforecast    — Track V figures V1-V4 and the Track V dashboard; prefix ``vf_`` / ``Vf``.
 risk           — the P-scenario VaR fan and the VRP-history template; prefix ``risk_`` / ``Risk``.
 
+Submodules (M02, the dashboard):
+
+explore        — Should-tier dashboard charts (model-vs-model prices, leg Jacobian, surface slices,
+                 calibration residuals, frontier weights, Heston vega, the statistics panel); prefix
+                 ``xp_`` / ``Xp``.
+dashboard      — the panel registry of ``notebooks/dlab_dashboard.ipynb`` (``render``, ``callback``,
+                 ``controls``); import it as ``dlab.viz.dashboard``. It adds no builders: every panel
+                 pairs an existing builder with its plot function.
+
 Export names are unique across ``dlab.viz`` (prefixes ``vs_``, ``me73_``, ``bs73_``; Phase 5 contract
 §10; ``law_`` / ``Law`` and ``rough_`` / ``Rough``, Phase 6 contract §12; ``cal_`` / ``Cal``, Phase 7
 contract §12).
@@ -193,6 +202,15 @@ _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("RiskVarFanData", "risk_var_fan_data", "plot_risk_var_fan", "RiskVrpHistoryData",
                      "risk_vrp_records", "risk_vrp_history_data", "plot_risk_vrp_history"),
                     "risk"),
+    # M02 (dashboard Should tier): new module, prefix xp_ / Xp
+    **dict.fromkeys(("XpModelPricesData", "xp_model_prices_data", "plot_xp_model_prices",
+                     "XpLegJacobianData", "xp_leg_jacobian_data", "plot_xp_leg_jacobian",
+                     "XpSurfaceData", "xp_surface_data", "plot_xp_surface",
+                     "XpCalibrationResidualsData", "xp_calibration_residuals_data", "plot_xp_calibration_residuals",
+                     "XpFrontierWeightsData", "xp_frontier_weights_data", "plot_xp_frontier_weights",
+                     "XpHestonVegaData", "xp_heston_vega_data", "plot_xp_heston_vega",
+                     "XpReturnStatsData", "xp_return_stats_data", "plot_xp_return_stats"),
+                    "explore"),
 }
 
 __all__ = list(_EXPORTS)

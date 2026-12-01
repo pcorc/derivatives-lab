@@ -124,6 +124,70 @@ Entries are grouped by work package (WP).
 - **Not built (documented):** no autocorrelation-adjusted Sharpe; no ES band for Cornish-Fisher beyond the bootstrap;
   turnover assumes weights sum to the same total on both sides of a rebalancing.
 
+### WP4 — dynamic dashboard, Must tier (project summary D.3.1, D.3.5, D.5 items 1 and 5)
+
+- **`notebooks/dlab_dashboard.ipynb` (new).** Six tabs, one per phase group, 60 Must-tier panels (68 in 7 tabs after WP5) with ipywidgets sliders
+  (update on release). Committed with outputs cleared and the standard `python3` kernel; it never writes files. The
+  tour notebook is unchanged.
+- **`dlab.viz.dashboard` (new): the panel registry.** Each panel pairs an existing `dlab.viz` builder with its
+  `plot_*` function; nothing is recomputed in the notebook and no `plot_*` function was edited (the committed
+  figures stay byte-identical). Ten small adapters build the inputs some builders need (the mock defined-outcome
+  roll and engine table, a seeded RFSV path, an SE ladder, the four-asset Markowitz universe, a planted factor
+  panel), each cached. `render` adds a footer with the measure label(s) and source builder to every figure and
+  labels two categorical axes that their plot left blank. Builders that take seconds run with reduced sample sizes
+  (`bs73_hedging_convergence_data` 2,000 paths: 19 s → 2 s; `vs_gamma_pnl_data` 4,000 paths: 5 s → 1 s) and have no
+  sliders. Controls come from the builder signature (±50%) except where that crosses a model's validity limits
+  (Merton-73 Eq. 46 E > d/r, the barrier ratio b ≤ 1 of ERRATA ME-19, the marked spots of the value curve).
+- **Found and fixed while building it.**
+  - Under the suite's `-W error::RuntimeWarning`, nbclient on Windows fails at kernel start: zmq warns on the
+    default Proactor event loop. The headless test uses the selector event loop on Windows.
+  - A widget output area swallows exceptions, so a headless run passes with broken panels. The registry records
+    callback errors and the notebook's last cell asserts there are none; the per-panel gate is the registry test.
+  - A dashboard holds one figure per panel, past matplotlib's 20-open-figures `RuntimeWarning` (an error under the
+    suite flags); the threshold is lifted only while a panel draws.
+- **`[notebook]` extra** (`pyproject.toml`; D2 and plan §2.5 amended; AGENTS.md extras line): ipywidgets, ipykernel,
+  nbclient, nbformat, notebook, with matplotlib and pandas. ipympl is not included. **CI:** new leg
+  `notebooks-and-tools` (Python 3.12, `test,notebook`, full git history so the build-story anchors run); every leg's
+  checkout depth is now explicit.
+- **Tests.** `viz/test_dashboard_registry.py` (99): every panel renders with defaults, has a labelled x and y axis
+  (or a documented exemption: table, network graph, small multiples, 3-D surfaces) and a valid measure footer;
+  every slider renders at both ends (slow); caching by call count; unknown names raise; callback errors are
+  recorded; importing the registry loads no matplotlib, ipywidgets or pandas. `notebooks/test_notebooks_headless.py`:
+  the dashboard and the tour run headless with no error output and under two minutes, with the kernel checked to
+  import this checkout; the committed dashboard has no outputs or execution metadata. Building all tabs up front
+  took 65 s in one machine state and over 250 s in another (core placement, owner question O-2), so tabs build on
+  first opening: headless, the first tab and the tables render (46 s; the tour 27-76 s).
+- **Not covered by the Must tier** (listed in `docs/visualization.md`): attribution waterfalls, the Taylor-error
+  heat-map, VaR fan and VRP history, calibration smile fits, identification reports, s-scores; they need a book,
+  a fit or a report as input and come with the Should tier or later.
+
+### WP5 — Should tier, statistics panel, tables, documentation (project summary D.3, D.5 items 1, 4, 5)
+
+- **`dlab.viz.explore` (new module, prefix `xp_` / `Xp`):** seven builders with plots, each wrapping library results:
+  model-vs-model prices (CRR, Leisen-Reimer, Crank-Nicolson, Monte Carlo against the closed form, through
+  `dlab.analytics.pricing_error_table`), the leg-bump Jacobian of the cap, implied-vol surface slices and total
+  variance with the arbitrage findings (and an inverted term structure with its closed-form calendar gap), Heston
+  calibration residuals by expiry and strike, frontier weights with the effective number of holdings (ERRATA MK-11),
+  the Heston four-way vega, and the statistics panel (`dlab.analytics` on a seeded Student-t series). A new module
+  keeps the pinned export lists of the Phase 4-8 viz modules unchanged.
+- **Dashboard:** 68 panels in 7 tabs (tab 7: statistics). A *Tables* section shows styled pandas tables (notebook
+  only): engines against the closed form with pass/fail, five sanity checks on the dashboard data, and the return
+  and VaR / ES statistics.
+- **Should items built:** 1 model-vs-model prices and errors, 4 leg-bump Jacobian, 6 surface slices with arbitrage
+  findings, 7 calibration residual heat-map, 8 frontier weights and effective N, 9 Heston four-way vega.
+  **Not built** (named in `docs/visualization.md`): 2 dollar-Greek bars and 3 the spot × vol P&L grid (they need a
+  book and snapshot builder in the registry), 5 the Diebold-Mariano matrix and 10 the Mincer-Zarnowitz scatter (they
+  need an evaluation adapter).
+- **Found while building it:** the surface queried strikes outside the quoted range of the 1-year slice and the
+  library refused (no silent extrapolation): the grid now spans the range common to all slices. The slider sweep
+  caught ρ = −0.7 ± 50% leaving (−1, 1): the panel lists explicit ranges.
+- **`docs/visualization.md` (new):** how to run the dashboard, how a panel works, controls and speed, units and
+  measure labels, the statistics, every panel by tab, what is not covered and why, caveats, the build story.
+- **Tests.** `viz/test_explore_data.py` (7): closed form, delegation to the wrapped library calls, the calendar gap,
+  the fit RMSE, MK-11, reproducibility. `infra/test_m02_imports.py` (4): prefixes and lazy exports of `explore`,
+  `dashboard` not an export, no matplotlib on import, frozen labelled types. The registry and headless tests cover
+  the new panels automatically.
+
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 
 Phase 8 is the last plan phase. It adds the reference replications and the research labs:
