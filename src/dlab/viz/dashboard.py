@@ -90,6 +90,15 @@ def _f(name, default, low, high, step=None) -> Control:
     return Control(name=name, kind="float", default=default, low=low, high=high, step=step or (high - low) / 100)
 
 
+def _i(name, default, low, high) -> Control:
+    return Control(name=name, kind="int", default=default, low=low, high=high, step=1)
+
+
+def _g(pid, tab, title, **kw) -> Panel:
+    """An M03 panel from ``dlab.viz.gallery`` (builder ``gl_<id>_data``, plot ``plot_gl_<id>``)."""
+    return _p("gl_" + pid, tab, title, f"gallery:gl_{pid}_data", f"gallery:plot_gl_{pid}", **kw)
+
+
 PANELS: tuple[Panel, ...] = (
     # 1. pricing and Greeks
     _p("sign_table", "pricing", "Greek sign table across moneyness and maturity", "attribution:sign_table_data",
@@ -224,6 +233,73 @@ PANELS: tuple[Panel, ...] = (
     # 7. statistics (dlab.analytics)
     _p("xp_return_stats", "stats", "Return, drawdown and VaR / ES statistics of a seeded return series",
        "explore:xp_return_stats_data", "explore:plot_xp_return_stats", axes_exempt=None),
+    # M03 (dlab.viz.gallery): every chart M02 deferred, the book builder, and one panel each for the packages that
+    # had none (diagnostics, structural). Ranges are explicit wherever a derived +/-50% range would leave the valid
+    # region (GARCH alpha + beta < 1, a sign that must flip, a vol shock down to -sigma) or pin a default of 0.
+    _g("book_builder", "exposure", "Book builder: a flat-vol option book, its Greeks and P&L across spot",
+       controls=(_f("S", 100.0, 50.0, 150.0), _f("sigma", 0.2, 0.05, 0.8), _f("r", 0.03, -0.01, 0.1),
+                 _f("q", 0.01, 0.0, 0.08))),
+    _g("dollar_greeks", "exposure", "Dollar Greeks by underlying, structure and fund",
+       controls=(_f("r", 0.03, 0.0, 0.08), _f("spot_shift", 0.0, -0.2, 0.2), _f("vol_shift", 0.0, -0.08, 0.15))),
+    _g("spot_vol_pnl", "exposure", "Spot x vol P&L grid of a book, with the Taylor error",
+       controls=(_f("S", 100.0, 80.0, 120.0), _f("T", 0.25, 0.05, 1.0), _f("sigma", 0.25, 0.15, 0.4),
+                 _f("spot_range", 0.2, 0.05, 0.3), _f("vol_range", 0.1, 0.02, 0.12))),
+    _g("pnl_waterfalls", "exposure", "P&L attribution three ways: Taylor, step-wise and Shapley",
+       controls=(_f("spot_move_pct", -5.0, -15.0, 15.0), _f("vol_move_pts", 5.0, -8.0, 10.0),
+                 _f("rate_move_bp", 0.0, -100.0, 100.0), _f("days", 5.0, 1.0, 60.0), _f("sigma", 0.2, 0.1, 0.4),
+                 _f("T", 0.5, 0.1, 2.0), _f("K", 100.0, 80.0, 120.0), _f("quantity", 10.0, -20.0, 20.0))),
+    _g("rational_bounds", "variance", "No-arbitrage bounds check of an option chain (dlab.diagnostics)",
+       controls=(_f("violation_size", 0.5, 0.0, 1.0), _i("violation_index", 2, 1, 4), _f("sigma", 0.2, 0.1, 0.3),
+                 _f("T", 0.5, 0.25, 0.75)),
+       axes_exempt="the check-list strip is a pass / fail bar per check: labelled x, no ticks"),
+    _g("structural", "variance", "Structural credit spreads and warrant dilution (Black-Scholes 1973)",
+       controls=(_f("sigma_V", 0.25, 0.125, 0.375), _f("r", 0.03, 0.015, 0.045), _f("T", 5.0, 2.5, 7.5),
+                 _f("lev_low", 0.3, 0.15, 0.45), _f("lev_high", 0.9, 0.6, 1.35), _f("sigma_E", 0.3, 0.15, 0.45),
+                 _f("dilution", 0.5, 0.25, 0.75), _f("warrant_strike", 100.0, 50.0, 150.0))),
+    _g("vs_mtm_path", "variance", "Variance-swap mark-to-market along a path",
+       controls=(_f("sigma_real", 0.25, 0.05, 0.6), _f("sigma_implied", 0.2, 0.05, 0.6), _f("mu", 0.05, -0.2, 0.3),
+                 _f("r", 0.03, 0.0, 0.1), _f("S0", 100.0, 50.0, 200.0), _i("N_exp", 126, 21, 252),
+                 _f("notional_vega", 100000.0, 10000.0, 1000000.0))),
+    _g("fair_strike", "variance", "Fair variance strike against realised variance",
+       controls=(_f("sigma_low", 0.12, 0.06, 0.16), _f("sigma_high", 0.36, 0.2, 0.6), _f("vol_premium", 0.02, 0.0, 0.05),
+                 _f("mu", 0.06, -0.1, 0.2), _f("calendar_days", 30.0, 10.0, 90.0), _i("n_sessions", 21, 5, 63))),
+    _g("jump_bias", "variance", "Jump bias of the variance-swap replication (Merton jumps)",
+       controls=(_f("sigma", 0.2, 0.1, 0.4), _f("lam", 0.5, 0.0, 2.0), _f("mu_j", -0.05, -0.2, 0.2),
+                 _f("delta", 0.15, 0.02, 0.3), _f("T", 0.5, 0.1, 2.0))),
+    _g("dm_matrix", "pmeasure", "Diebold-Mariano matrix and QLIKE / MSE loss table",
+       controls=(_f("alpha", 0.12, 0.04, 0.13), _f("beta", 0.86, 0.70, 0.86), _f("ann_vol", 0.2, 0.1, 0.4),
+                 _i("horizon", 1, 1, 5), _i("hist_window", 60, 20, 120), _f("significance", 0.05, 0.01, 0.1))),
+    _g("mincer_zarnowitz", "pmeasure", "Mincer-Zarnowitz regression of realised on forecast variance",
+       controls=(_f("omega", 2e-06, 1e-06, 4e-06), _f("alpha", 0.08, 0.03, 0.09), _f("beta", 0.9, 0.8, 0.9),
+                 _f("lam", 0.94, 0.9, 0.99))),
+    _g("rolling_losses", "pmeasure", "Rolling-origin QLIKE losses of volatility forecasters",
+       controls=(_f("gamma", 0.09, 0.045, 0.13), _i("horizon", 1, 1, 10), _i("roll_window", 100, 50, 200))),
+    _g("garch_diagnostics", "pmeasure", "GARCH(1,1) fit diagnostics: residuals, QQ, ACF, parameters",
+       controls=(_f("omega", 2e-06, 5e-07, 1e-05), _f("alpha", 0.08, 0.02, 0.09), _f("beta", 0.9, 0.6, 0.9),
+                 _f("nu", 6.0, 3.0, 30.0), _i("nlags", 20, 5, 40))),
+    _g("surface_3d", "qcal", "Implied-vol surface in 3-D",
+       axes_exempt="3-D axes (matplotlib sets axison False): x, y and z labels are set and tested in the module tests",
+       controls=(_f("atm", 0.2, 0.12, 0.6), _f("skew", -0.1, -0.25, 0.25), _f("curvature", 0.15, 0.0, 1.0))),
+    _g("multistart", "qcal", "Latin-hypercube multistart spread of a SABR calibration"),
+    _g("sabr_risk", "qcal", "SABR risk bars: delta, vega and parameter sensitivities",
+       controls=(_f("F", 100.0, 50.0, 150.0), _f("T", 1.0, 0.5, 1.5), _f("alpha", 2.0, 1.0, 3.0),
+                 _f("beta", 0.5, 0.25, 0.75), _f("rho", -0.3, -0.45, -0.15), _f("nu", 0.5, 0.25, 0.75),
+                 _f("width", 0.1, 0.05, 0.15))),
+    _g("sabr_smile", "qcal", "SABR smile from raw parameters (Hagan)",
+       controls=(_f("alpha", 0.035, 0.01, 0.08), _f("beta", 0.5, 0.0, 1.0), _f("rho", -0.3, -0.9, 0.9),
+                 _f("nu", 0.45, 0.0, 1.2), _f("F", 0.05, 0.025, 0.075), _f("T", 1.0, 0.1, 3.0))),
+    _g("var_fan", "labs", "VaR fan of a book from the P-scenario sample",
+       controls=(_i("horizon_max", 21, 1, 63), _f("alpha", 0.01, 0.005, 0.1), _f("vol0", 0.2, 0.05, 0.8),
+                 _f("mu", 0.0003, -0.002, 0.002), _f("garch_alpha", 0.08, 0.01, 0.09),
+                 _f("garch_beta", 0.9, 0.5, 0.9))),
+    _g("vrp_history", "labs", "Variance risk premium history: model-free implied against realised",
+       controls=(_f("vol_mean", 0.18, 0.05, 0.6), _f("kappa", 4.0, 0.5, 20.0), _f("logvar_sd", 0.45, 0.05, 1.0),
+                 _f("premium", 0.15, -0.5, 1.0), _i("horizon", 21, 5, 63), _i("step", 5, 1, 10))),
+    _g("eigenportfolios", "labs", "Eigenportfolio weights and explained variance",
+       controls=(_i("n_assets", 12, 6, 30), _i("n_planted", 3, 1, 6), _i("k", 3, 1, 6),
+                 _f("factor_vol", 0.01, 0.002, 0.03), _f("idio_vol", 0.012, 0.002, 0.04))),
+    _g("fdr_size", "labs", "False discovery rate (Benjamini-Hochberg) and test size under the null",
+       controls=(_i("m_alt", 10, 0, 40), _f("effect", 3.0, 0.0, 8.0), _f("alpha", 0.1, 0.01, 0.3))),
 )
 
 

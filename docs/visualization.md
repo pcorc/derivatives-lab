@@ -1,10 +1,10 @@
 # Visualization: the dashboard, the statistics layer and the build story
 
-Milestone M02 (plan: `docs/milestones/M02_visualization/PLAN.md`). Three things make the library visible:
+Milestones M02 and M03 (plans in `docs/milestones/`). Three things make the library visible:
 
 | What | Where | Shows |
 |---|---|---|
-| Dynamic dashboard | `notebooks/dlab_dashboard.ipynb` | What the library computes: 68 panels in 7 tabs, with sliders |
+| Dynamic dashboard | `notebooks/dlab_dashboard.ipynb` | What the library computes: 89 panels in 7 tabs, with sliders, a book builder and a static export |
 | Statistics layer | `dlab.analytics` (`docs/conventions.md` §14) | Return, risk and model-quality statistics as labelled results |
 | Build story | `tools/quant_story/` | How the library was built: commits, specs, errata, traceability, tests |
 
@@ -104,6 +104,10 @@ on a seeded Student-t series.
 | `cost_curve` | Package cost against the plug strike | `dlab.viz.dashboard` adapter → structures | no |
 | `xp_leg_jacobian` | Leg-bump Jacobian of the cap | `explore.xp_leg_jacobian_data` | yes |
 | `cap_curves` | Cap against ATM vol and skew slope | `dlab.viz.dashboard` adapter → structures | no |
+| `gl_book_builder` | Book builder: a flat-vol option book, its Greeks and P&L across spot (M03) | `gallery.gl_book_builder_data`; `models.black_scholes.price`, `greeks.units.to_display` | yes |
+| `gl_dollar_greeks` | Dollar Greeks by underlying, structure and fund (M03) | `gallery.gl_dollar_greeks_data`; `models.black_scholes.price`, `exposure.Book.from_arrays`, `exposure.aggregate` | yes |
+| `gl_spot_vol_pnl` | Spot x vol P&L grid of a book, with the Taylor error (M03) | `gallery.gl_spot_vol_pnl_data`; `exposure.scenarios.revalue_grid`, `exposure.book.Book.from_arrays`, `core.snapshot.MarketSnapshot` | yes |
+| `gl_pnl_waterfalls` | P&L attribution three ways: Taylor, step-wise and Shapley (M03) | `gallery.gl_pnl_waterfalls_data`; `attribution.report.attribute`, `attribution.result.AttributionConfig`, `attribution.states.FACTORS` | yes |
 
 ### 3. Model-free variance, Merton-73, BS-73 (Phase 5)
 
@@ -120,6 +124,11 @@ on a seeded Student-t series.
 | `me73_figure4` | Merton (1973) Figure 4 | `merton1973.me73_figure4_data` | yes |
 | `bs73_figure1` | Black-Scholes (1973) Figure 1 | `bs1973.bs73_figure1_data` | yes |
 | `bs73_hedging` | Discrete-hedging error against rebalancing frequency | `bs1973.bs73_hedging_convergence_data` | no |
+| `gl_rational_bounds` | No-arbitrage bounds check of an option chain (dlab.diagnostics) (M03) | `gallery.gl_rational_bounds_data`; `diagnostics.rational_bounds.check_chain`, `diagnostics.rational_bounds.rational_bounds_report`, `models.black_scholes.price` | yes |
+| `gl_structural` | Structural credit spreads and warrant dilution (Black-Scholes 1973) (M03) | `gallery.gl_structural_data`; `structural.bs1973.structural_value`, `structural.warrants.warrant_price`, `models.black_scholes.price` | yes |
+| `gl_vs_mtm_path` | Variance-swap mark-to-market along a path (M03) | `gallery.gl_vs_mtm_path_data`; `data.synthetic.gbm_paths`, `varswaps.VarSwapTerms`, `varswaps.realized_variance` | yes |
+| `gl_fair_strike` | Fair variance strike against realised variance (M03) | `gallery.gl_fair_strike_data`; `varswaps.fair_strike_from_prices`, `varswaps.realized_variance`, `varswaps.conventions.DEFAULT_ANNUALIZATION` | yes |
+| `gl_jump_bias` | Jump bias of the variance-swap replication (Merton jumps) (M03) | `gallery.gl_jump_bias_data`; `varswaps.jump_bias (analytic fields plus numerical strip via merton.price and measures.mfiv_from_prices)`, `varswaps.jumps._real (input validation before sizing the strike grid)` | yes |
 
 ### 4. P-measure volatility (Phase 6)
 
@@ -135,6 +144,10 @@ on a seeded Student-t series.
 | `rough_f_theta` | Rough volatility: f(theta) | `roughvol.rough_f_theta_data` | yes |
 | `rough_m_delta` | Rough volatility: m(q, Delta) | `roughvol.rough_m_delta_data` | yes |
 | `rough_kernel_weights` | Rough volatility: forecast kernel weights | `roughvol.rough_kernel_weights_data` | yes |
+| `gl_dm_matrix` | Diebold-Mariano matrix and QLIKE / MSE loss table (M03) | `gallery.gl_dm_matrix_data`; `volforecast.garch.GarchSpec`, `volforecast.garch.simulate`, `volforecast.garch.ParamForecaster` | yes |
+| `gl_mincer_zarnowitz` | Mincer-Zarnowitz regression of realised on forecast variance (M03) | `gallery.gl_mincer_zarnowitz_data`; `volforecast.garch.GarchSpec`, `volforecast.garch.simulate`, `volforecast.ewma.ewma_variance` | yes |
+| `gl_rolling_losses` | Rolling-origin QLIKE losses of volatility forecasters (M03) | `gallery.gl_rolling_losses_data`; `volforecast.garch.simulate`, `volforecast.garch.GarchSpec`, `volforecast.garch.ParamForecaster` | yes |
+| `gl_garch_diagnostics` | GARCH(1,1) fit diagnostics: residuals, QQ, ACF, parameters (M03) | `gallery.gl_garch_diagnostics_data`; `volforecast.garch.GarchSpec`, `volforecast.garch.simulate`, `volforecast.garch.fit` | yes |
 
 ### 5. Q calibration and Monte Carlo (Phase 7)
 
@@ -147,6 +160,10 @@ on a seeded Student-t series.
 | `xp_heston_vega` | Heston four-way vega across strikes | `explore.xp_heston_vega_data` | yes |
 | `mc_se_ladder` | Monte Carlo standard-error ladder by control variate | `dlab.viz.dashboard` adapter → mc_lab | no |
 | `mc_merton_smile` | Merton jump-diffusion smile | `dlab.viz.dashboard` adapter → mc_lab | yes |
+| `gl_surface_3d` | Implied-vol surface in 3-D (M03) | `gallery.gl_surface_3d_data`; `data.synthetic.bs_chain`, `vol.surface.build_surface` | yes |
+| `gl_multistart` | Latin-hypercube multistart spread of a SABR calibration (M03) | `gallery.gl_multistart_data`; `calibration.sabr.fit_smile`, `calibration.least_squares.QuoteSet.from_arrays`, `calibration.least_squares.CalibrationResult.starts / diagnostics['best_start'] / diagnostics['multistart_dispersion']` | yes |
+| `gl_sabr_risk` | SABR risk bars: delta, vega and parameter sensitivities (M03) | `gallery.gl_sabr_risk_data`; `vol.sabr.sabr_risks`, `vol.sabr.price`, `vol.sabr.hagan_atm_vol` | yes |
+| `gl_sabr_smile` | SABR smile from raw parameters (Hagan) (M03) | `gallery.gl_sabr_smile_data`; `vol.sabr.hagan_vol`, `vol.sabr.hagan_atm_vol`, `vol.sabr.alpha_from_atm` | yes |
 
 ### 6. Reference replications and labs (Phase 8)
 
@@ -176,6 +193,10 @@ on a seeded Student-t series.
 | `dg_graph` | Distribution relationship graph | `dgraph.dg_graph_data` | no |
 | `dg_d5` | Lattice convergence envelope (D5) | `dgraph.dg_d5_data` | no |
 | `dg_dashboard` | Distributions dashboard | `dgraph.dg_dashboard_data` | no |
+| `gl_var_fan` | VaR fan of a book from the P-scenario sample (M03) | `gallery.gl_var_fan_data`; `volforecast.garch.simulate`, `volforecast.garch.GarchSpec`, `exposure.p_scenarios.shocks_from_garch` | yes |
+| `gl_vrp_history` | Variance risk premium history: model-free implied against realised (M03) | `gallery.gl_vrp_history_data`; `measures.mfiv_from_prices`, `models.black_scholes.price`, `varswaps.realized.realized_variance` | yes |
+| `gl_eigenportfolios` | Eigenportfolio weights and explained variance (M03) | `gallery.gl_eigenportfolios_data`; `statarb.factors.corr_pca`, `statarb.factors.eigenportfolios`, `statarb.factors.WEIGHT_PRESETS` | yes |
+| `gl_fdr_size` | False discovery rate (Benjamini-Hochberg) and test size under the null (M03) | `gallery.gl_fdr_size_data`; `attribution.identification.adjust_pvalues`, `econometrics.regression.ols` | yes |
 
 ### 7. Performance and risk statistics (dlab.analytics)
 
@@ -183,17 +204,23 @@ on a seeded Student-t series.
 |---|---|---|---|
 | `xp_return_stats` | Return, drawdown and VaR / ES statistics of a seeded return series | `explore.xp_return_stats_data` | yes |
 
-## Not covered yet
+## Coverage
 
-Project summary D.3 lists more charts than M02 builds. The scope was tiered with the owner (plan §2.4).
+M03 (plan: `docs/milestones/M03_visualization-complete/PLAN.md`) built every chart M02 deferred: the Should items
+(dollar Greeks, spot × vol grid, Diebold-Mariano matrix, Mincer-Zarnowitz), the P&L waterfalls, VaR fan and VRP
+history, and the whole Could tier, including the book builder (a notebook cell over `gallery.gl_book_builder_data`)
+and the static export below. Every package of `src/dlab` is used by at least one panel's builder;
+`src/dlab/tests/infra/test_m03_gallery.py` keeps it so.
 
-| Chart | Status | Why |
-|---|---|---|
-| Dollar-Greek bars by underlying, structure, fund; spot × vol P&L heat-map; P&L waterfalls (Taylor, step-wise, Shapley) | Should tier, not built | Need a book and snapshot builder in the registry; the builders exist (`exposure.exposure`, `revalue_grid`, `viz.attribution.waterfall_data`) |
-| Diebold-Mariano matrix, QLIKE / MSE table, Mincer-Zarnowitz scatter, rolling-origin losses | Should / Could, not built | Need an `EvaluationResult` adapter; `dlab.analytics.forecast_loss_table` already reads one |
-| VaR fan with the P-scenario sample; VRP history | not built | `risk_var_fan_data` needs a `VaRResult` from `var_report` on a book |
-| 3-D surface view, LHS multistart spread, SABR risk bars, eigenportfolio weights, FDR and size panels, GARCH fit diagnostics, variance-swap MTM and fair-strike paths, jump-bias charts, book-builder widget | Could tier, out of M02 | Listed for a later milestone |
-| Static HTML export of the dashboard (D.5 item 3, optional) | deferred | Outputs are not committed; preview PNGs are produced at review time instead |
+## Static export
+
+```
+.venv\Scripts\python tools\export_dashboard_html.py            # -> build/dashboard/index.html (git-ignored)
+```
+
+Renders every panel at its defaults into one self-contained HTML page (images inline, no scripts, no network): a
+read-only copy of the dashboard to open from disk or attach. A panel that fails to render is listed on the page and
+fails the command.
 
 ## Caveats
 

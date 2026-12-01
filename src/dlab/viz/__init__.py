@@ -71,6 +71,11 @@ Submodules (M02, the dashboard):
 explore        — Should-tier dashboard charts (model-vs-model prices, leg Jacobian, surface slices,
                  calibration residuals, frontier weights, Heston vega, the statistics panel); prefix
                  ``xp_`` / ``Xp``.
+gallery        — M03: every chart M02 deferred (dollar Greeks, spot x vol grid, P&L waterfalls, Diebold-Mariano,
+                 Mincer-Zarnowitz, rolling losses, VaR fan, VRP history, 3-D surface, multistart, variance-swap
+                 MTM, fair strike, jump bias, eigenportfolios, FDR and size, GARCH diagnostics, SABR risk and
+                 smile), the book builder, and the diagnostics and structural panels; prefix ``gl_`` / ``Gl``.
+                 One private module per chart in ``viz/_gallery``.
 dashboard      — the panel registry of ``notebooks/dlab_dashboard.ipynb`` (``render``, ``callback``,
                  ``controls``); import it as ``dlab.viz.dashboard``. It adds no builders: every panel
                  pairs an existing builder with its plot function.
@@ -211,6 +216,26 @@ _EXPORTS: dict[str, str] = {
                      "XpHestonVegaData", "xp_heston_vega_data", "plot_xp_heston_vega",
                      "XpReturnStatsData", "xp_return_stats_data", "plot_xp_return_stats"),
                     "explore"),
+    # M03: every chart M02 deferred, the book builder, diagnostics and structural panels; prefix gl_ / Gl / GL_
+    **dict.fromkeys((
+                     "GlBookBuilderData", "gl_book_builder_data", "plot_gl_book_builder", "GL_DEFAULT_LEGS",
+                     "GlDmMatrixData", "gl_dm_matrix_data", "plot_gl_dm_matrix", "GlDollarGreeksData",
+                     "gl_dollar_greeks_data", "plot_gl_dollar_greeks", "GlEigenportfoliosData",
+                     "gl_eigenportfolios_data", "plot_gl_eigenportfolios", "GlFairStrikeData", "gl_fair_strike_data",
+                     "plot_gl_fair_strike", "GlFdrSizeData", "gl_fdr_size_data", "plot_gl_fdr_size",
+                     "GlGarchDiagnosticsData", "gl_garch_diagnostics_data", "plot_gl_garch_diagnostics",
+                     "GlJumpBiasData", "gl_jump_bias_data", "plot_gl_jump_bias", "GlMincerZarnowitzData",
+                     "gl_mincer_zarnowitz_data", "plot_gl_mincer_zarnowitz", "GlMultistartData",
+                     "gl_multistart_data", "plot_gl_multistart", "GlPnlWaterfallsData", "gl_pnl_waterfalls_data",
+                     "plot_gl_pnl_waterfalls", "GlRationalBoundsData", "gl_rational_bounds_data",
+                     "plot_gl_rational_bounds", "GlRollingLossesData", "gl_rolling_losses_data",
+                     "plot_gl_rolling_losses", "GlSabrRiskData", "gl_sabr_risk_data", "plot_gl_sabr_risk",
+                     "GlSabrSmileData", "gl_sabr_smile_data", "plot_gl_sabr_smile", "GlSpotVolPnlData",
+                     "gl_spot_vol_pnl_data", "plot_gl_spot_vol_pnl", "GlStructuralData", "gl_structural_data",
+                     "plot_gl_structural", "GlSurface3dData", "gl_surface_3d_data", "plot_gl_surface_3d",
+                     "GlVarFanData", "gl_var_fan_data", "plot_gl_var_fan", "GlVrpHistoryData", "gl_vrp_history_data",
+                     "plot_gl_vrp_history", "GlVsMtmPathData", "gl_vs_mtm_path_data", "plot_gl_vs_mtm_path"),
+                    "gallery"),
 }
 
 __all__ = list(_EXPORTS)
