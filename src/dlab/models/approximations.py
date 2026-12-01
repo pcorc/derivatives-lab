@@ -1,5 +1,5 @@
 """Analytical American approximations — Model 5: Barone-Adesi & Whaley (1987) and
-Bjerksund & Stensland (1993).
+Bjerksund & Stensland (1993, 2002).
 
 Purpose
 -------
@@ -33,6 +33,27 @@ and the value is ``c(S) + A2 (S/S*)^q2``, ``A2 = (S*/q2)(1 - e^{-qT} N(d1(S*)))`
 
 Puts use the put-call transformation ``P(S, K, T, r, q) = C(K, S, T, q, r)``; the put boundary in
 spot units is ``S** = K S / I``.
+
+``method="bjs2002"`` — Bjerksund & Stensland (2002) two-step flat boundary (catalog MS.C17): the
+value of "exercise at the first hit of I2 on [0, t1] and of I1 on [t1, T]",
+``t1 = (sqrt(5) - 1)/2 T``, again a LOWER BOUND. With ``I1 = I(t1)``, ``I2 = I(T)`` from the h(.)
+trigger above (Haug's presentation), ``alpha_i = (I_i - K) I_i^{-beta}`` and
+``psi(g, H) = psi(S, T, g, H, I2, I1, t1)``:
+
+    C = alpha2 S^beta - alpha2 phi(S,t1,beta,I2,I2) + phi(S,t1,1,I2,I2) - phi(S,t1,1,I1,I2)
+        - K phi(S,t1,0,I2,I2) + K phi(S,t1,0,I1,I2) + alpha1 phi(S,t1,beta,I1,I2)
+        - alpha1 psi(beta,I1) + psi(1,I1) - psi(1,K) - K psi(0,I1) + K psi(0,K),
+    psi(S,T,g,H,I2,I1,t1) = e^{lam T} S^g [M(-e1,-f1; rho) - (I2/S)^kappa M(-e2,-f2; rho)
+        - (I1/S)^kappa M(-e3,-f3; -rho) + (I1/I2)^kappa M(-e4,-f4; -rho)],   rho = sqrt(t1/T),
+    e1,3 = (ln(S/I1) +/- m t1)/(sigma sqrt t1),  e2,4 = (ln(I2^2/(S I1)) +/- m t1)/(sigma sqrt t1),
+    f1 = (ln(S/H) + m T)/(sigma sqrt T),  f2 = (ln(I2^2/(S H)) + m T)/(sigma sqrt T),
+    f3 = (ln(I1^2/(S H)) + m T)/(sigma sqrt T),  f4 = (ln(S I1^2/(H I2^2)) + m T)/(sigma sqrt T),
+
+with ``m = b + (g - 1/2) sigma^2``, lam and kappa as in phi, and M the standard bivariate normal
+CDF. psi is e^{-rT} E[S_T^g 1{S_T <= H, no hit of I2 on [0, t1], no hit of I1 on [t1, T]}]
+(method of images in each period). Puts by the same transformation; both triggers are reported
+in spot units (``exercise_boundary`` = trigger on [0, t1], ``exercise_boundary_late`` = trigger
+on [t1, T]).
 
 Numerical treatment (plan Phase 1)
 ----------------------------------
@@ -89,6 +110,25 @@ Numerical treatment (plan Phase 1)
   (the old code returned the European, e.g. an American put worth ``K e^{-rT} - S`` below its
   intrinsic ``K - S``, and raised at S = 0).
 * Math-library errors inside a strike's solve give NaN with ``status = "numerical_failure"``.
+* BjS-2002 (M04): the gates, band refusal, deterministic path, degenerate-trigger cases
+  (``perpetual``, ``below_resolution``, ``B_inf <= B0``) and the final
+  ``max(value, European, intrinsic)`` are those of the 1993 core, applied to each trigger. Every
+  term is evaluated in log space: phi with ``log_ndtr``; psi as
+  ``exp(lam T + g ln S + kappa ln(I/S) + ln M)`` with ln M from the log-space quadrature behind
+  :func:`bvn_cdf` (``M = int_{-inf}^{a} pdf(x) N((b - rho x)/s) dx``: concave log-integrand,
+  safeguarded-Newton mode, composite Gauss-Legendre rule, erfcx-based tails), so deep-tail M
+  values keep their RELATIVE accuracy (~1e-12 down to 1e-198 against adaptive quadrature) when
+  multiplied by a huge ``(I/S)^kappa`` at low vol; Owen's T and the Genz/Drezner formulas lose
+  that by cancellation. Two cases the paper does not cover: (a) for b < 0 and
+  ``T > ~(1.12 sigma/|b|)^2`` the drift term ``b tau + 2 sigma sqrt(tau)`` decreases on
+  [t1, T], so I(t1) > I(T) and the two-step formula's premise I1 <= I2 fails (its reflection
+  terms need H <= I); (b) ``B_inf = inf`` with ``b T + 2 sigma sqrt T <= 0 < b t1 + ...`` (no
+  finite I2). In both the flat trigger I1 is used on all of [0, T]
+  (``boundary_solver = "flat_t1"``), a feasible strategy, so the value stays a lower bound
+  (S=K=100, T=4.5, r=3%, q=12%, sigma=10% call: 1.8974 vs LR 1.9462, where BjS-1993 gives
+  1.1880 and the raw formula with I1 > I2 1.1901). A non-finite value or one above the MS-28
+  upper bound would be replaced by the 1993 flat value with I2 (``flat_fallback``; never
+  triggered on the stress grids).
 
 Inputs, shapes and labels (Phase 2): S, T, r, sigma, q must each hold one value (Python / numpy
 scalar or a size-1 array); K may be any array (one root-find per strike). Return shapes follow
@@ -150,7 +190,8 @@ Units and conventions: prices in currency units of S and K. Measure label ``"Q"`
 Diagnostics: ``exercise_boundary`` (S*, S** or the BjS trigger in spot units; ``inf`` for a call
 and ``0`` for a put that is never exercised early; NaN on the deterministic path),
 ``boundary_solver`` (``gate_european``, ``newton``, ``brent``, ``beyond_bracket``,
-``below_resolution``, ``h_trigger``, ``perpetual``, ``deterministic``, ``none``), ``status``
+``below_resolution``, ``h_trigger``, ``perpetual``, ``deterministic``, ``none``; bjs2002 also
+``flat_t1``, ``flat_fallback``), ``exercise_boundary_late`` (bjs2002 only), ``status``
 (``ok``, ``band_regime``, ``no_boundary_root``, ``nonfinite_input``, ``numerical_failure``),
 ``notes``, ``measure``, and with ``greeks=True`` ``warnings`` (kink / T = 0 conventions) when any
 apply.
@@ -161,10 +202,16 @@ T <= 1y, degrading to ~4% (BAW, high) / ~1.7% (BjS, low) on the long-dated deep-
 r in {0, -2%}, q in {-3%, 0, 3%}, sigma=25%, K in {90, 100, 110}, T <= 1y: BAW <= 0.7%, BjS
 <= 2.1% (below). Stress grid (sigma down to 3%, q up to 12%, T = 5y) worst cells: BAW ~23%
 relative on a 1.80 long-dated OTM call (q = 12%), BjS ~4%.
+BjS-2002, S=100, K in 80..120, T in {0.25, 1, 3}, r in {3%, 8%}, q in {2%, 6%}, both rights:
+mean |error| vs LR-1001 (sigma = 25%) 0.022 against 0.034 for BjS-1993; vs CRR-4000 (sigma in
+{20%, 35%}) below 0.8 times the 1993 mean error and never above the lattice.
 
 Sources: Barone-Adesi & Whaley (1987) J. Finance 42(2) 301-320; Bjerksund & Stensland (1993)
-Scand. J. Management 9 S87-S99; Haug (2007) "The Complete Guide to Option Pricing Formulas" 2nd
-ed. §3.1 (seed, phi(d1) Newton slope, BjS trigger); Merton (1973) Th. 2; McDonald & Schroder
+Scand. J. Management 9 S87-S99; Bjerksund & Stensland (2002) "Closed Form Valuation of American
+Options", NHH discussion paper (two-step boundary, t1 = (sqrt 5 - 1)/2 T); Haug (2007) "The
+Complete Guide to Option Pricing Formulas" 2nd ed. §3.1 (seed, phi(d1) Newton slope, BjS
+trigger) and §3.2.2 (BjS-2002 call, phi, psi, triggers I1 = I(t1), I2 = I(T)); catalog MS.C16,
+MS.C17; Merton (1973) Th. 2; McDonald & Schroder
 (1998) put-call symmetry; specs/COMPONENT_CATALOG §3.5; ERRATA MS-07, MS-29 (seed / raise path),
 MS-14, ME-08, ME-26 (exact-European gates), MS-16, MS-27 (theta step); IMPLEMENTATION_PLAN §4
 Phase 2 (R1, R2, D-inf, D-measure per the Phase 2 interface contract §0, §1, §9).
@@ -210,6 +257,20 @@ Limitations:
   r > q > 0 (S=110, K=100, T=3, r=8%, q=4%, sigma=20%: 23.83799 vs 23.82060, CRR 23.84088).
 * Scalar S, T, r, sigma, q (size-1 arrays accepted, R1 shapes); vector K (one root-find per
   strike).
+* BjS-2002 follows Haug's presentation (§3.2.2): the late trigger I1 uses h(t1). The 2002 paper
+  itself was not available for a line-by-line check (the catalog's primary-source item); reading
+  the [t1, T] trigger as h(T - t1) is also a feasible strategy and measured slightly closer to
+  CRR-2000 (mean |error| 0.018 vs 0.024 on a 240-cell grid). Either way the value is a lower
+  bound. Haug's printed BjS-2002 table values were not checked (the often quoted 5.2704 for
+  S=42, K=40, T=0.75, r=4%, b=-4%, sigma=35% is the 1993 value; 2002 gives 5.28686, LR-2001
+  5.3090).
+* BjS-2002 is not uniformly above BjS-1993: at high vol the flat I(T) strategy can be worth more
+  (S=K=100, T=1, r=3%, q=2%, sigma=80% put: 29.8971 vs 29.8803, LR 30.0635; up to 0.19% on the
+  stress grid at sigma=80%, T=5). In the 1993 collapse zone (q >> r, long T) the 2002 value
+  collapses too unless I(t1) > I(T) (``flat_t1``), e.g. S=K=100, r=3%, q=12%, sigma=10%, T=3:
+  1.86671 vs LR 1.92426.
+* About 4 ms per strike (20 bivariate-normal evaluations); Greeks by finite differences cost
+  about 9 more prices.
 """
 from __future__ import annotations
 
@@ -217,7 +278,7 @@ import math
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.special import log_ndtr, ndtr
+from scipy.special import erfcx, log_ndtr, ndtr
 
 from .._util.arrays import all_scalar, as_float_array, finalize
 from .._util.validate import check_lognormal_inputs, check_right
@@ -567,12 +628,286 @@ def _bjs_put_core(S, K, T, r, q, sigma):
     return v, bnd, solver, status
 
 
+# ---------------------------------------------------------------------------
+# Bjerksund & Stensland (2002, two-step flat boundary) — closed-form lower bound
+# ---------------------------------------------------------------------------
+
+_T1_FRACTION = 0.5 * (math.sqrt(5.0) - 1.0)    # t1 = (sqrt(5) - 1)/2 T (golden-ratio split)
+_RHO_T1 = math.sqrt(_T1_FRACTION)              # corr(W_t1, W_T) = sqrt(t1/T)
+_LOG_SQRT2PI = 0.5 * math.log(2.0 * math.pi)
+_SQRT_2_OVER_PI = math.sqrt(2.0 / math.pi)
+_SQRT2 = math.sqrt(2.0)
+_GL_X, _GL_W = np.polynomial.legendre.leggauss(24)   # composite rule: 8 panels x 24 nodes
+_N_PANEL = 8
+_WIN = 13.0          # half-window around an interior mode: integrand <= e^{-84.5} beyond it
+_WIN_SLOPE = 45.0    # window at a boundary mode with slope -m: e^{-m t} <= e^{-45} beyond 45/m
+
+
+def _mills(y):
+    """Inverse Mills ratio pdf(y)/N(y), elementwise; erfcx form for y < 0 (no underflow)."""
+    neg = y < 0.0
+    yn = np.where(neg, y, 0.0)
+    yp = np.where(neg, 0.0, y)
+    lam_neg = _SQRT_2_OVER_PI / erfcx(-yn / _SQRT2)
+    lam_pos = np.exp(-0.5 * yp * yp - _LOG_SQRT2PI - log_ndtr(yp))
+    return np.where(neg, lam_neg, lam_pos)
+
+
+def _log_ndtr_shift(y, dlt):
+    """log N(y + dlt) - log N(y) elementwise, without cancelling two huge negatives: for
+    y, y + dlt < 0, log N(z) = -z^2/2 + log(erfcx(-z/sqrt 2)/2) and the quadratic parts are
+    differenced analytically."""
+    y1 = y + dlt
+    both = (y < 0.0) & (y1 < 0.0)
+    yb, y1b = np.where(both, y, -1.0), np.where(both, y1, -1.0)
+    tail = (-(yb * dlt + 0.5 * dlt * dlt)
+            + np.log(erfcx(-y1b / _SQRT2)) - np.log(erfcx(-yb / _SQRT2)))
+    yo, y1o = np.where(both, 0.0, y), np.where(both, 0.0, y1)
+    return np.where(both, tail, log_ndtr(y1o) - log_ndtr(yo))
+
+
+def _log_bvn_lower(a, b, rho):
+    """log M(a, b; rho) for arrays with a <= b and a < 0.
+
+    M = int_{-inf}^{a} pdf(x) N((b - rho x)/s) dx, s = sqrt(1 - rho^2). With x = a - t the
+    log-integrand is g(a) + G(t), G(t) = a t - t^2/2 + log N(y_a + c t) - log N(y_a),
+    y_a = (b - rho a)/s, c = rho/s. G is concave with G'' in [-1 - c^2, -1]; its mode t* on
+    [0, inf) comes from a safeguarded Newton iteration on G' (bracket [0, G'(0)]), and the
+    integral is a composite Gauss-Legendre rule on [max(0, t* - 13), t* + 13] (interior mode)
+    or [0, min(13, 45/m)] (mode at t = 0 with G'(0) = -m), summed in log space."""
+    s = math.sqrt(1.0 - rho * rho)
+    c = rho / s
+    ya = (b - rho * a) / s
+    g0 = -0.5 * a * a - _LOG_SQRT2PI + log_ndtr(ya)
+
+    def dG(t):
+        return a - t + c * _mills(ya + c * t)
+
+    def d2G(t):
+        y = ya + c * t
+        lam = _mills(y)
+        return -1.0 - c * c * lam * (y + lam)
+
+    d0 = dG(np.zeros_like(a))
+    interior = d0 > 0.0
+    t = np.zeros_like(a)
+    if np.any(interior):
+        lo = np.zeros_like(a)
+        hi = np.where(interior, d0, 0.0)     # G'' <= -1 gives G'(G'(0)) <= 0
+        t = 0.5 * hi
+        for _ in range(100):
+            gp = dG(t)
+            lo = np.where(gp > 0.0, t, lo)
+            hi = np.where(gp > 0.0, hi, t)
+            tn = t - gp / d2G(t)
+            tn = np.where((tn > lo) & (tn < hi), tn, 0.5 * (lo + hi))
+            done = np.all(np.abs(tn - t) <= 1e-13 * (1.0 + np.abs(t)))
+            t = tn
+            if done:
+                break
+        t = np.where(interior, t, 0.0)
+    m = np.maximum(-d0, 0.0)
+    edge = np.where(m > _WIN_SLOPE / _WIN, _WIN_SLOPE / np.maximum(m, 1e-300), _WIN)
+    lo_t = np.where(interior, np.maximum(0.0, t - _WIN), 0.0)
+    hi_t = np.where(interior, t + _WIN, edge)
+    width = (hi_t - lo_t) / _N_PANEL
+    centers = lo_t[:, None] + (np.arange(_N_PANEL) + 0.5) * width[:, None]       # (n, P)
+    half = 0.5 * width[:, None, None]
+    nodes = (centers[:, :, None] + half * _GL_X).reshape(a.size, -1)
+    wts = np.broadcast_to(half * _GL_W, (a.size, _N_PANEL, _GL_X.size)).reshape(a.size, -1)
+    G = a[:, None] * nodes - 0.5 * nodes * nodes + _log_ndtr_shift(ya[:, None], c * nodes)
+    gmax = np.max(G, axis=1)
+    return g0 + gmax + np.log(np.sum(wts * np.exp(G - gmax[:, None]), axis=1))
+
+
+def _log_bvn(a, b, rho):
+    """log of the standard bivariate normal CDF M(a, b; rho) over 1-d arrays of finite a, b
+    (scalar |rho| < 1). Anchored log-space quadrature on the smaller argument; when both are
+    >= 0, M >= 1/4 + asin(rho)/(2 pi) and the complement 1 - N(-a) - N(-b) + M(-a, -b; rho) is
+    accurate in absolute (hence relative) terms."""
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    pos = lo >= 0.0
+    out = np.empty(lo.shape)
+    if np.any(~pos):
+        out[~pos] = _log_bvn_lower(lo[~pos], hi[~pos], rho)
+    if np.any(pos):
+        lp, hp = lo[pos], hi[pos]
+        comp = np.exp(_log_bvn_lower(-hp, -lp, rho))
+        out[pos] = np.log1p(comp - (ndtr(-lp) + ndtr(-hp)))
+    return out
+
+
+def bvn_cdf(a, b, rho):
+    """Standard bivariate normal CDF P(X <= a, Y <= b) with corr(X, Y) = rho, elementwise.
+
+    Finite a, b (broadcast together) and |rho| <= 0.95 (the BjS-2002 psi function needs
+    rho = +/- sqrt(t1/T) = +/- 0.786; rho a scalar or size-1 array); ValueError otherwise, also
+    for None or non-numeric input (D-inf input policy). Evaluated in log space by a
+    Gauss-Legendre rule on the conditional representation, so deep-tail values keep their
+    relative accuracy (validated against scipy.stats.multivariate_normal and Owen's T)."""
+    rho_arr = as_float_array(rho, "rho")
+    if rho_arr.size != 1:
+        raise ValueError(f"rho must be a scalar (or a size-1 array), got shape {rho_arr.shape}")
+    rho = float(rho_arr.reshape(()))
+    if not abs(rho) <= 0.95:
+        raise ValueError(f"rho must satisfy |rho| <= 0.95, got {rho!r}")
+    a, b = np.broadcast_arrays(as_float_array(a, "a"), as_float_array(b, "b"))
+    if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
+        raise ValueError("a and b must be finite")
+    out = np.exp(_log_bvn(a.ravel(), b.ravel(), rho)).reshape(a.shape)
+    return float(out) if out.ndim == 0 else out
+
+
+def _bjs_trigger(K, tau, b, sigma, b_inf, b0):
+    """Flat trigger I(tau) = B0 + (B_inf - B0)(1 - e^{h(tau)}),
+    h(tau) = -(b tau + 2 sigma sqrt(tau)) K^2/((B_inf - B0) B0), with the 1993 core's degenerate
+    cases: B_inf <= B0 (tiny sigma) -> B0; B_inf = inf -> B0 + (b tau + 2 sigma sqrt tau) K^2/B0;
+    b tau + 2 sigma sqrt(tau) <= 0 -> perpetual B_inf. Returns (trigger, solver)."""
+    drift_term = b * tau + 2.0 * (sigma * math.sqrt(tau))   # rounded as in the 1993 core
+    if not b_inf > b0:
+        return b0, "h_trigger"
+    if drift_term > 0.0:
+        if math.isinf(b_inf):
+            return b0 + drift_term * K * K / b0, "h_trigger"
+        h_t = -drift_term * K * K / ((b_inf - b0) * b0)
+        return b0 + (b_inf - b0) * (-math.expm1(h_t)), "h_trigger"
+    return b_inf, "perpetual"
+
+
+def _bjs2002_value(S, K, T, r, b, sigma, I1, I2, beta):
+    """Value of "exercise at the first hit of I2 on [0, t1], of I1 on [t1, T]" (K <= I1 <= I2,
+    S < I2), Bjerksund & Stensland (2002) / Haug §3.2.2, every term in log space."""
+    s2 = sigma * sigma
+    t1 = _T1_FRACTION * T
+    s1, sT = sigma * math.sqrt(t1), sigma * math.sqrt(T)
+    lnS = math.log(S)
+    l2s = math.log(I2 / S)            # > 0
+    l1s = math.log(I1 / S)            # <= 0 when I1 <= S < I2
+    l12 = math.log(I1 / I2)           # <= 0
+
+    def lam_kap(g):
+        return -r + g * b + 0.5 * g * (g - 1.0) * s2, 2.0 * b / s2 + (2.0 * g - 1.0)
+
+    def phi_t1(g, H, ln_pre):
+        """coef * phi(S, t1, g, H, I2), with ln_pre = ln(coef) + g ln S."""
+        lam, kap = lam_kap(g)
+        d = -(math.log(S / H) + (b + (g - 0.5) * s2) * t1) / s1
+        dd = d - 2.0 * l2s / s1
+        return (math.exp(lam * t1 + ln_pre + _logN(d))
+                - math.exp(lam * t1 + ln_pre + kap * l2s + _logN(dd)))
+
+    # alpha2 S^beta - alpha2 phi(S, t1, beta, I2, I2), alpha2 = (I2 - K) I2^-beta
+    # = (I2 - K)(S/I2)^beta [1 - e^lam (N(d) - (I2/S)^kap N(dd))]; lam_beta ~ 0
+    lam_b, kap_b = lam_kap(beta)
+    d = -(-l2s + (b + (beta - 0.5) * s2) * t1) / s1
+    dd = d - 2.0 * l2s / s1
+    v = (I2 - K) * (math.exp(-beta * l2s) * (-math.expm1(lam_b * t1)
+                                            + math.exp(lam_b * t1) * _N(-d))
+                    + math.exp(lam_b * t1 + (kap_b - beta) * l2s + _logN(dd)))
+    v += phi_t1(1.0, I2, lnS) - phi_t1(1.0, I1, lnS)
+    v += K * (phi_t1(0.0, I1, 0.0) - phi_t1(0.0, I2, 0.0))
+
+    # psi(S, T, g, H, I2, I1, t1) terms: (gamma, H, coefficient sign, ln(|coef|) + gamma ln S)
+    psi_terms = [(1.0, I1, 1.0, lnS), (1.0, K, -1.0, lnS),
+                 (0.0, I1, -K, 0.0), (0.0, K, K, 0.0)]
+    if I1 > K:                                      # alpha1 = 0 when I1 = K
+        ln_a1 = math.log(I1 - K) - beta * l1s       # ln(alpha1 S^beta)
+        v += phi_t1(beta, I1, ln_a1)
+        psi_terms.append((beta, I1, -1.0, ln_a1))
+    y2 = l2s - l12                                  # ln(I2^2/(S I1))
+    rows_a, rows_b, meta = [], [], []
+    for g, H, coef, ln_pre in psi_terms:
+        lam, kap = lam_kap(g)
+        mu = b + (g - 0.5) * s2
+        lsh = math.log(S / H)
+        rows_a.extend(((l1s - mu * t1) / s1, -(y2 + mu * t1) / s1,
+                       (l1s + mu * t1) / s1, -(y2 - mu * t1) / s1))           # -e1..-e4
+        rows_b.extend((-(lsh + mu * T) / sT, -(2.0 * l2s + lsh + mu * T) / sT,
+                       -(2.0 * l1s + lsh + mu * T) / sT, -(lsh + 2.0 * l12 + mu * T) / sT))
+        meta.append((coef, lam * T + ln_pre, (0.0, kap * l2s, kap * l1s, kap * l12)))
+    a_arr, b_arr = np.array(rows_a), np.array(rows_b)
+    plus = np.tile([True, True, False, False], len(meta))    # +rho for terms 1-2, -rho for 3-4
+    lm = np.empty(a_arr.size)
+    lm[plus] = _log_bvn(a_arr[plus], b_arr[plus], _RHO_T1)
+    lm[~plus] = _log_bvn(a_arr[~plus], b_arr[~plus], -_RHO_T1)
+    signs = (1.0, -1.0, -1.0, 1.0)
+    for j, (coef, base, pref) in enumerate(meta):
+        v += coef * sum(signs[i] * math.exp(base + pref[i] + float(lm[4 * j + i]))
+                        for i in range(4))
+    return v
+
+
+def _bjs2002_call_core(S, K, T, r, q, sigma):
+    """(value, trigger on [0, t1], solver, status, trigger on [t1, T]) for S, T, sigma > 0."""
+    if _call_gate(r, q):
+        return _bsm(S, K, T, r, q, sigma, True), math.inf, "gate_european", "ok", math.inf
+    if _call_band(r, q):
+        return math.nan, math.nan, "none", "band_regime", math.nan
+    b = r - q
+    s2 = sigma * sigma
+    a = 0.5 - b / s2
+    c = 2.0 * r / s2
+    disc2 = a * a + c
+    if not disc2 >= 0.0:  # cannot happen for q >= 0, i.e. for every supported non-gated call
+        return math.nan, math.nan, "none", "no_boundary_root", math.nan
+    disc = math.sqrt(disc2)
+    beta = a + disc if a >= 0.0 else c / (disc - a)
+    b_inf = beta / (beta - 1.0) * K if beta > 1.0 + _BETA_EPS else math.inf
+    b0 = max(K, (r / q) * K) if q > 0.0 else K
+    eu = _bsm(S, K, T, r, q, sigma, True)
+    trig2, solver = _bjs_trigger(K, T, b, sigma, b_inf, b0)
+    trig1, _ = _bjs_trigger(K, _T1_FRACTION * T, b, sigma, b_inf, b0)
+    if math.isinf(trig1):           # B_inf = inf and both drift terms <= 0: never exercise early
+        return max(eu, S - K), math.inf, solver, "ok", math.inf
+    if math.isinf(trig2) or trig1 > trig2:
+        # (a) beta = 1 (B_inf = inf) and b T + 2 sigma sqrt T <= 0 < b t1 + 2 sigma sqrt t1: no
+        #     finite trigger on [0, t1];
+        # (b) b < 0 and T > ~(1.12 sigma/b)^2: b tau + 2 sigma sqrt(tau) decreases on [t1, T], so
+        #     I(t1) > I(T) and the two-step formula's premise I1 <= I2 fails (its reflection terms
+        #     need H <= I). Use the flat trigger I1 on all of [0, T]: a feasible strategy, so still
+        #     a lower bound (S=K=100, T=4.5, r=3%, q=12%, sigma=10% call: 1.8974 vs LR 1.9462;
+        #     flat I2, i.e. BjS-1993, 1.1880; the raw formula with I1 > I2, 1.1901).
+        trig2, solver = trig1, "flat_t1"
+    if not (math.isfinite(trig2) and trig2 > K):
+        # trigger rounds to K (beta > 2^53, tiny sigma): see the 1993 core
+        if beta >= 1.0 + 1.0 / _NEGLIGIBLE:
+            return max(eu, S - K), K, "below_resolution", "ok", K
+        return math.nan, math.nan, "none", "no_boundary_root", math.nan
+    trig1 = max(trig1, K)
+    if S >= trig2:
+        return max(S - K, eu), trig2, solver, "ok", trig1
+    if trig1 == trig2:              # one flat trigger: the two-step value reduces to 1993's
+        v = _bjs_flat_value(S, K, T, r, b, sigma, trig2, beta)
+    else:
+        v = _bjs2002_value(S, K, T, r, b, sigma, trig1, trig2, beta)
+    if not (math.isfinite(v) and v <= S * max(1.0, math.exp(-q * T)) * (1.0 + 1e-12)):
+        # not resolvable in floating point (not seen on the stress grids): the flat trigger I2
+        # is also a feasible strategy, so the fallback keeps the lower-bound property
+        v = _bjs_flat_value(S, K, T, r, b, sigma, trig2, beta)
+        solver = "flat_fallback"
+    return max(v, eu, S - K), trig2, solver, "ok", trig1
+
+
+def _bjs2002_put_core(S, K, T, r, q, sigma):
+    """P(S, K, T, r, q) = C(K, S, T, q, r); each call trigger I maps to S** = K S / I."""
+    v, trig2, solver, status, trig1 = _bjs2002_call_core(K, S, T, q, r, sigma)
+
+    def to_spot(trig):
+        if math.isnan(trig):
+            return math.nan
+        return 0.0 if math.isinf(trig) else K * S / trig
+    return v, to_spot(trig2), solver, status, to_spot(trig1)
+
+
 _CORES = {
     ("baw", "call"): _baw_call_core,
     ("baw", "put"): _baw_put_core,
     ("bjs", "call"): _bjs_call_core,
     ("bjs", "put"): _bjs_put_core,
+    ("bjs2002", "call"): _bjs2002_call_core,
+    ("bjs2002", "put"): _bjs2002_put_core,
 }
+_METHODS = ("baw", "bjs", "bjs2002")
 
 
 # ---------------------------------------------------------------------------
@@ -591,11 +926,12 @@ def _price_flat(S, K, T, r, sigma, q, right, method):
     n = K.size
     px = np.full(n, np.nan)
     bnd = np.full(n, np.nan)
+    late = np.full(n, np.nan)      # bjs2002: trigger in force on [t1, T] (spot units)
     solver = np.full(n, "none", dtype=object)
     status = np.full(n, "ok", dtype=object)
     if not all(math.isfinite(x) for x in (S, T, r, sigma, q)):
         status[:] = "nonfinite_input"
-        return px, bnd, solver, status
+        return px, bnd, solver, status, late
     core = _CORES[(method, right)]
     det = T == 0.0 or S == 0.0 or sigma * math.sqrt(T) <= _DET_TOL
     for i, k in enumerate(K):
@@ -606,11 +942,14 @@ def _price_flat(S, K, T, r, sigma, q, right, method):
             px[i], solver[i] = _deterministic(S, k, T, r, q, call), "deterministic"
         else:
             try:
-                px[i], bnd[i], solver[i], status[i] = core(S, k, T, r, q, sigma)
+                out = core(S, k, T, r, q, sigma)
+                px[i], bnd[i], solver[i], status[i] = out[:4]
+                if len(out) > 4:
+                    late[i] = out[4]
             except (ArithmeticError, ValueError, RuntimeError):
                 px[i], bnd[i] = math.nan, math.nan
                 solver[i], status[i] = "none", "numerical_failure"
-    return px, bnd, solver, status
+    return px, bnd, solver, status, late
 
 
 def price(
@@ -624,7 +963,8 @@ def price(
     method: str = "baw",
     greeks: bool = False,
 ) -> PricingResult:
-    """American option approximation; ``method`` is ``'baw'`` or ``'bjs'``.
+    """American option approximation; ``method`` is ``'baw'``, ``'bjs'`` (1993 flat boundary) or
+    ``'bjs2002'`` (two-step flat boundary, Bjerksund & Stensland 2002).
 
     Scalar S, T, r, sigma, q; scalar or array K. Raises ValueError for an unknown ``right`` /
     ``method``, for S < 0, K <= 0, T < 0, sigma < 0, for None / non-numeric input and for +/-inf
@@ -634,11 +974,13 @@ def price(
     broadcast shape); ``measure = "Q"``, ``model_id = method``. Greeks (opt-in): payoff limits
     at T = 0, envelope-theorem Greeks on the deterministic path (S = 0, sigma sqrt(T) <= 1e-10), the BSM closed form in exactly-European
     cells, finite differences otherwise (one-sided where a leg leaves the regime); see the module
-    docstring for steps, units and conventions.
+    docstring for steps, units and conventions. ``method='bjs2002'`` adds
+    ``diagnostics["exercise_boundary_late"]``, the trigger in force on [t1, T] (spot units);
+    ``exercise_boundary`` is then the trigger in force on [0, t1].
     """
     check_right(right)
-    if method not in ("baw", "bjs"):
-        raise ValueError(f"method must be 'baw' or 'bjs', got {method!r}")
+    if method not in _METHODS:
+        raise ValueError(f"method must be 'baw', 'bjs' or 'bjs2002', got {method!r}")
     scalar = all_scalar(S, K, T, r, sigma, q)
     shape = np.broadcast_shapes(*(np.shape(x) for x in (S, K, T, r, sigma, q)))
     K = np.atleast_1d(as_float_array(K, "K"))
@@ -646,7 +988,7 @@ def price(
                          ((S, "S"), (T, "T"), (r, "r"), (sigma, "sigma"), (q, "q")))
     check_lognormal_inputs(S=S, K=K, T=T, sigma=sigma, r=r, q=q)
 
-    px, bnd, solver, status = _price_flat(S, K.ravel(), T, r, sigma, q, right, method)
+    px, bnd, solver, status, late = _price_flat(S, K.ravel(), T, r, sigma, q, right, method)
     px = px.reshape(K.shape)
 
     gv, g_notes, g_warns = (_greeks(S, K, T, r, sigma, q, right, method, px) if greeks
@@ -673,11 +1015,17 @@ def price(
         "status": _cells(status.reshape(K.shape).astype(str), shape),
         "notes": notes,
     }
+    if method == "bjs2002":
+        diag["exercise_boundary_late"] = _cells(late.reshape(K.shape), shape)
+        if np.any(solver == "flat_fallback"):
+            notes.append("bjs2002: two-step value not resolvable in floating point; the 1993 "
+                         "flat-trigger value (also a lower bound) is used")
     if g_warns:
         diag["warnings"] = g_warns
     res = PricingResult(px, gv, diagnostics=diag, measure="Q", model_id=method)
     return finalize(res, scalar, shape=shape,
-                    diagnostics_keys=("exercise_boundary", "boundary_solver", "status"))
+                    diagnostics_keys=("exercise_boundary", "boundary_solver", "status",
+                                      "exercise_boundary_late"))
 
 
 def _cells(a: np.ndarray, shape: tuple) -> np.ndarray:

@@ -92,7 +92,8 @@ ATTRIBUTION_P8 = ("AttributionPanel", "PairSet", "build_pairs", "IdentificationR
 P8_PACKAGES = ("meanvar", "bachelier")
 MODELS_ALL = ("black_scholes", "binomial", "monte_carlo", "finite_difference", "approximations", "merton",
               "heston", "paths", "perpetuals", "barriers", "exercise",
-              "bachelier")  # Phase 8 G0: bachelier (stub until B1)
+              "bachelier",  # Phase 8 G0: bachelier (stub until B1)
+              "lsm", "bates")  # milestone M04: appended after bachelier
 #: names that stay namespaced (§12)
 NAMESPACED_ONLY = {"vol": ("price", "sabr_risks", "density_check", "backbone_beta", "fit_smile")}
 

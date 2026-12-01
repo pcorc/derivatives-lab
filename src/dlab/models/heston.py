@@ -120,12 +120,17 @@ xi^2), i.e. the boundary is inclusive up to rounding (2*2*0.04 - 0.4**2 = -2.8e-
 Monte Carlo (``price_mc``): full-truncation Euler; the asset leg uses the SIMULATED v_t (bug
 catalog #9) and positivity is handled by scheme, not np.abs (bug #10). When 2 kappa theta < xi^2
 (beyond rounding) the diagnostics carry an explicit warning that the scheme is biased there.
+M04 (catalog MS.C20): ``price_mc(..., scheme="qe")`` selects Andersen's (2008) Quadratic-Exponential
+scheme (psi_c = 1.5, central log-spot step K0..K4 with gamma1 = gamma2 = 1/2, martingale
+correction applied by default); equations, diagnostics and limitations are in the M04 section at
+the end of this module. The default ``scheme="full_truncation"`` is unchanged.
 
 Sources: Heston (1993) eqs. 10-18, 27; Albrecher, Mayer, Schoutens, Tistaert (2007) "The little
 Heston trap"; Gatheral (2006) ch. 2; Lord and Kahl (2010); Gil-Pelaez (1951); spec
 SPEC_heston_pq_box_rates §3.3-3.8; ERRATA HP-01, HP-02, HP-11, HP-13, HP-16, HP-17, HP-18,
 HP-24, HP-28, MS-08, MS-19, MS-27, DO-01; Phase 2 interface contract §0 (R1, R2, R3), §1 (D-inf,
-D-measure), §9.
+D-measure), §9; Andersen (2008) J. Comput. Finance 11(3) eqs. 17-18, 23-28, 33 and §4.3.1 (QE,
+catalog MS.C20).
 
 Limitations:
 - European only. Puts and calls share one integral pair; parity holds to rounding, so a parity
@@ -166,7 +171,7 @@ from types import MappingProxyType
 from typing import Any, Mapping
 
 import numpy as np
-from scipy.special import ndtr
+from scipy.special import ndtr, ndtri
 
 from .._util.arrays import all_scalar, as_float_array, as_real_array, finalize
 from .._util.rng import DEFAULT_SEED, make_rng
@@ -792,9 +797,13 @@ def price_mc(
     n_paths: int = 40_000,
     n_steps: int = 64,
     seed=DEFAULT_SEED,
+    *,
+    scheme: str = "full_truncation",
+    martingale_correction: bool = True,
 ) -> PricingResult:
     """Full-truncation Euler Monte Carlo (independent cross-check for the CF). Vectorized over K
-    only.
+    only. ``scheme="qe"`` (M04, catalog MS.C20) switches to Andersen's (2008) Quadratic-Exponential
+    scheme instead; see ``_price_mc_qe`` and the M04 section at the end of this module.
 
     v_{t+dt} = v_t + kappa (theta - v_t^+) dt + xi sqrt(v_t^+ dt) Z_v
     x_{t+dt} = x_t + (r - q - v_t^+/2) dt + sqrt(v_t^+ dt) Z_s
@@ -810,6 +819,13 @@ def price_mc(
     max(w (S - K), 0) exactly with SE 0 and simulates nothing (``diagnostics["sampling"] =
     "deterministic_limit"``; fix round E8: exp(log S) gave 4.3e-14 at S = K). Returns measure
     ``"Q-model:heston"``, model_id ``"heston_mc"``, R1 shapes.
+
+    ``scheme`` (keyword-only, appended in M04): ``"full_truncation"`` (default; output unchanged,
+    bit for bit) or ``"qe"`` (Andersen 2008 QE, psi_c = 1.5, central log-spot step with
+    gamma1 = gamma2 = 1/2). ``martingale_correction`` (keyword-only, default True) applies
+    Andersen's martingale-corrected K0* in the QE log-spot step; it only exists for ``"qe"`` and
+    passing False with ``"full_truncation"`` raises ValueError. ``diagnostics["scheme"]`` is
+    ``"full_truncation_euler"`` or ``"andersen_qe"``.
     """
     check_right(right)
     S, T, r, q, kappa, theta, xi, rho, v0 = _require_scalars(
@@ -820,7 +836,11 @@ def price_mc(
         raise ValueError("require kappa, theta, v0 > 0, xi >= 0 and -1 < rho < 1")
     n_paths = _check_count("n_paths", n_paths, 2)
     n_steps = _check_count("n_steps", n_steps, 1)
+    use_qe = _check_mc_scheme(scheme, martingale_correction)
     rng, seed_info = make_rng(seed)
+    if use_qe:
+        return _price_mc_qe(S, K, K_shape, T, r, q, right, kappa, theta, xi, rho, v0, n_paths,
+                            n_steps, rng, seed_info, bool(martingale_correction))
     diag = {"model": "heston_mc", "measure": _MEASURE, "scheme": "full_truncation_euler",
             "n_paths": n_paths, "n_steps": n_steps, **seed_info}
     label = dict(measure=_MEASURE, model_id="heston_mc")
@@ -2724,3 +2744,277 @@ def log_return_density(x, T, *, params, r=0.0, q=0.0, quad_tol=1e-12, max_nodes=
     diag.update(error_estimate=_ro_array(est.reshape(shape)), code=codes)
     return LogReturnDensity(x=_ro_array(flat.reshape(shape)), pdf=_ro_array(pdf.reshape(shape)), T=T, params=p,
                             diagnostics=diag)
+
+
+# ===========================================================================
+# M04 addition: Andersen (2008) Quadratic-Exponential (QE) scheme for ``price_mc(scheme="qe")``
+# (catalog MS.C20). Appended only: the full-truncation Euler default of ``price_mc`` is unchanged.
+#
+# Purpose: low-bias simulation of the CIR variance when 2 kappa theta < xi^2 (mass near v = 0),
+# where full-truncation Euler needs very fine steps.
+#
+# Variance step (Andersen 2008, section 3.2.4, eqs. 17-18, 23-28), h = dt, E = e^{-kappa h}:
+#     m   = theta + (v - theta) E                                  (exact CIR conditional mean)
+#     s^2 = v xi^2 E (1 - E) / kappa + theta xi^2 (1 - E)^2 / (2 kappa)   (exact conditional var)
+#     psi = s^2 / m^2,  psi_c = 1.5,  U_v ~ Uniform(0, 1)
+#   psi <= psi_c (quadratic):  b^2 = 2/psi - 1 + sqrt(2/psi) sqrt(2/psi - 1),  a = m / (1 + b^2),
+#                              v' = a (b + Z_v)^2,  Z_v = Phi^{-1}(U_v)
+#   psi >  psi_c (exponential): p = (psi - 1)/(psi + 1),  beta = (1 - p)/m,
+#                              v' = 0 if U_v <= p else ln((1 - p)/(1 - U_v)) / beta
+# Both branches reproduce m and s^2 exactly (moment matching); v' >= 0 always.
+#
+# Log-spot step (central discretisation, eq. 33, gamma1 = gamma2 = 1/2), x = ln S, Z ~ N(0, 1)
+# independent of U_v:
+#     x' = x + (r - q) h + K0 + K1 v + K2 v' + sqrt(K3 v + K4 v') Z
+#     K0 = -rho kappa theta h / xi,  K1 = g1 h (kappa rho / xi - 1/2) - rho / xi,
+#     K2 = g2 h (kappa rho / xi - 1/2) + rho / xi,  K3 = g1 h (1 - rho^2),  K4 = g2 h (1 - rho^2).
+# Martingale correction (section 4.3.1, "QE-M"; APPLIED BY DEFAULT, keyword
+# ``martingale_correction``): K0 is replaced per path by K0* so that E[e^{x'} | x, v] =
+# e^{x + (r - q) h} exactly, with A = K2 + K4/2:
+#     quadratic:   K0* = -A b^2 a / (1 - 2 A a) + ln(1 - 2 A a)/2 - (K1 + K3/2) v   (needs A < 1/(2a))
+#     exponential: K0* = -ln(p + beta (1 - p) / (beta - A)) - (K1 + K3/2) v       (needs A < beta)
+# Where the condition fails (possible only for rho > 0 with a large step or large variance) that
+# path-step keeps the uncorrected K0; the share is ``diagnostics["qe_martingale_fallback_fraction"]``
+# and a warning is added (no silent switch).
+# xi < 1e-8 (``_QE_XI_DETERMINISTIC``, including xi = 0; project extension, eq. 33 divides by xi): the
+# variance is treated as deterministic, v' = m, and the log step is the exact Gaussian
+# x' = x + (r - q) h - w/2 + sqrt(w) Z with w = theta h + (v - theta)(1 - e^{-kappa h}) / kappa (the exact
+# integral of the deterministic variance, so xi = 0 has no time-step bias). For 0 < xi < 1e-8 a warning
+# says so; the omitted vol-of-vol effect on prices is O(xi) (far below any MC standard error).
+#
+# Units as ``price_mc``: T in years, r, q continuous annual decimals, v0, theta annualised variances,
+# xi per sqrt(year), kappa per year. Measure ``Q-model:heston``, model_id ``heston_mc``.
+# Draw order per step: U_v = rng.random(n_paths), then Z = rng.standard_normal(n_paths).
+#
+# Diagnostics (shares over all n_paths x n_steps path-steps): ``qe_quadratic_fraction``,
+# ``qe_exponential_fraction`` (they sum to 1 when xi > 0), ``qe_deterministic_fraction`` (1 at
+# xi = 0), ``qe_zero_variance_fraction`` (exponential branch with U_v <= p, v' = 0),
+# ``qe_martingale_fallback_fraction``, ``qe_mean_log_drift_leak`` (mean over paths of the accumulated
+# sum(K0_used - K0*), i.e. the log error of the scheme's one-step conditional forward; 0 for QE-M except on
+# fallback path-steps, which are excluded; a warning is added above 1e-4); also ``qe_psi_c``,
+# ``qe_gamma1``, ``qe_gamma2``, ``qe_martingale_correction``. A non-finite simulated S_T (overflow, seen
+# only for plain QE at tiny xi) returns NaN price and stderr with ``diagnostics["error"]``. ``mean_negative_variance_fraction`` is 0 (QE never goes negative).
+#
+# Limitations:
+# - QE is a moment-matching scheme, not an exact one: its bias at h = 1/8 .. 1 year on Andersen's
+#   hard cases is small but not zero (measured in the tests against the CF, not asserted to a rate).
+# - The log-spot step divides by xi (rho / xi terms): for 0 < xi << 1 the K-coefficients become
+#   large and partially cancel, losing about log10(1/xi) digits of the per-step drift; below xi = 1e-8
+#   the deterministic branch is used instead (warning in the diagnostics).
+# - No antithetic or control variates and no Brownian coupling across step sizes; the variance path
+#   is not returned (European payoffs only, as ``price_mc``).
+# - With martingale_correction=False the scheme is the plain central QE of eq. 33, which leaks
+#   drift at coarse steps (E[S_T] is biased). Its deterministic drift error per step is
+#   -rho/xi (theta - v)[kappa h - (1 + kappa h/2)(1 - e^{-kappa h})] ~ -rho (theta - v) kappa^3 h^3/(12 xi),
+#   so it explodes for small xi (xi = 1e-3, h = 1/4: prices 145 SE off). It is reported in
+#   ``qe_mean_log_drift_leak`` with a warning; the corrected QE-M is the default.
+# - Measured bias of QE-M vs the CF with 2M paths at h = 1/4: Cases I and II within about 2 SE (|bias|
+#   <= 0.03); Case III about -0.04 to -0.06 (K = 70 / 100 / 140), about 0.5 SE of a 400k-path run.
+#
+# Sources: Andersen (2008) "Simple and efficient simulation of the Heston stochastic volatility
+# model", J. Comput. Finance 11(3): eqs. 17-18 (CIR moments), 23-28 (QE branches, psi_c = 1.5),
+# eq. 33 (K0..K4, gamma1 = gamma2 = 0.5), section 4.3.1 (martingale correction), section 6 (test
+# cases I-III); catalog MS.C20; ERRATA: none (the catalog card states no equations).
+# ===========================================================================
+
+_QE_PSI_C = 1.5
+_QE_GAMMA1 = 0.5
+_QE_GAMMA2 = 0.5
+_QE_U_MIN = 2.0**-60       # U_v = 0 (probability 2^-53) would give Phi^{-1}(0) = -inf
+_QE_XI_DETERMINISTIC = 1e-8  # below: eq. 33's rho/xi coefficients lose ~log10(1/xi) digits (xi^2 can
+                             # underflow); the variance is treated as deterministic (omitted effect O(xi))
+_QE_LEAK_WARN = 1e-4         # |mean accumulated log-forward leak| above which a warning is added
+_MC_SCHEMES = ("full_truncation", "qe")
+
+
+def _check_mc_scheme(scheme, martingale_correction) -> bool:
+    """Validate the M04 ``price_mc`` keywords; True for the QE scheme."""
+    if not isinstance(scheme, str) or scheme not in _MC_SCHEMES:
+        raise ValueError(f"scheme must be one of {_MC_SCHEMES}, got {scheme!r}")
+    if not isinstance(martingale_correction, (bool, np.bool_)):
+        raise ValueError(f"martingale_correction must be a bool, got {martingale_correction!r}")
+    if scheme == "full_truncation" and not martingale_correction:
+        raise ValueError("martingale_correction applies only to scheme='qe' (full-truncation Euler "
+                         "has no K0 correction)")
+    return scheme == "qe"
+
+
+def _qe_moments(v, kappa, theta, xi, dt):
+    """Exact CIR conditional mean m and variance s^2 of v_{t+dt} given v_t = v (Andersen eqs.
+    17-18)."""
+    e = math.exp(-kappa * dt)
+    one_e = -math.expm1(-kappa * dt)
+    m = theta + (v - theta) * e
+    s2 = v * (xi * xi * e * one_e / kappa) + theta * xi * xi * one_e * one_e / (2.0 * kappa)
+    return m, s2
+
+
+def _qe_variance_step(v, u, kappa, theta, xi, dt, psi_c=_QE_PSI_C):
+    """One QE variance step (Andersen 2008, section 3.2.4) for xi > 0.
+
+    ``v`` (>= 0) and ``u`` (uniforms in [0, 1)) are arrays of one shape. Returns ``(v_next, quad,
+    a, b2, p, beta)``: ``quad`` marks the quadratic branch; a, b2 are set on it and p, beta on the
+    exponential branch (NaN elsewhere).
+    """
+    v = np.asarray(v, dtype=float)
+    u = np.asarray(u, dtype=float)
+    m, s2 = _qe_moments(v, kappa, theta, xi, dt)
+    m = np.broadcast_to(m, u.shape).astype(float)
+    psi = np.broadcast_to(s2, u.shape) / (m * m)
+    quad = psi <= psi_c
+    v_next = np.empty_like(m)
+    a = np.full_like(m, np.nan)
+    b2 = np.full_like(m, np.nan)
+    p = np.full_like(m, np.nan)
+    beta = np.full_like(m, np.nan)
+    if np.any(quad):
+        inv = 2.0 / psi[quad]
+        bq2 = inv - 1.0 + np.sqrt(inv) * np.sqrt(inv - 1.0)
+        aq = m[quad] / (1.0 + bq2)
+        zv = ndtri(np.maximum(u[quad], _QE_U_MIN))
+        v_next[quad] = aq * (np.sqrt(bq2) + zv) ** 2
+        a[quad], b2[quad] = aq, bq2
+    ex = ~quad
+    if np.any(ex):
+        pe = (psi[ex] - 1.0) / (psi[ex] + 1.0)
+        be = (1.0 - pe) / m[ex]
+        ue = u[ex]
+        safe = np.where(ue > pe, ue, 0.5 * (1.0 + pe))   # log argument stays > 0 on U <= p
+        v_next[ex] = np.where(ue <= pe, 0.0, np.log((1.0 - pe) / (1.0 - safe)) / be)
+        p[ex], beta[ex] = pe, be
+    return v_next, quad, a, b2, p, beta
+
+
+def _qe_k0_star(v, quad, a, b2, p, beta, A, k1, k3, k0):
+    """Martingale-corrected K0* per path (Andersen 2008, section 4.3.1); path-steps where the
+    correction does not exist keep ``k0``. Returns (K0 array, fallback mask)."""
+    out = np.full(v.shape, k0, dtype=float)
+    bad = np.zeros(v.shape, dtype=bool)
+    base = (k1 + 0.5 * k3) * v
+    if np.any(quad):
+        aq, bq2 = a[quad], b2[quad]
+        den = 1.0 - 2.0 * A * aq
+        ok = den > 0.0
+        dsafe = np.where(ok, den, 1.0)
+        kq = -A * bq2 * aq / dsafe + 0.5 * np.log(dsafe) - base[quad]
+        out[quad] = np.where(ok, kq, k0)
+        bad[quad] = ~ok
+    ex = ~quad
+    if np.any(ex):
+        pe, be = p[ex], beta[ex]
+        ok = A < be
+        gap = np.where(ok, be - A, 1.0)
+        ke = -np.log(pe + be * (1.0 - pe) / gap) - base[ex]
+        out[ex] = np.where(ok, ke, k0)
+        bad[ex] = ~ok
+    return out, bad
+
+
+def _price_mc_qe(S, K, K_shape, T, r, q, right, kappa, theta, xi, rho, v0, n_paths, n_steps,
+                 rng, seed_info, martingale_correction):
+    """``price_mc(scheme="qe")``: Andersen (2008) QE / QE-M. Inputs already validated."""
+    diag = {"model": "heston_mc", "measure": _MEASURE, "scheme": "andersen_qe",
+            "n_paths": n_paths, "n_steps": n_steps, **seed_info,
+            "qe_psi_c": _QE_PSI_C, "qe_gamma1": _QE_GAMMA1, "qe_gamma2": _QE_GAMMA2,
+            "qe_martingale_correction": martingale_correction}
+    label = dict(measure=_MEASURE, model_id="heston_mc")
+    if any(math.isnan(x) for x in (S, T, r, q, kappa, theta, xi, rho, v0)):
+        nan = np.full(K.shape, np.nan)
+        diag.update(error="NaN input", warnings=[])
+        return _r1(PricingResult(nan, stderr=nan.copy(), diagnostics=diag, **label), K_shape)
+    feller, feller_ok = _feller(kappa, theta, xi)
+    shares = {"qe_quadratic_fraction": 0.0, "qe_exponential_fraction": 0.0,
+              "qe_deterministic_fraction": 0.0, "qe_zero_variance_fraction": 0.0,
+              "qe_martingale_fallback_fraction": 0.0, "qe_mean_log_drift_leak": 0.0}
+    if T <= _T_EXPIRY:
+        sign = 1.0 if right == "call" else -1.0
+        px = np.maximum(sign * (S - K), 0.0)
+        diag.update({"sampling": "deterministic_limit", "note": "T->0 payoff (no simulation)",
+                     "mean_negative_variance_fraction": 0.0, "feller_2kt_minus_xi2": feller,
+                     "feller_satisfied": feller_ok, "warnings": [], **shares})
+        se = np.where(np.isnan(px), np.nan, 0.0)
+        return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)
+    dt = T / n_steps
+    mu_dt = (r - q) * dt
+    g1, g2 = _QE_GAMMA1, _QE_GAMMA2
+    x = np.full(n_paths, math.log(S))
+    v = np.full(n_paths, v0)
+    n_quad = n_exp = n_zero = n_fb = 0
+    warnings = []
+    if xi < _QE_XI_DETERMINISTIC:
+        # deterministic variance: v' = m and the EXACT integrated variance (review fix: the trapezoid
+        # (g1 v + g2 v') h was biased by ~40 SE at one 2-year step)
+        if xi > 0.0:
+            warnings.append(
+                f"xi = {xi:.3g} < {_QE_XI_DETERMINISTIC:g}: the variance is treated as deterministic "
+                "(Andersen's rho/xi coefficients lose about log10(1/xi) digits there); the omitted "
+                "vol-of-vol effect is O(xi)")
+        e_h = math.exp(-kappa * dt)
+        one_e = -math.expm1(-kappa * dt)
+        for _ in range(n_steps):
+            rng.random(n_paths)                 # same per-step draw layout as the xi > 0 branch
+            z = rng.standard_normal(n_paths)
+            m = theta + (v - theta) * e_h
+            w = theta * dt + (v - theta) * (one_e / kappa)
+            x = x + mu_dt - 0.5 * w + np.sqrt(w) * z
+            v = m
+        shares["qe_deterministic_fraction"] = 1.0
+    else:
+        c = kappa * rho / xi - 0.5
+        k0 = -rho * kappa * theta * dt / xi
+        k1 = g1 * dt * c - rho / xi
+        k2 = g2 * dt * c + rho / xi
+        k3 = g1 * dt * (1.0 - rho * rho)
+        k4 = g2 * dt * (1.0 - rho * rho)
+        A = k2 + 0.5 * k4
+        leak = np.zeros(n_paths)
+        for _ in range(n_steps):
+            u = rng.random(n_paths)
+            z = rng.standard_normal(n_paths)
+            v_next, quad, a, b2, p, beta = _qe_variance_step(v, u, kappa, theta, xi, dt)
+            k0s, fb = _qe_k0_star(v, quad, a, b2, p, beta, A, k1, k3, k0)
+            n_fb += int(np.count_nonzero(fb))
+            K0 = k0s if martingale_correction else k0
+            leak += np.where(fb, 0.0, K0 - k0s)    # log E[S'|x, v] - (x + (r - q) h); fb: undefined
+            x = x + mu_dt + K0 + k1 * v + k2 * v_next + np.sqrt(k3 * v + k4 * v_next) * z
+            nq = int(np.count_nonzero(quad))
+            n_quad += nq
+            n_exp += n_paths - nq
+            n_zero += int(np.count_nonzero(v_next == 0.0))
+            v = v_next
+        tot = float(n_paths * n_steps)
+        shares.update(qe_quadratic_fraction=n_quad / tot, qe_exponential_fraction=n_exp / tot,
+                      qe_zero_variance_fraction=n_zero / tot,
+                      qe_martingale_fallback_fraction=n_fb / tot,
+                      qe_mean_log_drift_leak=float(np.mean(leak)))
+    with np.errstate(over="ignore"):
+        ST = np.exp(x)
+    overflow = not bool(np.all(np.isfinite(ST)))
+    if overflow:
+        # unreachable numerics (e.g. plain QE drift leak at tiny xi): NaN plus a diagnostic
+        px = np.full(K.shape, np.nan)
+        se = px.copy()
+        diag["error"] = ("non-finite simulated S_T (overflow of exp(log S_T)); see "
+                         "qe_mean_log_drift_leak and the warnings")
+    else:
+        sign = 1.0 if right == "call" else -1.0
+        pay = np.exp(-r * T) * np.maximum(sign * (ST[:, None] - K[None, :]), 0.0)
+        px = pay.mean(axis=0)
+        se = pay.std(axis=0, ddof=1) / np.sqrt(n_paths)
+    if n_fb:
+        warnings.append(
+            f"QE martingale correction does not exist on {n_fb} of {n_paths * n_steps} path-steps "
+            "(A = K2 + K4/2 >= 1/(2a) or >= beta; rho > 0 with a large step or variance): there the "
+            "scheme's conditional forward E[S_{t+h} | x, v] is infinite"
+            + ("; those keep the uncorrected K0, " if martingale_correction else ", ")
+            + "so E[S_T] may leak drift; use smaller steps")
+    if abs(shares["qe_mean_log_drift_leak"]) > _QE_LEAK_WARN:
+        warnings.append(
+            "plain central QE (martingale_correction=False) leaks drift: its conditional forward "
+            "E[S_{t+h} | x, v] misses e^{(r-q)h} S_t at every step; mean over paths of the accumulated "
+            f"log error sum(K0 - K0*) = {shares['qe_mean_log_drift_leak']:.3g} (it varies by path, so "
+            "E[S_T] can be off in either direction; the per-step error grows like rho kappa^3 h^3 / xi); "
+            "use martingale_correction=True or smaller steps")
+    diag.update({"mean_negative_variance_fraction": 0.0, "feller_2kt_minus_xi2": feller,
+                 "feller_satisfied": feller_ok, "warnings": warnings, **shares})
+    return _r1(PricingResult(px, stderr=se, diagnostics=diag, **label), K_shape)

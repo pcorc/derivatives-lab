@@ -4,7 +4,7 @@ Milestones M02 and M03 (plans in `docs/milestones/`). Three things make the libr
 
 | What | Where | Shows |
 |---|---|---|
-| Dynamic dashboard | `notebooks/dlab_dashboard.ipynb` | What the library computes: 89 panels in 7 tabs, with sliders, a book builder and a static export |
+| Dynamic dashboard | `notebooks/dlab_dashboard.ipynb` | What the library computes: 91 panels in 7 tabs, with sliders, a book builder and a static export |
 | Statistics layer | `dlab.analytics` (`docs/conventions.md` §14) | Return, risk and model-quality statistics as labelled results |
 | Build story | `tools/quant_story/` | How the library was built: commits, specs, errata, traceability, tests |
 
@@ -92,6 +92,7 @@ on a seeded Student-t series.
 | `gk_shadow` | Shadow Greeks under a spot-vol beta | `greeks.gk_shadow_data` | yes |
 | `xp_model_prices` | One option, five engines: errors against the closed form | `explore.xp_model_prices_data` | yes |
 | `law_price_diff` | Non-Gaussian law prices minus Black-Scholes | `distributions.law_price_diff_data` | yes |
+| `gl_american_engines` | American put across seven engines: value, early-exercise premium, error against a fine lattice, cost against accuracy (M04) | `gallery.gl_american_engines_data`; `models.binomial.price`, `models.finite_difference.price` (projection and PSOR), `models.approximations.price` (baw, bjs, bjs2002), `models.lsm.price` | yes |
 
 ### 2. Exposure, attribution and defined outcome (Phases 3-4)
 
@@ -164,6 +165,7 @@ on a seeded Student-t series.
 | `gl_multistart` | Latin-hypercube multistart spread of a SABR calibration (M03) | `gallery.gl_multistart_data`; `calibration.sabr.fit_smile`, `calibration.least_squares.QuoteSet.from_arrays`, `calibration.least_squares.CalibrationResult.starts / diagnostics['best_start'] / diagnostics['multistart_dispersion']` | yes |
 | `gl_sabr_risk` | SABR risk bars: delta, vega and parameter sensitivities (M03) | `gallery.gl_sabr_risk_data`; `vol.sabr.sabr_risks`, `vol.sabr.price`, `vol.sabr.hagan_atm_vol` | yes |
 | `gl_sabr_smile` | SABR smile from raw parameters (Hagan) (M03) | `gallery.gl_sabr_smile_data`; `vol.sabr.hagan_vol`, `vol.sabr.hagan_atm_vol`, `vol.sabr.alpha_from_atm` | yes |
+| `gl_heston_schemes` | Heston Monte Carlo bias against the CF for full-truncation Euler and Andersen QE; Heston and Bates smiles (M04) | `gallery.gl_heston_schemes_data`; `models.heston.price_mc` (`scheme="qe"`), `models.heston.price`, `models.bates.price`, `vol.implied_vol` | yes |
 
 ### 6. Reference replications and labs (Phase 8)
 

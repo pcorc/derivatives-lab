@@ -20,7 +20,7 @@
       "out": "Clean option chains, return series, holdings, synthetic markets",
       "question": "Are these option quotes complete and consistent enough to use?"},
     "models": {"column": "pricing", "name": "Pricing engines",
-      "does": "Puts a price on an option. It has the classic Black-Scholes formula plus trees, grids and simulation, models where prices can jump (Merton) or volatility itself moves (Heston), and early exercise for American options.",
+      "does": "Puts a price on an option. It has the classic Black-Scholes formula plus trees, grids and simulation, models where prices can jump (Merton), volatility itself moves (Heston), or both (Bates), and several ways to value early exercise for American options: trees, grids, quick formulas and a simulation method that learns when exercising pays (Longstaff-Schwartz).",
       "in": "Spot price, strike, time to expiry, interest rate, volatility (or model settings)",
       "out": "Option price, and on request its sensitivities",
       "question": "What is this put worth, and do the different engines agree?"},

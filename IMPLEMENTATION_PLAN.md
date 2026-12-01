@@ -32,7 +32,8 @@ Work after Phase 8 is organised in milestones, one folder each under `docs/miles
 row in the tracker above. **M02 Visualization** (branch `viz/m02-visualization`, plan
 `docs/milestones/M02_visualization/PLAN.md`, approved 2026-11-30): built, v0.10.0; card
 `docs/milestones/M02_visualization/MILESTONE.md`; merged to `master`. **M03 Complete the visualization** (branch
-`viz/m03-visualization-complete`): built, v0.11.0; card `docs/milestones/M03_visualization-complete/MILESTONE.md`.
+`viz/m03-visualization-complete`): built, v0.11.0; card `docs/milestones/M03_visualization-complete/MILESTONE.md`. **M04 American and stochastic-volatility engines**
+(branch `models/m04-engines`): built, v0.12.0; card `docs/milestones/M04_engines/MILESTONE.md`.
 
 ## Context
 

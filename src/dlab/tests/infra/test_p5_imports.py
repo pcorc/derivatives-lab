@@ -83,7 +83,8 @@ MEASURES_NEW = ("mfiv_from_prices", "MFIVResult", "mfiv_term_structure", "MFIVTe
 MODELS_P1_P4 = ("black_scholes", "binomial", "monte_carlo", "finite_difference", "approximations",
                 "merton", "heston")
 MODELS_P5 = ("paths", "perpetuals", "barriers", "exercise",
-             "bachelier")  # Phase 8 G0: bachelier (stub until B1), imported last
+             "bachelier",  # Phase 8 G0: bachelier (stub until B1)
+             "lsm", "bates")  # milestone M04: appended after bachelier
 
 #: contract §11: submodule names no package may re-export a function under
 SUBMODULE_NAMES = ("paths", "perpetuals", "barriers", "exercise", "conventions", "notional",

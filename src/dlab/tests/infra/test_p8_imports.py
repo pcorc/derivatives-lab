@@ -275,7 +275,8 @@ def test_init_import_orders_append_the_phase8_submodules():
     found = _first_level_submodules(PKG_ROOT / "greeks" / "__init__.py", "dlab.greeks")
     assert found[-1] == "regimes" and found.index("regimes") > found.index("surfaces"), found
     found = _first_level_submodules(PKG_ROOT / "models" / "__init__.py", "dlab.models")
-    assert found[-1] == "bachelier", found
+    # milestone M04 appends lsm and bates after bachelier (Phase 8 stays the last plan-phase module)
+    assert tuple(found[-3:]) == ("bachelier", "lsm", "bates"), found
     found = _first_level_submodules(PKG_ROOT / "vol" / "__init__.py", "dlab.vol")
     assert tuple(found) == ("implied", "surface", "sabr"), found     # implied_normal_vol lives in implied
     targets = _module_level_imports(PKG_ROOT / "__init__.py")

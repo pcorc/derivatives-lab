@@ -79,7 +79,9 @@ Every pricer sets `PricingResult.measure` (validated by `dlab.core.result.valida
 `PricingResult.model_id` (lead default D-measure): GBM engines `"Q"`, Merton `"Q-model:merton"`, Heston
 `"Q-model:heston"`; `model_id` is `black_scholes`, `black76`, `binomial:crr` / `binomial:lr`,
 `finite_difference:<scheme>`, `monte_carlo`, `monte_carlo:asian`, `baw`, `bjs`, `merton`, `merton_mc`, `heston`
-or `heston_mc`. Where `diagnostics["measure"]` exists it equals the field. `dlab.measures` and `dlab.data`
+or `heston_mc`. Milestone M04 adds `bjs2002` (`"Q"`, a GBM engine), the PSOR solver under the same
+`finite_difference:<scheme>` id, `lsm` (`"Q-model:lsm"`), `bates` and `bates_mc` (`"Q-model:bates"`); Heston QE keeps
+`heston_mc` with `diagnostics["scheme"] = "andersen_qe"`. Where `diagnostics["measure"]` exists it equals the field. `dlab.measures` and `dlab.data`
 (series, `parity_forward`, `gbm_paths`) label their outputs too. [in force since P2]
 
 Books and snapshots (ERRATA GP-27; full table in §8). Observed quantities are `"traded"`: spot, option marks,

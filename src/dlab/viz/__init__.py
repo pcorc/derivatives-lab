@@ -75,7 +75,9 @@ gallery        — M03: every chart M02 deferred (dollar Greeks, spot x vol grid
                  Mincer-Zarnowitz, rolling losses, VaR fan, VRP history, 3-D surface, multistart, variance-swap
                  MTM, fair strike, jump bias, eigenportfolios, FDR and size, GARCH diagnostics, SABR risk and
                  smile), the book builder, and the diagnostics and structural panels; prefix ``gl_`` / ``Gl``.
-                 One private module per chart in ``viz/_gallery``.
+                 M04 added the American-engine comparison (CRR, FD projection and PSOR, BAW, BJS 1993 / 2002,
+                 LSM) and the Heston scheme bias (Euler vs QE) with the Bates smile. One private module per
+                 chart in ``viz/_gallery``.
 dashboard      — the panel registry of ``notebooks/dlab_dashboard.ipynb`` (``render``, ``callback``,
                  ``controls``); import it as ``dlab.viz.dashboard``. It adds no builders: every panel
                  pairs an existing builder with its plot function.
@@ -216,14 +218,17 @@ _EXPORTS: dict[str, str] = {
                      "XpHestonVegaData", "xp_heston_vega_data", "plot_xp_heston_vega",
                      "XpReturnStatsData", "xp_return_stats_data", "plot_xp_return_stats"),
                     "explore"),
-    # M03: every chart M02 deferred, the book builder, diagnostics and structural panels; prefix gl_ / Gl / GL_
+    # M03: every chart M02 deferred, the book builder, diagnostics and structural panels; M04: the American
+    # engines and Heston scheme charts; prefix gl_ / Gl / GL_
     **dict.fromkeys((
+                     "GlAmericanEnginesData", "gl_american_engines_data", "plot_gl_american_engines",
                      "GlBookBuilderData", "gl_book_builder_data", "plot_gl_book_builder", "GL_DEFAULT_LEGS",
                      "GlDmMatrixData", "gl_dm_matrix_data", "plot_gl_dm_matrix", "GlDollarGreeksData",
                      "gl_dollar_greeks_data", "plot_gl_dollar_greeks", "GlEigenportfoliosData",
                      "gl_eigenportfolios_data", "plot_gl_eigenportfolios", "GlFairStrikeData", "gl_fair_strike_data",
                      "plot_gl_fair_strike", "GlFdrSizeData", "gl_fdr_size_data", "plot_gl_fdr_size",
                      "GlGarchDiagnosticsData", "gl_garch_diagnostics_data", "plot_gl_garch_diagnostics",
+                     "GlHestonSchemesData", "gl_heston_schemes_data", "plot_gl_heston_schemes",
                      "GlJumpBiasData", "gl_jump_bias_data", "plot_gl_jump_bias", "GlMincerZarnowitzData",
                      "gl_mincer_zarnowitz_data", "plot_gl_mincer_zarnowitz", "GlMultistartData",
                      "gl_multistart_data", "plot_gl_multistart", "GlPnlWaterfallsData", "gl_pnl_waterfalls_data",

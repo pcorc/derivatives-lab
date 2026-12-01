@@ -8,6 +8,7 @@ Each folder holds what a newcomer (human or AI) needs to understand that branch 
 | M01 | `spec-integration/phase-0` … `spec-integration/auto` | `f0202ab` → `3e1c815` (23 commits) | 0.9.0 | 22,077 / 21,573 passed, 0 failed | complete | [M01_spec-integration](M01_spec-integration/MILESTONE.md) |
 | M02 | `viz/m02-visualization` (from `master` at `3e1c815`) | `e90c273` → `a908968` (8 work commits, then the close-out commit, tag `m02-visualization`) | 0.10.0 | 22,284 / 21,666 passed, 0 failed | complete | [M02_visualization](M02_visualization/MILESTONE.md) |
 | M03 | `viz/m03-visualization-complete` (from `master` at `5fd2f04`) | `b0274ea` → `1f3574f` (4 work commits and a merge of the CI fix, then the close-out commit, tag `m03-visualization-complete`) | 0.11.0 | 22,775 / 22,087 passed, 0 failed | complete | [M03_visualization-complete](M03_visualization-complete/MILESTONE.md) |
+| M04 | `models/m04-engines` (from the M03 head `1f3574f`) | `cb17642` → close-out (3 work commits and a merge of master, then the close-out commit, tag `m04-engines`) | 0.12.0 | 23,171 / 22,477 passed, 0 failed | complete | [M04_engines](M04_engines/MILESTONE.md) |
 
 ## What every milestone folder contains
 
