@@ -16,6 +16,10 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 > the build story (`tools/quant_story/`); see `docs/visualization.md` and `docs/milestones/M02_visualization/`.
 > The charts of the plan's Deferred list item "interactive (plotly) surfaces" remain deferred: the dashboard uses
 > matplotlib with ipywidgets.
+>
+> **Milestone M03 (2026-12-01, v0.11.0): complete the visualization.** Every deferred chart (`dlab.viz.gallery`),
+> a panel for every package, a book builder, a static HTML export and the plain-language library map; see
+> `docs/milestones/M03_visualization-complete/`.
 
 ## Phase 0 — Knowledge base (✅ this commit)
 - Master study document for the 7 core option pricing models, with code-level reviews of all reference implementations and a bug catalog.
