@@ -428,7 +428,8 @@ def _figure_of(obj: Any) -> Any:
 
 def render(panel_id: str, **params: Any) -> Any:
     """Build (cached) and draw a panel; returns the matplotlib Figure with a measure and source footer."""
-    import matplotlib.pyplot as plt  # lazily: only drawing needs matplotlib
+    from .._util.compat import require_extra
+    plt = require_extra("matplotlib.pyplot")  # lazily: only drawing needs matplotlib
     p = panel(panel_id)
     data = build_data(panel_id, **params)
     old = _LAST.pop(panel_id, None)
@@ -455,7 +456,8 @@ def render(panel_id: str, **params: Any) -> Any:
 def callback(panel_id: str) -> Callable[..., None]:
     """A function for ``ipywidgets.interactive_output``: render, show, and log any exception before re-raising."""
     def draw(**params: Any) -> None:
-        import matplotlib.pyplot as plt
+        from .._util.compat import require_extra
+        plt = require_extra("matplotlib.pyplot")
         try:
             fig = render(panel_id, **params)
             plt.show()

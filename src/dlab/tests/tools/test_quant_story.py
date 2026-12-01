@@ -428,6 +428,30 @@ def test_commits_after_the_plan_stage_into_their_milestone(qs, tmp_path):
     assert [c["phase"] for c in commits] == ["pre", "0", "post", "M02", "M02"], "Phase N in a milestone subject is ignored"
 
 
+def test_commits_after_the_last_milestone_range_stay_in_that_milestone(qs, tmp_path):
+    """The close-out commit follows the range its own index row records; it must not fall back to "post"."""
+    repo = tmp_path / "r"
+    (repo / "src" / "dlab").mkdir(parents=True)
+    _git(tmp_path, "init", "-q", str(repo))
+    subjects = ["seed", "Phase 0: governance", "docs: hand-off", "M02 WP1: work", "M02 WP7: close-out"]
+    hashes = []
+    for i, subject in enumerate(subjects):
+        (repo / "src" / "dlab" / f"m{i}.py").write_text(f"x = {i}\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", subject)
+        hashes.append(subprocess.run(["git", "-C", str(repo), "rev-parse", "--short=7", "HEAD"], capture_output=True,
+                                     text=True, check=True).stdout.strip())
+    (repo / "docs" / "milestones").mkdir(parents=True)
+    fixture = MILESTONES_FIXTURE.format(start=hashes[0], end=hashes[2]).replace(
+        "| M02 | `viz/m02-visualization` | — |", f"| M02 | `viz/m02-visualization` | `{hashes[3]}` → `{hashes[3]}` |")
+    (repo / "docs" / "milestones" / "README.md").write_text(fixture, encoding="utf-8")
+    qs.use_tree(repo, repo)
+    try:
+        commits = qs.parse_commits("HEAD", qs.parse_milestones())
+    finally:
+        qs.use_tree(REPO, REPO)
+    assert [c["phase"] for c in commits] == ["pre", "0", "post", "M02", "M02"]
+
 def test_runbook_without_a_phase_number_takes_its_curated_stage(qs, tmp_path):
     (tmp_path / "docs" / "runbooks").mkdir(parents=True)
     (tmp_path / "docs" / "runbooks" / "phase5_data_gated.md").write_text("# Five\n## a\n", encoding="utf-8")

@@ -9,6 +9,10 @@ A living knowledge base + Python library (`dlab`) for derivatives quant work —
 > **Spec integration complete (2026-11-30, v0.9.0).** All nine phases of `IMPLEMENTATION_PLAN.md` (approved
 > 2026-11-22; phase tracker at the top) are delivered; the post-plan backlog is the plan's Deferred list and the
 > data-gated runbooks. Coding agents start with `AGENTS.md`.
+>
+> **Milestone M02, visualization (v0.10.0).** Work after the plan is organised in milestones (`docs/milestones/`).
+> M02 adds the dynamic dashboard `notebooks/dlab_dashboard.ipynb`, the statistics layer `dlab.analytics` and the
+> build story `tools/quant_story/`; start with `docs/visualization.md`.
 
 ```
 derivatives-lab/
@@ -124,12 +128,18 @@ derivatives-lab/
 │   ├── greeks_labs.py               ← Phase 8: G1–G4 and shadow Greek figures
 │   ├── relationship_graph.py        ← Phase 8: graph, A10 verdicts, D5, Track D dashboard
 │   ├── volforecast_figures.py       ← Phase 8: V1–V4 and the Track V dashboard
-│   └── risk_lab.py                  ← Phase 8: P-scenario VaR fans and the VRP-history template
-│                                       (each P8 notebook honours $DLAB_FIGURE_DIR and has a quick mode)
+│   ├── risk_lab.py                  ← Phase 8: P-scenario VaR fans and the VRP-history template
+│   │                                   (each P8 notebook honours $DLAB_FIGURE_DIR and has a quick mode)
+│   ├── dlab_tour.ipynb              ← executed guided tour of every phase, with sanity asserts
+│   └── dlab_dashboard.ipynb         ← M02: dynamic dashboard (ipywidgets, [notebook] extra); outputs
+│                                       not committed; see docs/visualization.md
 ├── data/fixtures/                   ← verbatim spec fixtures (greek_pnl_infographic.json,
 │                                       defined_outcome_tickets.json: Tickets A and B, tagged)
 ├── tools/trace_check.py             ← verifies TRACEABILITY.md against code, tests and ERRATA
-├── pyproject.toml                   ← dlab 0.9.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── tools/hygiene_scan.py            ← M02: no local paths, e-mail addresses or chat links in tracked files
+├── tools/quant_story/               ← M02: the build story (extractor + page); snapshots in docs/milestones/
+├── docs/milestones/                 ← one folder per milestone: card, brief, plan, build-story snapshot
+├── pyproject.toml                   ← dlab 0.10.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]; [stats] = statsmodels +
 │                                       arch as test oracles only (marker stats_oracle), never imported
 │                                       by the library
@@ -218,7 +228,11 @@ derivatives-lab/
         │                                heston93.py, mc_lab.py, statarb.py, identification.py,
         │                                greeks.py, dgraph.py, volforecast.py, risk.py (prefixed
         │                                ba_ / mv_ / h93_ / mc_ / sa_ / id_ / gk_ / dg_ / vf_ / risk_);
-        │                                lazy matplotlib, never imported by `import dlab`
+        │                                lazy matplotlib, never imported by `import dlab`; M02: explore.py
+        │                                (prefix xp_) and dashboard.py, the panel registry of the
+        │                                dashboard notebook
+        ├── analytics/                   M02: performance, risk and model-quality statistics (numpy +
+        │                                scipy; outside the facade; docs/conventions.md §14)
         ├── vol/                         implied.py (Brent implied vol, no-arb guarded; P8
         │                                implied_normal_vol); surface.py
         │                                (implied-vol surface: parity forward, OTM inversion, PCHIP

@@ -159,7 +159,8 @@ def _milestone_of(commits: list[dict], milestones: list[dict]) -> dict[int, str]
     for k, m in enumerate(later):
         end = next((j for j, h in enumerate(hashes) if m["end"] and (m["end"].startswith(h) or h.startswith(m["end"]))),
                    None) if m["end"] else None
-        stop = end if end is not None else (len(commits) - 1 if k == len(later) - 1 else i - 1)
+        # the last milestone owns every later commit (its close-out commit follows the range its row records)
+        stop = len(commits) - 1 if k == len(later) - 1 else (end if end is not None else i - 1)
         for j in range(i, stop + 1):
             out[j] = m["id"]
         i = stop + 1

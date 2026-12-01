@@ -11,6 +11,11 @@ Phased plan. Each phase produces something usable on its own; later phases layer
 > **Progress (2026-11-30): the spec-integration plan is complete** (P0–P8 delivered; v0.9.0, 22084 tests). What is
 > left is the post-plan backlog: the plan's Deferred list (IMPLEMENTATION_PLAN.md §4), the data-gated runbooks in
 > `docs/runbooks/`, and the Phase 7 owner-gated items, still pending the owner's answer (questions q22 / q24).
+>
+> **Milestone M02 (2026-11-30, v0.10.0): visualization.** Dynamic dashboard notebook, `dlab.analytics` statistics,
+> the build story (`tools/quant_story/`); see `docs/visualization.md` and `docs/milestones/M02_visualization/`.
+> The charts of the plan's Deferred list item "interactive (plotly) surfaces" remain deferred: the dashboard uses
+> matplotlib with ipywidgets.
 
 ## Phase 0 — Knowledge base (✅ this commit)
 - Master study document for the 7 core option pricing models, with code-level reviews of all reference implementations and a bug catalog.

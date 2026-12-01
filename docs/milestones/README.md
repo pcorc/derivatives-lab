@@ -6,7 +6,7 @@ Each folder holds what a newcomer (human or AI) needs to understand that branch 
 | Id | Branch | Range | Version | Suite (numpy 2.x / 1.26 floor) | Status | Folder |
 |---|---|---|---|---|---|---|
 | M01 | `spec-integration/phase-0` … `spec-integration/auto` | `f0202ab` → `3e1c815` (23 commits) | 0.9.0 | 22,077 / 21,573 passed, 0 failed | complete | [M01_spec-integration](M01_spec-integration/MILESTONE.md) |
-| M02 | `viz/m02-visualization` (to be created from `master` at `3e1c815`) | — | — | — | in progress | [M02_visualization](M02_visualization/MILESTONE.md) |
+| M02 | `viz/m02-visualization` (from `master` at `3e1c815`) | `e90c273` → `a908968` (8 work commits, then the close-out commit, tag `m02-visualization`) | 0.10.0 | pending (final runs in progress at the close-out commit) | built; merge awaits the owner | [M02_visualization](M02_visualization/MILESTONE.md) |
 
 ## What every milestone folder contains
 

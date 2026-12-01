@@ -1,9 +1,11 @@
 # CHANGELOG — derivatives-lab
 
-## Unreleased — Milestone M02: visualization (branch `viz/m02-visualization`)
+## 2026-11-30 — Milestone M02: visualization, v0.10.0 (branch `viz/m02-visualization`)
 
-Work after the specification-integration plan. The approved plan is `docs/milestones/M02_visualization/PLAN.md`.
-Entries are grouped by work package (WP).
+Work after the specification-integration plan. The approved plan is `docs/milestones/M02_visualization/PLAN.md`; the
+card is `docs/milestones/M02_visualization/MILESTONE.md`. Entries are grouped by work package (WP).
+
+**Suite:** pending: the final runs of both suites on the close-out tree were in progress at commit time. On the WP4-5 commit the numpy 2 suite gave 22,274 passed, 8 skipped, 3 failed (two fixed in WP7, one timing guard).
 
 ### Owner decisions (2026-11-30)
 
@@ -207,6 +209,27 @@ Entries are grouped by work package (WP).
 - **Tests (6 new).** Range expansion; milestone staging in a scratch git repository; the runbook stage map; every
   linked module, folder, script, tour section and tab exists; the page's tab names match the registry; the
   relative root of each output location.
+
+### WP7 — close-out
+
+- **Version 0.10.0.** `dlab.__version__`, README, ROADMAP, the IMPLEMENTATION_PLAN pointer, the M02 card and the
+  M02 row of `docs/milestones/README.md`.
+- **Snapshot.** `docs/milestones/M02_visualization/story_standalone.html` and `audit.json`, built with `--rev a908968`
+  (the last work commit). `performance-durations.txt` holds the raw `pytest -m performance` timings for a later
+  benchmarks chart (gap G5).
+- **Fixed: the close-out commit of the last milestone staged as "post".** An index row records the range up to the
+  last work commit; the close-out commit that adds the row follows it and fell back to the plan's "post" stage. The
+  last milestone in the index now owns every later commit. Regression test
+  `test_commits_after_the_last_milestone_range_stay_in_that_milestone` (failing first).
+- **Fixed: `dlab.viz.dashboard` imported pyplot directly** in `render` and `callback`, against the viz rule that
+  matplotlib is reached only through `require_extra` (caught by
+  `viz/test_attribution_plot_data.py::test_viz_sources_never_import_matplotlib_directly` in the full suite). Both now
+  call `require_extra("matplotlib.pyplot")`; behaviour is unchanged when matplotlib is installed, and the error
+  names the extra when it is not.
+- **Fixed: a flaky analytics property test.** Hypothesis found returns `[0, 0, 0, 0.125, -6e-106]`: the unshifted
+  Sortino is a correct 6.7e104, but adding the shift c absorbs the tiny loss ((x + c) − c = 0), so the shifted Sortino
+  is undefined. The test's returns now lie on a 1e-8 grid; the library is unchanged.
+- **Timing guards.** the Heston five-slice joint fit took 68 s against its 30 s guard under parallel load (numpy 2, WP4-5 commit); on the 3.11 floor in WP1 the E2 low-vol, rolling-H and m_q_delta guards failed on time only. No guard was weakened (CHANGELOG O-2).
 
 ## 2026-11-30 — Spec integration, plan Phase 8: reference replications & research labs, v0.9.0 (branch `spec-integration/auto`)
 

@@ -118,7 +118,9 @@ def test_annualisation_has_no_default():
         P.turnover([[1.0], [0.5]])
 
 
-returns = st.lists(st.floats(-0.2, 0.2, allow_nan=False), min_size=5, max_size=40).filter(
+# Returns on a 1e-8 grid: a return like -6e-106 is absorbed when a shift c is added ((x + c) - c == 0), which turns
+# a huge but correct Sortino into an undefined one; that is floating-point absorption, not a property under test.
+returns = st.lists(st.floats(-0.2, 0.2, allow_nan=False).map(lambda v: round(v, 8)), min_size=5, max_size=40).filter(
     lambda r: np.std(r) > 1e-6)
 
 
