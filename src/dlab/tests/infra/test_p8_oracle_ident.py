@@ -217,7 +217,7 @@ def test_bs_world_loop_equals_vector_form(horizon):
     v = O.bs_world_pairs(**kw)
     lp = O.bs_world_pairs_loop(**kw)
     for k in ("K", "tau", "S1", "dS", "V0", "delta", "gamma", "vega", "theta", "speed", "charm", "color"):
-        assert_close(lp[k], v[k], rtol=1e-12, atol=1e-14, label=k)
+        assert_close(lp[k], v[k], rtol=1e-12, atol=1e-13, label=k)  # loop vs vector order: Linux CI 1.4e-14
     for k in ("dV", "y"):
         assert_close(lp[k], v[k], rtol=1e-9, atol=1e-12, label=k)
 

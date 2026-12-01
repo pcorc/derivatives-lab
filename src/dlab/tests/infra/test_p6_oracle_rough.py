@@ -743,7 +743,10 @@ def _leaves(obj, path=""):
 
 
 #: (rtol, atol) per golden; default rel 1e-11 (contract §1.4 cross-venv rule; measured ≤ 1.3e-14)
-TOL = {"G03": (1e-6, 0.0), "G17": (0.0, 1e-11), "G18": (1e-9, 1e-20)}
+#: G03: smallest eigenvalues of ill-conditioned fGn covariances (84000 lags) depend on the LAPACK build: 1.5e-4
+#: relative on Linux CI, so 1e-3 here and the printed 4 significant digits pinned below. G13: BLUP weights
+#: from a solve, 2.5e-11 relative on Linux CI.
+TOL = {"G03": (1e-3, 0.0), "G13": (1e-9, 1e-15), "G17": (0.0, 1e-11), "G18": (1e-9, 1e-20)}
 
 
 @pytest.mark.parametrize("gid", sorted(O.RECOMPUTABLE))

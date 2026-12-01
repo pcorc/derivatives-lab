@@ -203,9 +203,10 @@ def test_degenerate_limits_and_the_forward_kink():
         assert_close(O.bs(S, K, 0.0, r, 0.2, q, right), np.maximum(w * (S - K), 0.0), atol=1e-300,
                      label=f"payoff {right}")
         fwd = np.maximum(w * (S * math.exp(-q * T) - K * math.exp(-r * T)), 0.0)
-        assert_close(O.bs(S, K, T, r, 0.0, q, right), fwd, atol=1e-300, label=f"sigma 0 {right}")
+        # sigma 0 takes the forward branch; its exp / multiply order differs from fwd here by an ulp on Linux CI
+        assert_close(O.bs(S, K, T, r, 0.0, q, right), fwd, rtol=4e-15, atol=1e-300, label=f"sigma 0 {right}")
         lim = O.sigma_zero_limits(S, K, T, r, q, right)
-        assert_close(lim["price"], fwd, atol=1e-300, label="limit price")
+        assert_close(lim["price"], fwd, rtol=4e-15, atol=1e-300, label="limit price")
         tiny = O.bs_greeks(S, K, T, r, 1e-7, q, right)
         assert_close(lim["delta"], tiny["delta"], rtol=1e-15, atol=1e-300, label="limit delta")
         assert_close(lim["gamma"], tiny["gamma"], atol=1e-300, label="limit gamma")

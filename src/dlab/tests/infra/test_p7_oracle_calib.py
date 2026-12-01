@@ -60,7 +60,7 @@ S, R, Q = O.SPOT["S"], O.SPOT["r"], O.SPOT["q"]
 #: stored (numpy 2.5.5 / scipy 1.18.1) vs recomputed on either venv: series / closed forms
 XVENV = 1e-11
 #: the same for finite-difference Merton quantities (FD steps amplify last-ulp differences)
-XVENV_FD = 1e-8
+XVENV_FD = 1e-7  # Linux CI: 1.05e-8 relative on FT-G5 (Windows numpy 1.26 vs 2.5: 1.1e-9)
 #: finite-difference Heston identifiability (ill-conditioned single slices; measured spread 2.4e-5)
 XVENV_HESTON_FD = 1e-4
 

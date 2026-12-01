@@ -206,8 +206,9 @@ def test_f1_empirical_orders(f1):
     lr_err = np.array([_f1_oracle("lr", int(k)) for k in f1.steps]) - bs
     assert -1.2 < f1.crr_slope < -0.8
     assert -2.2 < f1.lr_slope < -1.8
-    assert_close(f1.crr_slope, loglog_slope(n, crr_err), atol=1e-8)
-    assert_close(f1.lr_slope, loglog_slope(n, lr_err), atol=1e-8)
+    # the slope is fitted to errors ~1e-5 of prices ~10: Linux CI 5e-8 apart from this recomputation
+    assert_close(f1.crr_slope, loglog_slope(n, crr_err), atol=5e-7)
+    assert_close(f1.lr_slope, loglog_slope(n, lr_err), atol=5e-7)
     # LR is orders of magnitude better than CRR at every n (the "cure")
     assert np.all(np.abs(f1.lr_error) < 0.05 * np.abs(f1.crr_error))
 
