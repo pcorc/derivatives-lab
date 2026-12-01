@@ -10,9 +10,11 @@ A living knowledge base + Python library (`dlab`) for derivatives quant work —
 > 2026-11-22; phase tracker at the top) are delivered; the post-plan backlog is the plan's Deferred list and the
 > data-gated runbooks. Coding agents start with `AGENTS.md`.
 >
-> **Milestone M02, visualization (v0.10.0).** Work after the plan is organised in milestones (`docs/milestones/`).
-> M02 adds the dynamic dashboard `notebooks/dlab_dashboard.ipynb`, the statistics layer `dlab.analytics` and the
-> build story `tools/quant_story/`; start with `docs/visualization.md`.
+> **Milestones M02 and M03, visualization (v0.11.0).** Work after the plan is organised in milestones
+> (`docs/milestones/`). M02 adds the dynamic dashboard `notebooks/dlab_dashboard.ipynb`, the statistics layer
+> `dlab.analytics` and the build story `tools/quant_story/`; M03 completes the charts (89 panels, every package
+> shown), a book builder, a static export and a plain-language library map (`tools/library_map/`). Start with
+> `docs/visualization.md`.
 
 ```
 derivatives-lab/
@@ -139,7 +141,7 @@ derivatives-lab/
 ├── tools/hygiene_scan.py            ← M02: no local paths, e-mail addresses or chat links in tracked files
 ├── tools/quant_story/               ← M02: the build story (extractor + page); snapshots in docs/milestones/
 ├── docs/milestones/                 ← one folder per milestone: card, brief, plan, build-story snapshot
-├── pyproject.toml                   ← dlab 0.10.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
+├── pyproject.toml                   ← dlab 0.11.0 · Python ≥ 3.11 · numpy + scipy core; optional extras
 │                                       [plot] [data] [stats] [opt] [dev] [test]; [stats] = statsmodels +
 │                                       arch as test oracles only (marker stats_oracle), never imported
 │                                       by the library

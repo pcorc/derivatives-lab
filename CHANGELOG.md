@@ -1,5 +1,67 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-12-01 — Milestone M03: complete the visualization, v0.11.0 (branch `viz/m03-visualization-complete`)
+
+Plan: `docs/milestones/M03_visualization-complete/PLAN.md` (approved by the owner 2026-12-01; work back to back).
+Card: `docs/milestones/M03_visualization-complete/MILESTONE.md`.
+
+**Suite:** numpy 2.x (Python 3.12): 22,775 passed, 8 skipped, 0 failed; numpy 1.26 floor (Python 3.11): 22,087 passed, 102 skipped, 0 failed. Both at the close-out code (`1f3574f` plus the version bump), run on 2026-12-01.
+
+### WP2 — the charts M02 deferred (`dlab.viz.gallery`, prefix `gl_` / `Gl`)
+
+- **21 charts, one private module each** in `src/dlab/viz/_gallery/`, re-exported by `dlab.viz.gallery` and lazily by
+  `dlab.viz`; pinned Phase 3-8 and M02 export lists unchanged. Each is a frozen labelled `Gl*Data` dataclass, a
+  `gl_*_data` builder that wraps library results, and a `plot_gl_*` function (matplotlib through `require_extra`).
+  - M02 Should tier: dollar Greeks by underlying / structure / fund (`dollar_greeks`), spot × vol P&L grid with the
+    Taylor error (`spot_vol_pnl`), Diebold-Mariano matrix and QLIKE / MSE table (`dm_matrix`), Mincer-Zarnowitz
+    regression (`mincer_zarnowitz`).
+  - M02 "not covered": P&L waterfalls Taylor / step-wise / Shapley (`pnl_waterfalls`), VaR fan from the P-scenario
+    sample (`var_fan`), VRP history (`vrp_history`).
+  - M02 Could tier: rolling-origin losses, 3-D implied-vol surface, LHS multistart spread (SABR), variance-swap MTM
+    path, fair strike vs realised, jump bias, eigenportfolio weights, FDR and size, GARCH diagnostics, SABR risk
+    bars, SABR smile from raw parameters, and the book builder.
+  - Coverage: `rational_bounds` (`dlab.diagnostics`) and `structural` (`dlab.structural`), the two packages that had
+    no panel.
+- **Tests:** 437 new (188 test functions), in `src/dlab/tests/viz/gallery/`; every builder is checked against a closed form or an
+  independent computation written in the test, plus labels, units, measure, seed reproducibility, input policy and
+  a render test. Twenty charts were built by parallel agents and each was then reviewed by an independent agent
+  that re-ran the tests on both venvs; the book builder was written in the main session.
+
+### WP3 — integration
+
+- **Dashboard:** 21 new panels (89 in total) on the existing tabs, with explicit slider ranges wherever a derived
+  ±50% range would leave the valid region (GARCH alpha + beta < 1, sign changes, a vol shock down to −sigma); every
+  new panel was rendered at its defaults, at both slider corners and at each slider's ends. The notebook gains a
+  book-builder cell (add, edit, remove legs; invalid legs are explained, other errors fail the Check cell).
+- **Static export:** `tools/export_dashboard_html.py` writes every panel at its defaults into one self-contained HTML
+  page under the git-ignored `build/` (project summary D.5 item 3).
+- **Coverage test:** `infra/test_m03_gallery.py` proves every `src/dlab` package is used by some panel's builder, and
+  pins the gallery's prefixes, lazy exports and dataclass contract. The viz rule "matplotlib only through
+  `require_extra`" now scans subpackages too.
+- **Known limitation (library, not changed):** `volforecast.garch.ParamForecaster` labels its forecasts with
+  `spec.model_id`, so two GARCH forecasters with one spec share a measure label (noted in `gl_dm_matrix`).
+
+### WP3b — library map (owner request, 2026-12-01)
+
+- **`tools/library_map/build_library_map.py`** writes `build/library_map/index.html` (git-ignored): one card per part
+  of `dlab` in six plain-language columns, click a part to see what it does, what you give it and get back, a
+  question it answers, the parts it draws on and feeds, and pictures of its dashboard charts. The words are written by
+  hand in `packages.json`; the arrows come from the code's imports (AST, never text matching) and the pictures from
+  the dashboard registry. Tests: `tools/test_library_map.py`.
+
+### Fix merged from `master`: Linux CI tolerances (`cad3541`)
+
+- **CI on `master` (`5fd2f04`) failed on Linux** in 13 test files: goldens and pins recorded on Windows were compared at
+  machine precision, and OpenBLAS / glibc move the last digits (largest: 2e-7 relative on a cancelling FFT cumulant,
+  1.5e-4 on the smallest eigenvalues of an ill-conditioned covariance, whose printed 4 digits stay pinned). Each
+  tolerance now states the measured Linux difference; no library code changed. Reproduced and checked in Linux
+  containers (Python 3.12 / numpy 2.5 and Python 3.11 / numpy 1.26).
+
+### WP4 — close-out
+
+- **Version 0.11.0.** `dlab.__version__`, README, ROADMAP, the IMPLEMENTATION_PLAN pointer, the M03 card and index row.
+- **Snapshot.** `docs/milestones/M03_visualization-complete/story_standalone.html` and `audit.json`.
+
 ## 2026-11-30 — Milestone M02: visualization, v0.10.0 (branch `viz/m02-visualization`)
 
 Work after the specification-integration plan. The approved plan is `docs/milestones/M02_visualization/PLAN.md`; the

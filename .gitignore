@@ -15,3 +15,5 @@ htmlcov/
 tools/quant_story/data.js
 tools/quant_story/story_standalone.html
 tools/quant_story/chat_links.local.json
+# M03: static dashboard export (tools/export_dashboard_html.py) is generated
+build/

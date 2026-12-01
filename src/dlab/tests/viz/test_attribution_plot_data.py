@@ -874,9 +874,11 @@ def test_importing_viz_loads_no_matplotlib(tmp_path):
 
 
 def test_viz_sources_never_import_matplotlib_directly():
-    """matplotlib is reached only through require_extra inside functions (no import statement at all)."""
+    """matplotlib is reached only through require_extra inside functions (no import statement at all).
+
+    Subpackages count too (M03: the private chart modules of dlab.viz.gallery in viz/_gallery/)."""
     offenders = []
-    for path in sorted(VIZ_DIR.glob("*.py")):
+    for path in sorted(p for p in VIZ_DIR.rglob("*.py") if "__pycache__" not in p.parts):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
