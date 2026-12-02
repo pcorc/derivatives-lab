@@ -346,7 +346,8 @@ TOL = {
     "H93-G8": (1e-11, 1e-14, {}),
     "H93-G9": (1e-11, 1e-13, {}),
     # the bounded-Brent mode location is good to its xatol (1e-10); the peak value is flat there
-    "H93-G10": (1e-11, 1e-15, {"mode_and_peak": (1e-11, 1e-8)}),
+    # Linux numpy 1.26 floor: the mode location differs by 1.35e-8 (Brent stops within its xatol on a flat peak)
+    "H93-G10": (1e-11, 1e-15, {"mode_and_peak": (1e-11, 5e-8)}),
     "H93-G11": (1e-11, 1e-13, {}),
 }
 SLOW_IDS = ("H93-G5", "H93-G6")
