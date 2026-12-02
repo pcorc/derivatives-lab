@@ -16,6 +16,9 @@ import time
 import numpy as np
 import pytest
 
+# Wall-clock guards: deselected in CI (shared runners are 2-5x slower); run locally with -m performance.
+pytestmark = pytest.mark.performance
+
 from dlab.greeks import bsm
 
 N = 1_000_000

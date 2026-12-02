@@ -12,6 +12,10 @@ from __future__ import annotations
 import time
 
 import numpy as np
+import pytest
+
+# Wall-clock guards: deselected in CI (shared runners are 2-5x slower); run locally with -m performance.
+pytestmark = pytest.mark.performance
 
 from dlab.core.snapshot import MarketSnapshot
 from dlab.exposure.aggregation import DEFAULT_LEVELS, aggregate, exposure
