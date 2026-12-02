@@ -70,9 +70,8 @@ jobs:
         # next step, report only.
         shell: bash
         run: |
-          set -o pipefail
-          python -m pytest -q -m "not performance" -rfE --tb=line 2>&1 | tee pytest.log
-          status=$?
+          status=0
+          python -m pytest -q -m "not performance" -rfE --tb=line 2>&1 | tee pytest.log || status=$?
           grep -E "^(FAILED|ERROR) |Error: " pytest.log | head -n 40 | while read -r l; do echo "::error::${l:0:900}"; done
           exit $status
       - name: Timing guards (report only)
