@@ -231,8 +231,9 @@ def test_lattice_deep_leg_validated_domain():
     assert_close(crr.residual, -1.0569e-6, atol=5e-11)
     assert crr.ok is False and crr.kind == "vs_reference"
     lr = PR.deep_leg_check(PR.LatticePricer(**MKT, sigma=1.0, steps=801, method="lr"), KD)
+    # 1 ulp in the LR u, d, p (np.exp vs math.exp) compounds over the steps: steps x eps x S = 1.3e-10 (3.8e-11 seen)
     assert_close(lr.residual, O.lr(S0, KD, T, R, Q, 1.0, 801, 1) - O.bs(S0, KD, T, R, Q, 1.0, 1),
-                 atol=1e-12)
+                 atol=801 * np.finfo(float).eps * S0)
     assert lr.ok and abs(lr.residual) < 1e-8
 
 

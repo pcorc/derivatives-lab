@@ -172,7 +172,8 @@ def test_kpss(regression, nlags):
 
 def test_kpss_auto_lags_at_n_512_documents_the_deviation():
     """statsmodels' floating covlags int(512 ** (2/9)) = 3, the exact floor 512^(2/9) = 4: dlab follows the
-    exact rule (recorded deviation); with an explicit lag both agree."""
+    exact rule (recorded deviation); with an explicit lag both agree. statsmodels calls np.power, whose last bit
+    depends on the CPU (the correctly rounded value is 1 ulp below 4), so its covlags is recomputed here."""
     x = np.sin(0.37 * np.arange(512.0)) + 0.01 * np.arange(512.0)
     r = _quiet(st.kpss, x, regression="ct", nlags="auto", store=False)
     res = ts.kpss(x, regression="ct", lags="auto")
@@ -187,7 +188,9 @@ def test_kpss_auto_lags_at_n_512_documents_the_deviation():
             s0, s1 = s0 + rp, s1 + i * rp
         return int(math.floor(1.1447 * ((s1 / s0) ** 2) ** (1.0 / 3.0) * n ** (1.0 / 3.0)))
 
-    assert int(r[2]) == hfo(3)                    # statsmodels: floating covlags 3
+    sm_covlags = int(np.power(n, 2.0 / 9.0))      # 3, or 4 where np.power rounds up to 4.0
+    assert sm_covlags in (3, 4)
+    assert int(r[2]) == hfo(sm_covlags)           # statsmodels: floating covlags
     assert res.lags == hfo(4)                     # dlab: exact covlags 4
     r_fixed = _quiet(st.kpss, x, regression="ct", nlags=res.lags, store=False)
     assert_close(ts.kpss(x, regression="ct", lags=res.lags).statistic, float(r_fixed[0]), rtol=1e-10)

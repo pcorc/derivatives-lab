@@ -28,7 +28,8 @@ def test_model_prices_agree_with_the_closed_form_within_engine_tolerances():
     assert_close([crr, lr, fd], [bs] * 3, atol=5e-3)          # CRR O(1/n) sawtooth; LR and FD far tighter
     assert_close(lr, bs, atol=1e-5)
     assert_mc_within(mc, d.mc_stderr, bs)
-    assert_close(d.abs_error, np.abs(d.price - bs), rtol=1e-12, atol=1e-15)
+    # against d.reference (checked above), not bs: two closed forms differ by 7e-15 (terms ~ 50), 1.6e-8 of the LR error
+    assert_close(d.abs_error, np.abs(d.price - d.reference), rtol=1e-12, atol=1e-15)
     assert d.measure == "Q" and len(d.engines) == 4
 
 

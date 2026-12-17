@@ -447,7 +447,11 @@ def test_id_g3_replay(horizon):
     assert_close(o["beta"], st["beta"], rtol=1e-11, label="beta")
     assert_close(o["max_abs_dev"], st["max_abs_dev"], atol=1e-12, label="max|beta-1|")
     oh = O.r1_bs_world(horizon=horizon, include_higher_order=True)
-    assert_close(oh["beta"], st["beta_higher_order"], rtol=1e-9, label="higher order (documentation)")
+    # 5-min color column: |row of pinv(X)| = 2.5e4, so eps S in dV moves its beta by ~5e-10 (AVX-512 CI 2.0e-10,
+    # 1-ulp noise 3.4e-10); the other coefficients are better conditioned and keep rtol 1e-9
+    n = 5 if horizon == "5min" else 6
+    assert_close(oh["beta"][:n], st["beta_higher_order"][:n], rtol=1e-9, label="higher order (documentation)")
+    assert_close(oh["beta"][n:], st["beta_higher_order"][n:], atol=2e-9, label="5-min color (documentation)")
 
 
 def test_id_g3_stored_values_sit_inside_the_contract_bands():

@@ -852,7 +852,9 @@ GOLDEN_TOLERANCES: Mapping[tuple[str, str], tuple[float, float]] = MappingProxyT
     ("SF-G3", "bias_F_known_df_wls"): (1e-9, 1e-15),
     ("SF-G3", "bias_F_known_df_equal"): (1e-9, 1e-15),
     ("SF-G5", "g_min"): (1e-11, 0.0),
-    ("SF-G5", "fd_density_K_at_k"): (1e-7, 0.0),      # eps c / h^2 ~ 1e-8 relative
+    # second difference at h = 2.4e-4: eps d1^2 F N(d1) / h^2 ~ 2.5e-11 (d1 -3.2, F N(d1) 6.4e-4 amplifies by d1^2);
+    # measured 6.0e-11 under 1-ulp noise
+    ("SF-G5", "fd_density_K_at_k"): (0.0, 2e-10),
     # SF-G6 / SF-G8 rest on the fixed-node GL Lewis pricer: its prices carry ~1e-13 absolute
     # summation roundoff (cos / sin rounding differs across numpy builds), i.e. ~1e-11 relative in
     # the low-vega node IVs
@@ -865,7 +867,8 @@ GOLDEN_TOLERANCES: Mapping[tuple[str, str], tuple[float, float]] = MappingProxyT
     ("SF-G8", "iv_plus"): (1e-10, 0.0),
     ("SF-G8", "iv_minus"): (1e-10, 0.0),
     ("SF-G8", "iv_minus_put"): (1e-10, 0.0),
-    ("SF-G9", "skew_pchip_rel_err"): (1e-8, 0.0),
+    # |skew/exact - 1| = 1.6e-6 is absolute: slopes over dk = 0.01 magnify eps ~100x (measured 1.9e-14, 1-ulp noise)
+    ("SF-G9", "skew_pchip_rel_err"): (0.0, 1e-13),
 })
 
 #: contract Appendix A rows of this domain -> the GOLDENS ids that carry them

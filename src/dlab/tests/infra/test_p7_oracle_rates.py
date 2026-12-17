@@ -257,11 +257,13 @@ def test_bx_g3_tau_errors_exact_and_through_the_price():
         e = O.tau_misread_error(0.05, t_true, t_read)
         assert_close(e, v[k], rtol=XV, label=f"{k} stored")
         assert_close(e, exact[k], rtol=1e-12, label=f"{k} rational")
-        assert_close(O.box_misread_rate(0.05, 20.0, t_true, t_read) - 0.05, e, atol=2e-15, label=f"{k} price")
+        # rate = ln(D/B)/tau: 1-2 eps in B/D become eps/tau (2.8e-15 at 29 d); measured 3.3e-15 (CI 3.2e-15)
+        assert_close(O.box_misread_rate(0.05, 20.0, t_true, t_read) - 0.05, e, atol=4.0 * EPS / t_read,
+                     label=f"{k} price")
     # reading with the true cash-flow tau recovers the rate (both instants set): "exactly" up to the
-    # log round trip's eps / (r tau) = 5.6e-14 relative at r tau = 0.004
+    # same eps / tau round-off of the log round trip (measured 3.3e-15 at 29 d)
     t_cf = tb(t["premium"], t["payoff"])
-    assert_close(O.box_misread_rate(0.05, 20.0, t_cf, t_cf), 0.05, rtol=1e-13, label="instants set")
+    assert_close(O.box_misread_rate(0.05, 20.0, t_cf, t_cf), 0.05, atol=4.0 * EPS / t_cf, label="instants set")
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -408,7 +410,8 @@ def test_bx_g7_theo_deviation_spot():
                  rtol=1e-14, label="via convert_rate")
     curve = O.LogLinearCurve.from_zero_rates([tau], [s["curve_simple_act360"]], convention="simple_act360")
     delta = O.theo_deviation_spot(s["box_continuous"], curve, tau)
-    assert_close(delta, v["delta"], rtol=1e-12, label="delta")
+    # 0.044 - zero(tau): 1 eps in the discount factor is eps/tau = 8.9e-16 here (measured 6.1e-16, 1-ulp noise)
+    assert_close(delta, v["delta"], atol=4.0 * EPS / tau, label="delta")
     assert_close(s["box_continuous"] - s["curve_simple_act360"], v["naive_delta"], rtol=XV, label="naive")
     assert abs(v["naive_delta"] - v["delta"]) > 3e-4                    # the negative control differs
 

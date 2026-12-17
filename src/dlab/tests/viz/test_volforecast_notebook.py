@@ -72,6 +72,9 @@ VRP_EXPIRIES = ("2026-12-24", "2027-01-22", "2027-02-19")
 VRP_HOLIDAYS = ("2026-11-26", "2026-12-25", "2027-01-01", "2027-01-18", "2027-02-15")
 VRP_STRIKES = np.arange(50.0, 200.0 + 1e-9, 0.5)
 ASOF = "2026-11-24"
+#: TV_P of two fits of the same window: SLSQP stops anywhere on a flat optimum (log-likelihood equal to 1e-11), so 1-ulp
+#: differences move the parameters by up to 3.5e-7 and TV_P by up to 4.4e-8 relative (measured, 30 noise seeds)
+TV_RTOL = 2e-7
 
 pytestmark = pytest.mark.skipif(not NOTEBOOK.is_file(), reason="notebooks/ is not part of an installed dlab")
 
@@ -338,9 +341,11 @@ def _check_vrp(stdout: str, size: dict) -> None:
         mfiv = OV.mfiv_flat_bs(S0, R0, Q0, 0.20, tau, VRP_STRIKES)
         assert_close(_f(m.group(4)), mfiv, atol=6e-11, label=f"{exp} mfiv = CBOE strip")
         tv = float(OG.forecast_from_returns(r[t - W + 1: t + 1], params, n)["total_variance"][-1])
-        assert_close(_f(m.group(5)), tv, rtol=1e-9, label=f"{exp} TV_P")
-        ref = OV.vrp(mfiv, tv, tau)
-        assert_close(_f(m.group(6)), tv / tau, atol=6e-11, label=f"{exp} TV/tau")
+        tv_nb = _f(m.group(5))
+        assert_close(tv_nb, tv, rtol=TV_RTOL, label=f"{exp} TV_P")
+        # the remaining columns are arithmetic on the printed TV_P: checked to their printed digits
+        ref = OV.vrp(mfiv, tv_nb, tau)
+        assert_close(_f(m.group(6)), tv_nb / tau, atol=6e-11, label=f"{exp} TV/tau")
         assert_close(_f(m.group(7)), ref["vrp"], atol=2e-10, label=f"{exp} vrp")
         assert_close(_f(m.group(8)), ref["vrp_vol_points"], atol=6e-7, label=f"{exp} vol points")
         assert m.group(9) == "ok"

@@ -56,6 +56,7 @@ REPO = pathlib.Path(__file__).resolve().parents[4]
 G = O.GOLDENS
 M = O.MOCK
 S0, L, R, Q, T1 = M["spot"], M["level"], M["r"], M["q"], M["T"]
+EPS = np.finfo(float).eps
 MKT = {"S": S0, "r": R, "q": Q, "T": T1}
 DF1 = math.exp(-R * T1)
 TAU_MIN = O.tau_min_years(1.0)
@@ -203,10 +204,12 @@ def test_degenerate_limits_and_the_forward_kink():
         assert_close(O.bs(S, K, 0.0, r, 0.2, q, right), np.maximum(w * (S - K), 0.0), atol=1e-300,
                      label=f"payoff {right}")
         fwd = np.maximum(w * (S * math.exp(-q * T) - K * math.exp(-r * T)), 0.0)
-        # sigma 0 takes the forward branch; its exp / multiply order differs from fwd here by an ulp on Linux CI
-        assert_close(O.bs(S, K, T, r, 0.0, q, right), fwd, rtol=4e-15, atol=1e-300, label=f"sigma 0 {right}")
         lim = O.sigma_zero_limits(S, K, T, r, q, right)
-        assert_close(lim["price"], fwd, rtol=4e-15, atol=1e-300, label="limit price")
+        itm = fwd > 0.0
+        # the gap cancels two terms ~K (np.exp vs math.exp): 4 eps K = 8.9e-14, measured 2.8e-14; OTM is exactly 0
+        for lab, price in ((f"sigma 0 {right}", O.bs(S, K, T, r, 0.0, q, right)), ("limit price", lim["price"])):
+            assert_close(price[itm], fwd[itm], atol=4.0 * EPS * K, label=lab)
+            assert_close(price[~itm], 0.0, atol=1e-300, label=f"{lab} OTM")
         tiny = O.bs_greeks(S, K, T, r, 1e-7, q, right)
         assert_close(lim["delta"], tiny["delta"], rtol=1e-15, atol=1e-300, label="limit delta")
         assert_close(lim["gamma"], tiny["gamma"], atol=1e-300, label="limit gamma")
@@ -965,7 +968,21 @@ def _tolerance(gid, path):
     if gid == "G10" and path[0] == "perturbation_change_at_501":
         return 1e-9, 0.0
     if gid == "G8" and path[0] in ("fd_linear", "fd_log"):
-        return 0.0, 1e-8                        # second differences carry ~eps V / h^2 rounding
+        # second difference, h 1e-3: one ulp of the ~50 legs / h^2 = 7.1e-9, measured 1.5e-8 (first: below 1e-8)
+        return 0.0, 5e-8 if path[-1] == 1 else 1e-8
+    if gid == "G9" and path[0] == "eta_fd":
+        return 0.0, 1e-8                        # one ulp of the ~50 legs / (4 h e = 4e-6) = 1.8e-9, measured 1.8e-9
+    if gid == "G11" and path[0] in ("dcap_bp", "dcap_bp_2p5"):
+        # gap of two brentq roots: each stops within xtol + 4 eps K (2.4e-11 bp) and moves 7.2e-12 bp per ulp of
+        # fixed (|dC/dK| 0.21); +-2 ulp of fixed moves the exact plug 3.4e-11 bp, measured 3.4e-11
+        return 0.0, 1.5e-10
+    if gid == "G16" and path[-1] in ("min_f2", "min_f2_h2"):
+        # second difference of calls ~S: 12 eps S = 2e-12 currency, measured 4.9e-13 (min_f2: over h^2)
+        h = (0.1 if path[0].startswith("10pct") else 0.05) * L
+        return 1e-11, 12.0 * EPS * S0 / (h * h if path[-1] == "min_f2" else 1.0)
+    if gid == "G18" and path[0] == "upper" and path[-1] == "parity":
+        # parity put: absolute rounding ~eps S times K_d / K_1 (oracle docstring), measured 1.4 eps S K_d / K_1
+        return 0.0, 8.0 * EPS * S0 * 0.01 / path[1]
     return 1e-11, 1e-300
 
 

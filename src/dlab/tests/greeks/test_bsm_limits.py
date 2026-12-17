@@ -142,13 +142,16 @@ KINK_B0 = dict(S=100.0, K=100.0, T=1.0, r=0.05, q=0.05)     # exact forward kink
 def test_kink_finite_limits_are_the_live_sigma_to_0_limits(cell, right):
     """The finite kink entries (vega, vanna, veta, ultima, volga, delta, theta, rho, epsilon,
     rho_b, price; and charm when b = 0) are the sigma -> 0+ limits of the LIVE formulas at the
-    kink point (sigma = 1e-6: O(sigma) error); the NaN entries grow without bound as sigma -> 0.
+    kink point (sigma = 1e-6, 3e-6 where b != 0: O(sigma) error); the NaN entries grow without bound as sigma -> 0.
     The expected values are both the table (``_flat_table``, written from the closed forms) and
     the live branch (an independent code path)."""
     p = KINK_B if cell == "b_nonzero" else KINK_B0
     b0 = cell == "b_zero"
     at0, _ = _dlab(p["S"], p["K"], p["T"], p["r"], 0.0, p["q"], right)
     live, _ = _dlab(p["S"], p["K"], p["T"], p["r"], 1e-6, p["q"], right)
+    # b != 0: the live vanna carries x / sigma^2; one ulp of ln(0.9) in x is 2.8e-5 relative at sigma 1e-6 (> rtol),
+    # 3.1e-6 at 3e-6, where the O(sigma) error is 1.2e-6 (b = 0 has x = 0 exactly)
+    live3, _ = _dlab(p["S"], p["K"], p["T"], p["r"], 1e-6 if b0 else 3e-6, p["q"], right)
     table = _flat_table(p["S"], p["K"], p["T"], p["r"], p["q"], right, kink=True)
     finite = ["delta", "vega", "theta", "rho", "epsilon", "vanna", "veta", "ultima"]
     if b0:
@@ -156,7 +159,7 @@ def test_kink_finite_limits_are_the_live_sigma_to_0_limits(cell, right):
     for name in finite:
         # theta's live phi term -S e_q phi sigma / (2 sqrt T) is O(sigma) in absolute terms
         atol = 1e-4 if name == "theta" else 1e-9
-        assert_close(live[name], at0[name], rtol=1e-5, atol=atol, label=f"kink {name}")
+        assert_close(live3[name], at0[name], rtol=1e-5, atol=atol, label=f"kink {name}")
         _check(at0[name], table[name], f"kink table {name}", atol=1e-13, rtol=1e-13)
     for name in ("price", "rho_b", "volga"):
         assert_close(live[name], at0[name], atol=1e-4, label=f"kink {name} -> 0")
@@ -277,9 +280,10 @@ def test_edge_grid_no_nan_or_inf_except_documented_dirac_cells():
                 warnings.simplefilter("error", RuntimeWarning)
                 out, _ = _dlab(S, K, T, r, s, q, right)
             flat = (s <= 1e-12) | (S == 0.0)
-            gap = S * np.exp(-q * T) - K * np.exp(-r * T)
-            x = np.log(np.where(S > 0, S, 1.0) / K) + (r - q) * T
-            kink = flat & (S > 0) & (gap == 0.0) & np.where(T > 0, x == 0.0, r == q)
+            # the forward-kink cells by construction (S = K with r = q; KINK_B), not by a float gap == 0.0, which
+            # one ulp of exp / log flips; the library's kink is a 16 eps band (``_forward_side``)
+            kink = flat & (((S == K) & (r == q))
+                           | ((r == KINK_B["r"]) & (S == KINK_B["S"]) & (T == KINK_B["T"])))
             strike = ~flat & (T <= 1e-12) & (S == K)
             b = r - q
             allowed = {

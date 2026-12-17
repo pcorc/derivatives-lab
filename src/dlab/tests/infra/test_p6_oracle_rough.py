@@ -136,9 +136,15 @@ def test_K_q_closed_form_matches_quadrature():
 @pytest.mark.parametrize("H", [0.02, 0.10, 0.14, 0.30, 0.53, 0.95])
 def test_fgn_autocov_is_the_fbm_double_difference(H):
     gam = O.fgn_autocov(np.arange(11), H)
-    assert_close(gam, [O.fgn_autocov_via_fbm(k, H) for k in range(11)], atol=1e-14, label=f"E15 H {H}")
+    # second difference of k^2H: compare on the cancelled scale (k+1)^2H; +-1 ulp per power gives up to 6 eps,
+    # measured on AVX-512 0.7 eps (k 10, H .95) and 0.5 eps (k 3, H .53)
+    tol = 8.0 * np.finfo(float).eps
+    scale = np.arange(1.0, 12.0) ** (2 * H)
+    via = np.array([O.fgn_autocov_via_fbm(k, H) for k in range(11)])
+    assert_close(gam / scale, via / scale, atol=tol, label=f"E15 H {H}")
     assert_close(gam[1], O.fgn_rho1(H), atol=1e-15)
-    assert_close(O.fgn_autocov(3, H, h=1.0 / 24.0), gam[3] * (1.0 / 24.0) ** (2 * H), rtol=1e-14)
+    h2H = (1.0 / 24.0) ** (2 * H)
+    assert_close(O.fgn_autocov(3, H, h=1.0 / 24.0) / (h2H * scale[3]), gam[3] / scale[3], atol=tol, label="h^2H")
 
 
 def test_fgn_at_h_half_is_white_noise():

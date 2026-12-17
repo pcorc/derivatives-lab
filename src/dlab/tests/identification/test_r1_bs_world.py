@@ -58,7 +58,8 @@ def test_oracle_documents_the_contract_values_and_the_bands_hold_on_the_oracle()
     g = O.GOLDENS["ID-G3"].values
     for h, printed in zip(HORIZONS, (7.711e-05, 2.658e-04, 1.059e-03)):
         res = O.r1_bs_world(horizon=h, seed=12345)
-        assert_close(res["max_abs_dev"], g[h]["max_abs_dev"], rtol=1e-9, label=h)
+        # round-off of beta = O(1) is absolute: eps S |row of pinv(X)| = 4e-13 at 5 min (measured 2.2e-13)
+        assert_close(res["max_abs_dev"], g[h]["max_abs_dev"], atol=1e-12, label=h)
         assert abs(res["max_abs_dev"] - printed) <= 5e-7 * max(1.0, printed / 1e-4)
         assert res["max_abs_dev"] <= BANDS[h]
     for h in HORIZONS:                                   # a few other oracle seeds sit inside the widened bands

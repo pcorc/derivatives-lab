@@ -190,8 +190,9 @@ def test_cauchy_density_and_distribution(scale):
     assert_close(OD.quad_line(lambda z: float(law.pdf(z)), -math.inf, math.inf), 1.0, atol=1e-12)
     x = np.array([-1e8, -40.0, -2.0, -0.1, 0.0, 0.3, 5.0, 1e6])
     assert_close(law.logpdf(x), stats.cauchy.logpdf(x, scale=scale), rtol=1e-14, atol=1e-14)
-    assert_close(law.cdf(x), stats.cauchy.cdf(x, scale=scale), rtol=1e-13, atol=1e-16)
-    assert_close(law.sf(x), stats.cauchy.sf(x, scale=scale), rtol=1e-13, atol=1e-16)
+    # scipy 1.11 forms the tails as 0.5 -+ arctan(x)/pi: absolute error ~eps/2, measured 1.4e-16 (tail series below)
+    assert_close(law.cdf(x), stats.cauchy.cdf(x, scale=scale), rtol=1e-13, atol=5e-16)
+    assert_close(law.sf(x), stats.cauchy.sf(x, scale=scale), rtol=1e-13, atol=5e-16)
     u = np.array([0.1, 0.3, 0.5, 0.7, 0.9])            # scipy 1.11 cauchy.ppf loses digits in the tails
     assert_close(law.ppf(u), stats.cauchy.ppf(u, scale=scale), rtol=1e-12, atol=1e-14)
     tail = np.array([1e-300, 1e-100, 1e-10, 1e-7])        # independent series: cot(πu) = 1/(πu) − πu/3 − …
@@ -200,6 +201,7 @@ def test_cauchy_density_and_distribution(scale):
     assert_close(law.ppf(1.0 - 1e-10), scale * (1.0 / (math.pi * 1e-10)), rtol=1e-6, label="upper tail")
     xs = -scale * np.array([1e7, 1e100, 1e300])           # arctan(γ/|x|)/π = γ/(π|x|)(1 − (γ/x)²/3 + …)
     assert_close(law.cdf(xs), scale / (math.pi * np.abs(xs)), rtol=1e-13, label="cdf tail series")
+    assert_close(law.sf(-xs), scale / (math.pi * np.abs(xs)), rtol=1e-13, label="sf tail series")
     assert_close(law.cdf(law.ppf(np.array([1e-300, 1e-10, 0.3, 0.5]))), [1e-300, 1e-10, 0.3, 0.5], rtol=1e-13,
                  label="cdf(ppf(u))")
     assert_close(law.logpdf(1e200), -math.log(math.pi * scale) - 2.0 * math.log(1e200 / scale), rtol=1e-14)
@@ -226,7 +228,9 @@ def test_density_matches_the_oracle_densities(law):
         # the Merton Poisson window (MS-03, MS-26; excluded mass < 2e-23) drops jump counts that dominate
         # only where f < ~1e-38 (|z| ≳ 30); the oracle keeps n ≤ Λ + 15√Λ + 60: absolute agreement there
         far = np.array([-40.0, -30.0, 30.0])
-        assert_close(law.pdf(far), [math.exp(orc.logpdf(float(x))) for x in far], atol=1e-40, label="far tail")
+        # exp turns one ulp of ln f (-44 at |z| 30, -62 at 40) into 7e-15 relative: rtol ~5 eps 44; measured 7.2e-15
+        assert_close(law.pdf(far), [math.exp(orc.logpdf(float(x))) for x in far], rtol=5e-14, atol=1e-40,
+                     label="far tail")
     if law.name == "t_trunc":
         assert np.isneginf(got[~inside]).all() and not np.any(law.pdf(z[~inside]))
         c = law.truncation_sd
@@ -453,6 +457,8 @@ def test_mgf_matches_log_space_quadrature_and_the_oracle(law):
     dens = _dens(law)
     orc = _oracle(law)
     lo, hi = law.support
+    # ln M near M = 1 carries the absolute rounding of M; the truncated t's quadrature sums: measured 2.1e-15
+    ln_atol = 1e-14 if law.name == "t_trunc" else 1e-15
     for u in _U[law.name]:
         if math.isfinite(hi):
             quad = OD.quad_panels(lambda z: math.exp(u * z + dens.logpdf(z)), lo, hi, anchors=(0.0,))
@@ -461,7 +467,7 @@ def test_mgf_matches_log_space_quadrature_and_the_oracle(law):
                                 kinks=(0.0,))
         assert_close(law.mgf(u), quad, rtol=1e-12, label=f"M({u}) vs quad")
         assert_close(law.log_mgf(u), math.log(quad), atol=1e-12, label=f"lnM({u}) vs quad")
-        assert_close(law.log_mgf(u), orc.log_mgf(u), rtol=1e-13, atol=1e-15, label=f"lnM({u}) vs oracle")
+        assert_close(law.log_mgf(u), orc.log_mgf(u), rtol=1e-13, atol=ln_atol, label=f"lnM({u}) vs oracle")
     if law.name == "t_trunc":
         gl = OD.trunc_t_gl_setup(law.nu, law.truncation_sd)
         for u in (0.1414, 0.5657):

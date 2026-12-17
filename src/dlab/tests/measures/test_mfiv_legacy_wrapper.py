@@ -40,8 +40,13 @@ def test_df_without_f_uses_the_supplied_df_for_parity_puts(K, DF):
     out = measures.model_free_implied_variance(K, C, S, T, R, Q, DF=DF)
     assert_close(out["implied_variance"], expected, rtol=1e-12, label="DF only")
     assert out["result"].DF == DF and "puts_from_parity" in out["result"].diagnostics["flags"]
-    assert "negative_otm_price" not in out["result"].diagnostics["flags"]
-    both = measures.model_free_implied_variance(K, C, S, T, R, Q, F=F_CARRY, DF=DF)
+    # no negative put beyond parity round-off: puts worth ~0 at K 20 come out at +-1 ulp of F (1.26 eps F seen)
+    # when np.exp and math.exp differ; the pre-fix mix of e^{-rT} and DF put them at -0.43 (-0.04 at K 50)
+    assert out["result"].otm_price.min() > -8.0 * np.finfo(float).eps * F_CARRY
+    # default F = carry forward to a few ulps (2 seen); passing its bits keeps the puts identical, since
+    # 1 ulp of F moves every parity put (5.9e-14 relative on the variance)
+    assert_close(out["forward"], F_CARRY, rtol=2e-15)
+    both = measures.model_free_implied_variance(K, C, S, T, R, Q, F=out["forward"], DF=DF)
     assert_close(out["implied_variance"], both["implied_variance"], rtol=1e-14, label="F and DF")
 
 
@@ -58,7 +63,7 @@ def test_column_vectors_are_ravelled_as_before(which):
     must be a 1-D array, got shape (760, 1)"."""
     K = np.arange(20.0, 400.0, 0.5)
     C = np.asarray(O.bs(S, K, T, R, SIG, Q, "call"), float)
-    P = C - S * math.exp(-Q * T) + K * math.exp(-R * T)          # the pre-P5 parity puts
+    P = C - S * np.exp(-Q * T) + K * np.exp(-R * T)   # the pre-P5 parity puts (np.exp: same bits as in C)
     args = {"K": K, "call_prices": C, "put_prices": P}
     for name in (("K", "call_prices", "put_prices") if which == "all" else (which,)):
         args[name] = args[name].reshape(-1, 1)

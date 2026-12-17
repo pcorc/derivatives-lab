@@ -300,7 +300,11 @@ def test_acf_and_fracdiff_equal_the_oracle(x):
 def test_f_theta_equals_the_oracle():
     d = VR.rough_f_theta_data(H=0.14)
     assert d.theta.size == 241
-    assert_close(d.f, O.f_theta(d.theta, 0.14), rtol=1e-12)
+    # the oracle's closed form cancels to ~eps / theta^2 just above its 1e-2 switch (8.8e-13 on AVX-512); its series
+    # is exact below 0.1 and is the reference there (the library's expm1 form agrees to 3e-14)
+    low = d.theta < 0.1
+    assert_close(d.f[low], O.f_theta_series(d.theta[low], 0.14), rtol=2e-13)
+    assert_close(d.f[~low], O.f_theta(d.theta[~low], 0.14), rtol=2e-13)
     assert_close(d.f_marks, O.f_theta(np.array([1 / 24, 1 / 3, 1.0]), 0.14), rtol=1e-12)
     assert_close(d.f_marks[2], (2**2.28 - 4) / (1.28 * 2.28), rtol=1e-12)
     assert d.measure is None and "closed form, no data" in d.caption

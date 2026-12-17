@@ -130,7 +130,9 @@ def test_deterministic_cells_need_no_mgf():
     """DL5 is cell-wise on M_Z(s): a σ = 0 (s = 0) cell is deterministic, M_Z(0) = 1, and prices at the forward
     intrinsic even for the raw t (the law shape plays no role)."""
     res = law_price(S0, 90.0, T0, R0, 0.0, Q0, law=StudentT(nu=4.0))
-    assert_close(res.price, S0 * math.exp(-Q0 * T0) - 90.0 * math.exp(-R0 * T0), rtol=1e-15)
+    # the intrinsic cancels two terms ~S0 (np.exp vs math.exp): 4 eps S0 = 8.9e-14, measured 1.4e-14
+    assert_close(res.price, S0 * math.exp(-Q0 * T0) - 90.0 * math.exp(-R0 * T0),
+                 atol=4.0 * np.finfo(float).eps * S0)
     assert res.diagnostics["code"] == "degenerate"
 
 

@@ -63,6 +63,11 @@ XVENV = 1e-11
 XVENV_FD = 1e-7  # Linux CI: 1.05e-8 relative on FT-G5 (Windows numpy 1.26 vs 2.5: 1.1e-9)
 #: finite-difference Heston identifiability (ill-conditioned single slices; measured spread 2.4e-5)
 XVENV_HESTON_FD = 1e-4
+#: FT-G5 single-expiry ITM design (cond_n 97): the price round-off (a few eps of S = 100) over 2h = 2e-6 is amplified
+#: by (J'WJ)^-1, most under vega weights (tiny on the deep-ITM quotes) with price noise. Measured: AVX-512 CI 6.6e-7;
+#: 1-ulp noise 5.5e-6 / 7.2e-7 / 2.8e-7 / 2.1e-7 in the order below (multi-expiry keys 3.9e-8, kept at XVENV_FD)
+FTG5_RTOL = {("single", "iv_vega", "price"): 2e-5, ("single", "iv_vega", "iv"): 3e-6,
+             ("single", "price_unit", "iv"): 1e-6, ("single", "price_unit", "price"): 1e-6}
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -267,13 +272,18 @@ def test_heston_price_parity_and_quotes_iv_consistency():
     assert_close(q.iv, np.where(d.call, iv_c, iv_p), atol=1e-10)
 
 
+def _atm(k):
+    """The K = F nodes: K uses math.exp and F np.exp, which may differ by one ulp, so k = ln(K/F) is 0 or ~1e-16."""
+    return np.isclose(k, 0.0, rtol=0.0, atol=1e-15)
+
+
 def test_designs_have_the_stated_shapes_and_otm_rights():
     d = O.design_merton_chg1()
     assert d.n == 39 and d.taus.tolist() == [0.25, 0.5, 1.0]
     assert_close(d.k[:13], np.linspace(-0.3, 0.2, 13), atol=1e-15)
     assert np.array_equal(d.call, d.K >= d.F)
     a = O.design_set_a()
-    assert a.n == 27 and int(np.sum(a.k == 0.0)) == 3 and np.all(a.call[a.k == 0.0])
+    assert a.n == 27 and int(np.sum(_atm(a.k))) == 3 and np.array_equal(a.call, a.K >= a.F)
     h = O.design_heston()
     assert h.n == 55
     assert_close(h.k[h.tau == 2.0], np.linspace(-2.5, 1.5, 11) * 0.2 * math.sqrt(2.0), atol=1e-15)
@@ -603,7 +613,7 @@ def test_golden_ft_g5_recompute_and_printed_digits():
     out = O.bug15_sandwich()
     assert set(out) == set(v)
     for key, se in v.items():
-        assert_close(out[key], se, rtol=XVENV_FD, label=str(key))
+        assert_close(out[key], se, rtol=FTG5_RTOL.get(key, XVENV_FD), label=str(key))
     sig = {k: s[0] for k, s in v.items()}
     printed = {("single", "price_unit", "price"): 0.0062, ("multi", "iv_vega", "price"): 0.0028,
                ("single", "price_unit", "iv"): 0.0637, ("multi", "iv_vega", "iv"): 0.0180,
@@ -620,7 +630,7 @@ def test_golden_ft_g6_recompute_and_printed_digits():
     q = O.merton_quotes(O.MERTON_SET_A, d)
     atm = [O.atm_iv_linear(d.k[d.tau == t], q.iv[d.tau == t]) for t in d.taus]
     assert_close(atm, v["atm_iv"], rtol=XVENV)
-    assert_close(q.iv[d.k == 0.0], v["atm_iv"], rtol=XVENV)
+    assert_close(q.iv[_atm(d.k)], v["atm_iv"], rtol=XVENV)
     assert_close(O.merton_variance_matched_start(atm[1])["sigma"], v["sigma0"], rtol=XVENV)
     assert_close(q.iv, v["iv"], rtol=XVENV)
     assert_close(O.merton_quotes(O.MERTON_SET_B, d).iv, v["set_b_iv"], rtol=XVENV)

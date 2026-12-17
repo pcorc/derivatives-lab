@@ -105,15 +105,18 @@ def test_rc_g1_delta_corners_and_components(rc_result):
 
 
 def test_units_scale_every_component_linearly():
-    """G = units x per-share Greek: a short 2 x 100 position is -200 x the unit position (rtol 1e-14)."""
+    """G = units x per-share Greek: a short 2 x 100 position is -200 x the unit position (3 eps of |G|)."""
     m0, m1 = rc_markets()
     p0, p1 = rc_params()
     one = recalibration_decomposition(rc_positions(), m0, m1, p0, p1, greeks=("price",), taylor=False)
     big = recalibration_decomposition(rc_positions(units=(-200.0, -200.0, -200.0)), m0, m1, p0, p1,
                                       greeks=("price",), taylor=False)
+    # components are differences of corner values |G| up to 160 x larger, each -200 x V rounded to half an ulp:
+    # compare on the |G| scale (0.75 eps measured under 1-ulp noise)
+    scale, atol = np.abs(np.asarray(big.G11["price"])), 3.0 * np.finfo(float).eps
     for f in ("market", "calibration"):
-        assert_close(big.shapley["price"][f], -200.0 * np.asarray(one.shapley["price"][f]), rtol=1e-14)
-    assert_close(big.total["price"], -200.0 * np.asarray(one.total["price"]), rtol=1e-14)
+        assert_close(big.shapley["price"][f] / scale, -200.0 * np.asarray(one.shapley["price"][f]) / scale, atol=atol)
+    assert_close(big.total["price"] / scale, -200.0 * np.asarray(one.total["price"]) / scale, atol=atol)
 
 
 # --------------------------------------------------------------------------------------------- #

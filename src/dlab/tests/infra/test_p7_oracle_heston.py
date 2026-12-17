@@ -252,7 +252,9 @@ def test_xi0_closed_forms_and_the_one_sided_dxi():
     for name, key in (("v0", "dv0"), ("theta", "dtheta"), ("kappa", "dkappa")):
         x = p[name]
         fd = (price(**{name: x + h}) - price(**{name: x - h})) / (2 * h)
-        assert_close(cf[key], fd, rtol=1e-8, label=key)
+        # dkappa (0.38) is small against the FD round-off eps S / h = 2.2e-8 (terms of size S cancel in the price);
+        # measured 3.9e-9 under 1-ulp noise. dv0 and dtheta are ~50, so rtol 1e-8 covers them
+        assert_close(cf[key], fd, rtol=1e-8, atol=1.5e-8 if key == "dkappa" else 0.0, label=key)
     assert_close(cf["parallel_var"], cf["dv0"] + cf["dtheta"], rtol=1e-14, label="parallel_var")
     vega_bs = float(O.bs_vega(p["S"], p["K"], p["T"], p["r"], p["q"], cf["sigma_bar"]))
     assert_close(cf["parallel_var"], vega_bs / (2 * cf["sigma_bar"]), rtol=1e-14, label="vega_BS/(2 sigma)")

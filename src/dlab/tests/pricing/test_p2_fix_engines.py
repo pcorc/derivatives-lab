@@ -217,17 +217,29 @@ def test_e2_partial_gate_still_solves_the_resolved_strikes(monkeypatch):
     assert len(calls) == 5
 
 
-@pytest.mark.slow
-def test_e2_low_vol_forward_greeks_runtime_and_values():
-    """Review repro: fdm.price(100, 100 e^0.05, 1, 0.05, 1e-3, greeks=True) took 13.8 s (35 s on
-    the loaded CI box) on a 9117 x 4300 grid, ~80% of it subnormal arithmetic in the LAPACK
-    back-substitution. Same grid, same numbers (vs BSM), a fraction of the time."""
+@pytest.fixture(scope="module")
+def low_vol_forward_run():
+    """(result, seconds) of fdm.price(100, 100 e^0.05, 1, 0.05, 1e-3, greeks=True), solved once."""
     t0 = time.perf_counter()
     res = fdm.price(100.0, F0, 1.0, 0.05, 1e-3, greeks=True)
-    dt = time.perf_counter() - t0
+    return res, time.perf_counter() - t0
+
+
+@pytest.mark.slow
+def test_e2_low_vol_forward_greeks_values(low_vol_forward_run):
+    """Review repro on the 9117 x 4300 grid: same grid, same numbers (vs BSM) after the subnormal fix."""
+    res, _ = low_vol_forward_run
     assert res.diagnostics["n_space"] == 9117 and res.diagnostics["n_time"] == 4300
     ref = float(_bsm(100.0, F0, 1.0, 0.05, 1e-3, 0.0, "call"))
     assert abs(res.price - ref) < 1e-5
+
+
+@pytest.mark.slow
+@pytest.mark.performance
+def test_e2_low_vol_forward_greeks_runtime(low_vol_forward_run):
+    """The same call took 13.8 s (35 s on a loaded CI box), ~80% of it subnormal arithmetic in the LAPACK
+    back-substitution; now about 6 s on the development machine, so the bound is report-only on shared runners."""
+    _, dt = low_vol_forward_run
     assert dt < 8.0, dt
 
 

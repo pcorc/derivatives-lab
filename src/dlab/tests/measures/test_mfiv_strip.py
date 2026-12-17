@@ -71,18 +71,22 @@ def test_forward_on_a_grid_edge_is_bracketed():
 
 # --------------------------------------------------------------------------- legacy behaviour
 def test_legacy_default_unchanged_against_pin():
-    """Legacy default numerics unchanged (contract §3.4, V5): rtol 1e-15 vs the pinned pre-P5
-    float on the same inputs; the oracle strip fed the same call array (legacy parity puts, legacy
-    forward) also rtol 1e-15; the oracle strip on its own BS prices rtol 1e-13; the legacy test's
-    5e-5 bound."""
+    """Legacy default numerics unchanged (contract §3.4, V5): rtol 1e-14 vs the pinned pre-P5
+    float (contract row 1e-15; reported deviation, the pin depends on the CPU); the oracle strip
+    fed the same call array (the legacy parity puts and forward, same numpy exponentials) rtol
+    1e-15, which is the arithmetic-unchanged check on any CPU; the oracle strip on its own BS
+    prices rtol 1e-13; the legacy test's 5e-5 bound."""
     K = np.arange(20.0, 400.0, 0.5)
     C = _legacy_calls(K)
     out = measures.model_free_implied_variance(K, C, S, T, R, Q)
     assert type(out["implied_variance"]) is float
-    assert_close(out["implied_variance"], LEGACY_PIN_20_400_05, rtol=1e-15, label="pin")
-    F = S * math.exp(-Q * T) / math.exp(-R * T)
-    P = C - S * math.exp(-Q * T) + K * math.exp(-R * T)
-    assert_close(O.strip(K, C, P, F, T, R)[0], out["implied_variance"], rtol=1e-15, label="oracle same array")
+    # parity puts cancel terms ~ S (1 ulp 1.4e-14 each), so the pin moves with the CPU's exp / log loops (1.6e-15 seen)
+    assert_close(out["implied_variance"], LEGACY_PIN_20_400_05, rtol=1e-14, label="pin")
+    # np.exp as in the legacy code: math.exp can differ by 1 ulp, which the put weights turn into 7.8e-14 relative
+    df_q, df_r = np.exp(-Q * T), np.exp(-R * T)
+    F = S * df_q / df_r
+    P = C - S * df_q + K * df_r
+    assert_close(O.strip(K, C, P, F, T, DF=df_r)[0], out["implied_variance"], rtol=1e-15, label="oracle same array")
     assert_close(O.bs_strip(K, S, T, R, Q, SIG)[0], out["implied_variance"], rtol=1e-13, label="oracle own BS")
     assert abs(out["implied_variance"] - SIG**2) < 5e-5
 
@@ -129,7 +133,7 @@ def test_legacy_positional_signature_unchanged():
 def test_legacy_forward_passed_equals_default():
     """F passed = S e^{(r - q)T} gives the default result (contract §3.4).
 
-    Tolerance rtol 1e-13, not the contract row's 1e-14 (reported deviation): the passed forward
+    Tolerance rtol 5e-13, not the contract row's 1e-14 (reported deviation): the passed forward
     S e^{(r-q)T} = 101.51130646157189 is 1 ulp from the legacy S e^{-qT}/e^{-rT} =
     101.5113064615719, and with puts synthesized by parity (P = C - DF (F - K)) that 1.4e-14 shift
     moves every put by DF dF, weighted by (2/T) dK/K^2 over the whole put wing:
@@ -138,20 +142,21 @@ def test_legacy_forward_passed_equals_default():
     1/K^2 conditioning of parity puts (ERRATA VS-10 in miniature), not an implementation error.
     Even with the legacy forward passed, the two put formulas (C - S e^{-qT} + K e^{-rT} vs
     C - DF (F - K)) differ by a constant ~1 ulp of S e^{-qT} through the same weights (1.2e-14
-    measured)."""
+    measured). Each further ulp between np.exp and math.exp (CPU dependent) adds ~5e-14: up to
+    1.5e-13 measured under 1-ulp noise on the numpy functions."""
     K = np.arange(20.0, 400.0, 0.5)
     C = _legacy_calls(K)
     base = measures.model_free_implied_variance(K, C, S, T, R, Q)
     out = measures.model_free_implied_variance(K, C, S, T, R, Q, F=S * math.exp((R - Q) * T))
-    assert_close(out["implied_variance"], base["implied_variance"], rtol=1e-13)
+    assert_close(out["implied_variance"], base["implied_variance"], rtol=5e-13)
     assert out["result"].forward_source == "supplied"
     out2 = measures.model_free_implied_variance(K, C, S, T, R, Q, F=F_G11, DF=math.exp(-R * T))
-    assert_close(out2["implied_variance"], base["implied_variance"], rtol=1e-13)
+    assert_close(out2["implied_variance"], base["implied_variance"], rtol=5e-13)
     F_leg = S * math.exp(-Q * T) / math.exp(-R * T)
     out3 = measures.model_free_implied_variance(K, C, S, T, R, Q, F=F_leg)
-    assert_close(out3["implied_variance"], base["implied_variance"], rtol=1e-13)
-    # the default route is the legacy arithmetic itself: F computed and puts synthesized exactly
-    # as before, so the pin holds at rtol 1e-15 (test_legacy_default_unchanged_against_pin)
+    assert_close(out3["implied_variance"], base["implied_variance"], rtol=5e-13)
+    # the default route is the legacy arithmetic itself: F computed and puts synthesized exactly as
+    # before, so the same-array strip agrees at rtol 1e-15 (test_legacy_default_unchanged_against_pin)
 
 
 def test_wiring_legacy_delegates_to_mfiv_from_prices():

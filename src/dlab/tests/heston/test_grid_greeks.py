@@ -197,14 +197,22 @@ def test_wiring_grid_greeks_equal_scalar_engine_greeks():
 
 
 def test_single_cell_greeks_equal_scalar_engine_exactly():
-    """One element per T group: identical node set and bump schedule as heston.price (wiring)."""
+    """One element per T group: identical node set and bump schedule as heston.price (wiring). The engines differ only
+    in math.exp / math.expm1 (scalar) against np.exp / np.expm1 (grid), 1 ulp apart on AVX-512: exact up to the
+    rounding of the price (e_v) divided by each Greek's own bump width."""
     res = heston.price_grid(100.0, 110.0, 0.5, 0.03, 0.01, params=P5, greeks=True)
     sc = heston.price(100.0, 110.0, 0.5, 0.03, 0.01, greeks=True, **P5.as_kwargs())
-    assert_close(res.price, sc.price, rtol=1e-15, atol=1e-15)
+    # e_v = eps S bounds the rounding of the two cancelled legs (measured 3.6e-15 on the price); measured / tolerance
+    # <= 0.33 for every key (gamma 7.1e-11 of 2.2e-10, theta 7.1e-12 of 2.2e-11, rho 3.6e-11 of 1.1e-10)
+    e_v = np.finfo(float).eps * 100.0
+    h = 1e-4                                   # spot_rel, r and parameter step of the bump schedule (HE5)
+    tol = {"delta": 1e-15, "gamma": e_v / (100.0 * h) ** 2, "vega": e_v / (2e-3 * math.sqrt(P5.v0)),
+           "theta": e_v / (2e-3 * 0.5), "rho": e_v / (2.0 * h)}
+    assert_close(res.price, sc.price, atol=e_v, label="price")
     for f in ("delta", "gamma", "vega", "theta", "rho"):
-        assert_close(getattr(res.greeks, f), getattr(sc.greeks, f), rtol=1e-15, atol=1e-15, label=f)
+        assert_close(getattr(res.greeks, f), getattr(sc.greeks, f), atol=tol[f], label=f)
     for name in ("dv0", "dtheta", "dxi", "drho", "dkappa"):
-        assert_close(res.greeks.extras[name], sc.greeks.extras[name], rtol=1e-15, atol=1e-15, label=name)
+        assert_close(res.greeks.extras[name], sc.greeks.extras[name], atol=e_v / (2.0 * h), label=name)
 
 
 def test_v0_override_greeks_use_each_cells_v0():

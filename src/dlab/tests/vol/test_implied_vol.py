@@ -110,20 +110,30 @@ def _acceptance_grid():
     return S, K, T.astype(float), r.astype(float), sig.astype(float), q.astype(float), right
 
 
+def _round_trip_tol(S, K, T, r, q, vega):
+    """Per-cell sigma tolerance: 1e-10, or 2 eps max(A, B) / vega where the rounding of the forward intrinsic alone
+    exceeds it (4 in-the-money cells with vega ~ 1e-6 S; measured error <= 0.71 eps max(A, B) / vega there)."""
+    big = np.maximum(S * np.exp(-q * T), K * np.exp(-r * T))
+    return np.maximum(1e-10, 2.0 * _EPS * big / vega)
+
+
 # ---------------------------------------------------------------------------
 # acceptance: round trips on the plan grid (array S, T, r, q, right)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.crossval
 def test_sigma_round_trip_where_vega_is_material_on_acceptance_grid():
-    """sigma round trip <= 1e-10 wherever vega > 1e-6*S (plan §4 acceptance; ERRATA BS-10)."""
+    """sigma round trip <= 1e-10 wherever vega > 1e-6*S (plan §4 acceptance; ERRATA BS-10), up to the rounding
+    of an in-the-money price (``_round_trip_tol``)."""
     S, K, T, r, sig, q, right = _acceptance_grid()
     px, vega = _oracle_vec(S, K, T, r, sig, q, right)
     iv = implied_vol(px, S, K, T, r, q, right)
     assert iv.shape == px.shape
     well = vega > 1e-6 * S
     assert well.sum() == 500  # the grid has 500 well-conditioned cells (counted independently)
-    assert_close(iv[well], sig[well], atol=1e-10, label="sigma round trip (vega > 1e-6 S)")
+    tol = _round_trip_tol(S[well], K[well], T[well], r[well], q[well], vega[well])
+    assert np.sum(tol > 1e-10) == 4 and tol.max() < 5e-10
+    assert_close((iv[well] - sig[well]) / tol, 0.0, atol=1.0, label="sigma round trip / tol (vega > 1e-6 S)")
 
 
 @pytest.mark.crossval
@@ -206,6 +216,25 @@ def test_outside_band_is_nan_with_reason_codes():
     assert np.all(np.isnan(iv))
     assert list(info["code"]) == ["below_lower_bound", "above_upper_bound", "above_upper_bound",
                                   "above_upper_bound", "above_upper_bound", "below_lower_bound"]
+
+
+@pytest.mark.parametrize("right", ["call", "put"])
+@pytest.mark.parametrize("cell", [(100.0, 100.0, 1.0, 0.05, 0.02), (80.0, 120.0, 0.5, 0.03, 0.01),
+                                  (150.0, 60.0, 2.0, 0.01, 0.0)], ids=lambda c: f"S{c[0]:g}-K{c[1]:g}")
+def test_price_within_rounding_of_the_upper_bound_is_nan(cell, right):
+    """A price 0, 1 or 2 ulps below S e^{-qT} (call) / K e^{-rT} (put) is the bound up to the rounding of the
+    exponential (1 ulp between math.exp and np.exp on AVX-512): NaN, not the meaningless root s ~ 16. A price
+    64 eps below the bound is inside the band: still solved, and reproduced."""
+    S, K, T, r, q = cell
+    up = S * math.exp(-q * T) if right == "call" else K * math.exp(-r * T)
+    one = np.nextafter(up, 0.0)
+    iv, info = implied_vol(np.array([up, one, np.nextafter(one, 0.0)]), S, K, T, r, q, right, return_info=True)
+    assert np.all(np.isnan(iv)), iv
+    assert list(info["code"]) == ["above_upper_bound"] * 3
+    inside = up * (1.0 - 64.0 * _EPS)
+    iv, info = implied_vol(inside, S, K, T, r, q, right, return_info=True)
+    assert info["code"] == "low_vega" and 10.0 < iv * math.sqrt(T) < 25.0
+    assert_close(_bs_oracle(S, K, T, r, iv, q, right)[0], inside, atol=1e-12 * S, label="reprice near the bound")
 
 
 def test_deep_itm_put_above_spot_is_inside_put_band():
@@ -329,7 +358,8 @@ def test_brent_fallback_recovers_when_newton_budget_exhausted():
     well = vega > 1e-6 * S
     iv, info = implied_vol(px, S, K, T, r, q, right, return_info=True, max_iter=1)
     assert np.any(info["method"] == "brent")
-    assert_close(iv[well], sig[well], atol=1e-10, label="fallback sigma round trip")
+    tol = _round_trip_tol(S[well], K[well], T[well], r[well], q[well], vega[well])
+    assert_close((iv[well] - sig[well]) / tol, 0.0, atol=1.0, label="fallback sigma round trip / tol")
 
 
 @pytest.mark.crossval
@@ -475,7 +505,8 @@ def test_large_total_vol_root_with_open_bracket_is_solved(cell):
     # |x| = 286..787 here, so the log-moneyness rounding (eps |x|) dominates the bound
     bound = _conditioning_bound(S, K, 1.0, 0.0, 0.0, sig_star, p, vega_over_S * S)
     assert_close(iv, sig_star, atol=8.0 * bound, label=f"sigma at s={s}")
-    assert_close(iv, sig_star, rtol=1e-9, label=f"sigma at s={s} (relative)")
+    # s = 45 has vega 1.5e-6 S: bound / sigma = 2.6e-9 (measured 2.0e-9 under 1-ulp noise); 1e-9 holds elsewhere
+    assert_close(iv, sig_star, rtol=max(1e-9, 4.0 * bound / sig_star), label=f"sigma at s={s} (relative)")
 
 
 @pytest.mark.parametrize("sig", [12.0, 15.0, 25.0])

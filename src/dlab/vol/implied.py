@@ -42,11 +42,17 @@ Equations (A = S e^{-qT}, B = K e^{-rT}, s = sigma sqrt(T), x = ln(A/B) = ln(F/K
     (S - K exact), so x keeps relative accuracy; ln S - ln K beyond the normal double range.
     Raw vega (reported in ``info``) = sqrt(AB) sqrt(T) db/ds = S e^{-qT} phi(d1) sqrt(T).
 
-Near-bound rule (ERRATA BS-10)
+Near-bound rule (ERRATA BS-10, MS-12)
     * price exactly at the lower bound -> sigma = 0, code ``at_lower_bound``. For an
       in-the-money bound (A - B or B - A, a difference of two rounded numbers) "exactly" allows
       the bound's own rounding error, 4 eps max(A, B), on the low side only; an OTM bound is 0
-      and is exact. Any price above the bound is solved (the old 1e-12 snap to 0 is gone).
+      and is exact. Any price above the bound and below the upper allowance is solved (the old
+      1e-12 snap to 0 is gone).
+    * price at or above the upper bound -> NaN, code ``above_upper_bound``. The bound A or B is itself
+      a rounded exponential, so "at" allows 4 eps of it below: a price equal to the bound up to
+      rounding carries no information on sigma (its root, s ~ 16-17, is an artefact of the last bits).
+      Where the band is narrower than that, min(A, B) < 4 eps max(A, B) for an ITM option, every
+      price above the lower bound gets this code.
     * where vega <= 1e-6 S the sigma round trip is ill-posed (d sigma = d price / vega); the
       solution is accepted once |BS(sigma_hat) - price| <= 1e-12 S and flagged ``low_vega``.
 
@@ -102,9 +108,9 @@ Limitations
       e^{(r-q)T} that extreme) the reproduction is limited to the price's own rounding,
       a few eps max(A, B).
     * Total volatility s = sigma sqrt(T) is searched up to 50; a price that no s <= 50
-      reproduces returns NaN ``near_upper_bound``. At realistic moneyness that means a price
-      within rounding of the upper bound; only for |ln(F/K)| > ~1,250 (S or K at the edge of the
-      double range, inflection point s_c > 50) can a price further from the bound get it.
+      reproduces returns NaN ``near_upper_bound``. At realistic moneyness such a price is within
+      rounding of the upper bound and is already ``above_upper_bound``; a price further from the
+      bound needs s > 50 only for |ln(F/K)| > ~850 (S or K near the edge of the double range).
     * European BSM only: no American or discrete-dividend inversion (the normal / Bachelier
       inversion is the separate ``implied_normal_vol``, below). Each element is an independent
       inversion; no smile smoothing.
@@ -178,9 +184,9 @@ REASON_CODES: dict[str, str] = {
                  "(or the price's own rounding, ~eps max(S e^-qT, K e^-rT), if larger)"),
     "at_lower_bound": "price equals the lower no-arbitrage bound: sigma = 0",
     "below_lower_bound": "price below (S e^-qT - K e^-rT)+ (call) / (K e^-rT - S e^-qT)+ (put): NaN",
-    "above_upper_bound": "price >= S e^-qT (call) / K e^-rT (put): NaN",
-    "near_upper_bound": ("no sigma with s = sigma sqrt(T) <= 50 reproduces the price (at realistic "
-                         "moneyness: price within rounding of the upper bound): NaN"),
+    "above_upper_bound": "price >= S e^-qT (call) / K e^-rT (put), up to the bound's rounding (4 eps): NaN",
+    "near_upper_bound": ("no sigma with s = sigma sqrt(T) <= 50 reproduces the price (only for "
+                         "|ln(F/K)| > ~850; otherwise such a price is above_upper_bound): NaN"),
     "expired": "T == 0: sigma is not identified at expiry: NaN",
     "nan_input": "NaN or infinite input: NaN",
     "overflow": "S e^-qT or K e^-rT is not representable in double precision (|qT|, |rT| > ~709): NaN",
@@ -198,6 +204,7 @@ _S_MAX = 50.0            # cap on total volatility s = sigma*sqrt(T)
 _LOW_VEGA = 1e-6         # vega <= _LOW_VEGA * S  -> sigma ill-posed
 _PRICE_ATOL = 1e-12      # low-vega acceptance: |BS - p| <= _PRICE_ATOL * S
 _TOL_MAX = 1e-4          # largest accepted relative tolerance on sigma
+_BOUND_ULP = 4.0 * _EPS  # rounding allowance of a no-arbitrage bound, relative to its largest leg
 _T_SMALL = 0.21          # small-t branch for t = s/2 < 2 eps^(1/16) ~ 0.21 (Jaeckel 2015) ...
 _X_SMALL = 2.0           # ... and |x| <= 2 (beyond it the erfcx difference is accurate)
 
@@ -343,9 +350,10 @@ def _newton(x, lnbeta, s, lo, hi, tol, max_iter):
     """Vectorized safeguarded Newton on g(s) = ln b(x, s) - ln beta.
 
     Returns (s, lo, hi, iterations, converged, overflow); ``overflow`` marks elements whose root
-    lies beyond s = _S_MAX: g(_S_MAX) < 0 has actually been evaluated (at realistic moneyness,
-    a price within rounding of the upper bound). While the bracket is open (no s with g >= 0 seen yet, hi = inf) every
-    iterate is clipped to _S_MAX, so the search always evaluates g there before giving up.
+    lies beyond s = _S_MAX: g(_S_MAX) < 0 has actually been evaluated (|ln(F/K)| > ~850 only: at
+    realistic moneyness the band check has already removed such prices). While the bracket is open (no s with
+    g >= 0 seen yet, hi = inf) every iterate is clipped to _S_MAX, so the search always evaluates
+    g there before giving up.
     """
     n = x.size
     it = np.zeros(n, dtype=np.int64)
@@ -544,10 +552,10 @@ def implied_vol(price, S, K, T, r, q=0.0, right="call", *, return_info: bool = F
         lower = np.where(call, np.maximum(A - B, 0.0), np.maximum(B - A, 0.0))
         upper = np.where(call, A, B)
         itm = np.where(call, A > B, B > A)
-        slack = np.where(itm, 4.0 * _EPS * np.maximum(A, B), 0.0)
+        slack = np.where(itm, _BOUND_ULP * np.maximum(A, B), 0.0)
         below = live & (p < lower - slack)
         at_lb = live & ~below & (p <= lower)
-        above = live & ~below & ~at_lb & (p >= upper)
+        above = live & ~below & ~at_lb & (p >= upper - _BOUND_ULP * upper)
     solve = live & ~below & ~at_lb & ~above
 
     code[below] = "below_lower_bound"

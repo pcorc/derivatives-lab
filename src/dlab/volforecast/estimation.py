@@ -37,9 +37,12 @@ Algorithm (VF4)
 Standard errors (VF5)
     On the scaled problem at θ̂_x, mapped back by cov_dec = cov_x ⊙ (D D'):
     * Hessian of Σℓ_t by four-point central differences, step h_i = 1e-4·max(|θ_i|, 1e-3), Richardson-extrapolated
-      (4H(h) − H(2h))/3 (removes the O(h²) truncation error, ≈ 2e-5 relative on the SEs without it);
+      (4H(h) − H(2h))/3 (removes the O(h²) truncation error, ≈ 2e-5 relative on the SEs without it). The floor is
+      1 for μ, whose scale on x is the unit RMS: a step relative to |μ| ≪ 1 divides the rounding of Σℓ_t by a
+      tiny h² (SE(μ) was off by 1e-5 to 3e-3 relative for |μ| ≤ 6e-3);
     * non-robust: (−H)⁻¹ (inverse observed information); robust (Bollerslev-Wooldridge): H⁻¹ J H⁻¹ with
-      J = Σ_t g_t g_t', g_t the per-observation scores by central differences (step 1e-5·max(|θ_i|, 1e-3));
+      J = Σ_t g_t g_t', g_t the per-observation scores by central differences (step 1e-5·max(|θ_i|, 1e-3),
+      floor 1 for μ);
     * every evaluation inside ``np.errstate(all="ignore")``; a non-finite stencil value or a −H that is not positive
       definite gives NaN SEs with ``se_status`` naming the reason (never a silent number).
 
@@ -57,7 +60,8 @@ Sources: Phase 6 interface contract §0.3 VF3, VF4, VF5, VF16, §5.3, §5.4; SPE
 Limitations
     The optimum is the optimizer's best point: scipy 1.11 and 1.18 SLSQP stop at different points (≈ 1e-5
     relative in ω), so agreement statements are log-likelihood and SE-band statements, never parameter identities
-    at 1e-10 (contract §13.4). Finite-difference SEs (≈ 1e-6 relative after the Richardson step). The persistence
+    at 1e-10 (contract §13.4). Finite-difference SEs (≈ 1e-6 relative after the Richardson step;
+    more for an α or γ near 0, whose step shrinks with it). The persistence
     constraint keeps fits strictly stationary (P ≤ 1 − 1e-6); IGARCH is not estimated (EWMA is the fixed-λ
     integrated model). Boundary solutions (α̂ = 0, ν̂ at 500) are flagged; their SEs are not asymptotically valid.
     Only the exactly degenerate samples above are refused; a near-degenerate one (e.g. ±c alternating under
@@ -307,10 +311,13 @@ def _standard_errors(prob: _Problem, th: np.ndarray) -> dict[str, Any]:
         v = prob.terms(t)
         return math.nan if v is None else float(np.sum(v))
 
+    floor = np.full(k, _STEP_FLOOR)
+    if prob.i_mu is not None:
+        floor[prob.i_mu] = 1.0                 # μ_x lives on the unit RMS of x, not on |μ_x|
     with np.errstate(all="ignore"):
-        h = _HESS_REL_STEP * np.maximum(np.abs(th), _STEP_FLOOR)
+        h = _HESS_REL_STEP * np.maximum(np.abs(th), floor)
         H = (4.0 * _hessian(f, th, h) - _hessian(f, th, 2.0 * h)) / 3.0
-        hs = _SCORE_REL_STEP * np.maximum(np.abs(th), _STEP_FLOOR)
+        hs = _SCORE_REL_STEP * np.maximum(np.abs(th), floor)
         cols = []
         for i in range(k):
             e = np.zeros(k)

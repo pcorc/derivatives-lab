@@ -326,15 +326,17 @@ def test_diagnostics_record_the_clock_pricer_sleeve_and_deep_leg(t3, f5p):
 # horizon and the cash sleeve (D7)
 # --------------------------------------------------------------------------------------------- #
 def test_horizon_one_day_sleeve_and_nav(tb, f5p):
-    """horizon = 1 day: sleeve P&L = (sleeve(61/365) - sleeve(60/365)) x 20,600 (oracle, rtol
-    1e-12); options P&L = sum_i N_i [V_i(S', sigma_i + dv, 306/365) - V_i(S, sigma_i, 307/365)]
+    """horizon = 1 day: sleeve P&L = (sleeve(61/365) - sleeve(60/365)) x 20,600 (oracle, atol 8 eps
+    of the sleeve level); options P&L = sum_i N_i [V_i(S', sigma_i + dv, 306/365) - V_i(S, sigma_i, 307/365)]
     (oracle closed form, rtol 1e-10); nav = options + sleeve in every cell."""
     k = 1
     h = k / 365
     g = SC.structure_scenario_grid(tb, f5p, valuation=P.F5_VALUATION, horizon=h)
     ref, m, r = TB["reference"], TB["multiplier"], F5["r"]
     sleeve = (O.sleeve(ref, m, 61 / 365, r) - O.sleeve(ref, m, 60 / 365, r)) * N_B
-    assert_close(g.sleeve_pnl_usd, sleeve, rtol=1e-12)
+    # one day's accrual (1.2e-4 of the level) is a difference of two levels: 1 ulp of 8.21 x 20,600 = 3.7e-11 USD;
+    # 2 ulp (7.3e-11) measured under 1-ulp noise on np.exp, tolerance 3.0e-10
+    assert_close(g.sleeve_pnl_usd, sleeve, atol=8.0 * np.finfo(float).eps * O.sleeve(ref, m, 60 / 365, r) * N_B)
     assert g.sleeve_pnl_usd > 0.0
     assert_close(g.nav_pnl_usd, g.options_pnl_usd + g.sleeve_pnl_usd, rtol=1e-15,
                  atol=1e-15 * GROSS_B)

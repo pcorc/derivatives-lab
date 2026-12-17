@@ -299,7 +299,8 @@ def test_svi_negative_interval_and_k_space_density():
     assert_close(pK, O.svi_fd_density(kd), rtol=1e-5)
     assert_close(pK, pk / math.exp(kd), rtol=1e-15)
     assert_close(pK, -4.828657e-5, atol=5e-12)
-    assert_close(O.svi_fd_density(kd), -4.828654e-5, atol=1e-11)        # printed at h = 1e-4 K
+    # printed at h = 1e-4 K; round-off of the second difference: see GOLDEN_TOLERANCES (measured 5.3e-11)
+    assert_close(O.svi_fd_density(kd), -4.828654e-5, atol=2e-10)
     assert_close(pk, -1.163326e-4, atol=5e-11)
 
 
