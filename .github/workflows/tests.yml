@@ -63,16 +63,20 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[${{ matrix.extras }}]" ${{ matrix.pins }}
-          python -c "import numpy, scipy; print('numpy', numpy.__version__, 'scipy', scipy.__version__)"
+          python -m pip install threadpoolctl  # only for the BLAS lines of numpy.show_runtime()
+      - name: CPU and numeric libraries
+        # Runners have different CPUs; numpy, glibc and OpenBLAS then take different code paths (last digits differ).
+        run: python tools/ci_report.py env
       - name: Tests
         # Wall-clock guards (marker `performance`) are deselected: shared CI runners are 2-5x slower than the
         # development machine (cold SLSQP n=100 measured 5.4 s against a 3 s bound on Linux). They run in the
         # next step, report only.
+        # The step's exit status is the pytest status and nothing else; ci_report.py only writes annotations.
         shell: bash
         run: |
           status=0
-          python -m pytest -q -m "not performance" -rfE --tb=line 2>&1 | tee pytest.log || status=$?
-          grep -E "^(FAILED|ERROR) |Error: " pytest.log | head -n 40 | while read -r l; do echo "::error::${l:0:900}"; done
+          python -m pytest -q -m "not performance" -rfE --tb=short 2>&1 | tee pytest.log || status=$?
+          python tools/ci_report.py failures pytest.log "$status" || true
           exit $status
       - name: Timing guards (report only)
         continue-on-error: true

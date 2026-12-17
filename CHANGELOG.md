@@ -1,5 +1,14 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-12-17 — CI: green checks on every runner CPU (branch `master`)
+
+- **Reporting bug fixed.** Since 461e9fb the Tests step piped the log through `grep` under `bash -eo pipefail`; with no
+  failing line `grep` exits 1, so a job in which every test passed was reported as failed, without a test name
+  (dependency-floor, latest and notebooks-and-tools in the 9b002a3 run). The step now exits with the pytest status only.
+- New `tools/ci_report.py` (stdlib, tested in `tests/tools/test_ci_report.py`): all FAILED / ERROR lines go into a few
+  annotations, the log tail is shown when no test is named, and each job reports its CPU model, the SIMD extensions
+  numpy uses and the OpenBLAS core.
+
 ## 2026-12-01 — Milestone M04: American and stochastic-volatility engines, v0.12.0 (branch `models/m04-engines`)
 
 Suite at close: numpy 2.x (Python 3.12) 23,171 passed, 8 skipped, 0 failed; numpy 1.26 floor (Python 3.11) 22,477 passed, 104 skipped, 0 failed.
