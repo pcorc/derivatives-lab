@@ -13,7 +13,8 @@ import warnings
 import numpy as np
 import pytest
 
-from dlab.calibration.least_squares import (CalibrationProblem, IdentifiabilityWarning, ModelSpec, calibrate)
+from dlab.calibration.least_squares import (CalibrationProblem, IdentifiabilityWarning, ModelSpec, calibrate,
+                                            identifiability)
 from dlab.tests._helpers import assert_close
 from dlab.tests._p7_oracle import calib as oc
 from dlab.tests.calibration._oracle_b2 import toy_iv, toy_price
@@ -137,20 +138,69 @@ def test_rank_deficient_jacobian_gives_nan_ses_and_a_warning():
     def iv_bc(params, *, tau, K, F, DF, S):
         return params["a"] + (params["b"] + params["c"]) * np.log(np.asarray(K, float) / F)
 
+    # a wide box: round-off moves the fit along the flat valley b + c = const, and at a bound c would drop out of J
     spec = ModelSpec(model_id="toy3", param_names=("a", "b", "c"),
-                     bounds={"a": (0.05, 0.5), "b": (-1.0, 1.0), "c": (-1.0, 1.0)}, iv_slice=iv_bc)
+                     bounds={"a": (0.05, 0.5), "b": (-10.0, 10.0), "c": (-10.0, 10.0)}, iv_slice=iv_bc)
     pr = CalibrationProblem(quotes=quotes_from(d, iv), model=spec)
     with pytest.warns(IdentifiabilityWarning) as rec:
         res = calibrate(pr, scope="joint", x0={"a": 0.25, "b": 0.1, "c": -0.1}, n_starts=0)
     assert len([w for w in rec if issubclass(w.category, IdentifiabilityWarning)]) == 1
+    assert res.at_bound == ()
     assert "rank_deficient" in res.warnings and "weakly_identified" in res.warnings
     assert not res.identified
     assert all(math.isnan(v) for v in res.se.values())
     assert all(math.isnan(v) for v in res.se_classical.values())
-    assert not (res.cond_n <= 1e10)
+    assert not (res.cond_n <= 1e8)                             # infinite up to FD round-off (1e9 to 2e11 measured)
     w = res.weakest_direction
     assert_close(abs(w["b"]), abs(w["c"]), rtol=1e-6)          # the null direction is b − c
     assert_close(w["b"], -w["c"], rtol=1e-6)
+
+
+def _collinear_spec(kind, bend=0.0):
+    """IV = a + (b + c)·k + bend·c·k² (kind "price": priced by Black-76); bend 0 makes the b and c columns equal."""
+    def iv_bc(params, *, tau, K, F, DF, S):
+        k = np.log(np.asarray(K, float) / F)
+        return params["a"] + (params["b"] + params["c"]) * k + bend * params["c"] * k * k
+
+    def price_bc(params, *, tau, K, F, DF, right, S):
+        return toy_price({"a": params["a"], "b": params["b"] + params["c"]}, tau=tau, K=K, F=F, DF=DF, right=right, S=S)
+
+    fn = {"iv_slice": iv_bc} if kind == "iv" else {"price_slice": price_bc}
+    return ModelSpec(model_id="toy3", param_names=("a", "b", "c"),
+                     bounds={"a": (0.05, 0.5), "b": (-10.0, 10.0), "c": (-10.0, 10.0)}, **fn)
+
+
+@pytest.mark.parametrize("weights", ["vega", "unit"])
+@pytest.mark.parametrize("kind", ["iv", "price"])
+def test_rank_deficiency_is_detected_whatever_the_rounding(kind, weights):
+    """The b and c columns differ only by finite-difference round-off (cond_n 3e7 to 2e11), which is above the 1e-12
+    singular-value cut. Before the cond_n rule the verdict was the sign of a rounding-level variance: about half of
+    these starts returned finite SEs (SE(a) up to 0.1 for 5e-4; ``identifiability`` SE(b) 9.5e-4)."""
+    d, _, iv = _data()
+    pr = CalibrationProblem(quotes=quotes_from(d, iv, weights), model=_collinear_spec(kind))
+    for b, c in ((0.1, -0.1), (0.3, -0.3), (-0.2, 0.3), (0.05, 0.02), (0.0, 0.0), (-0.1, -0.1)):
+        with pytest.warns(IdentifiabilityWarning):
+            res = calibrate(pr, scope="joint", x0={"a": 0.25, "b": b, "c": c}, n_starts=0)
+        assert res.at_bound == ()                  # the box is wide enough for the walk along b + c = const
+        assert "rank_deficient" in res.warnings and res.diagnostics["rank_deficient"], (b, c, res.cond_n)
+        for se in (res.se, res.se_classical, res.se_sandwich):
+            assert all(math.isnan(v) for v in se.values()), (b, c, dict(se))
+        rep = identifiability(pr, {"a": 0.2, "b": b, "c": c}, noise_sd=0.002)
+        assert rep.weakly_identified and all(math.isnan(v) for v in rep.se.values()), (b, c, dict(rep.se))
+
+
+def test_a_nearly_collinear_design_keeps_its_ses():
+    """Control: c·(k + 1e-3 k²) is nearly collinear with b·k (cond_n ~1e4): weak, not rank deficient, SEs = WLS."""
+    d, k, iv = _data(sd=1e-6)
+    pr = CalibrationProblem(quotes=quotes_from(d, iv, "unit"), model=_collinear_spec("iv", bend=1e-3))
+    rep = identifiability(pr, {"a": 0.2, "b": -0.2, "c": 0.1}, noise_sd=0.002)
+    assert 1e3 < rep.cond_n < 1e6 and rep.weakly_identified
+    X = np.column_stack([np.ones_like(k), k, k + 1e-3 * k * k])
+    ref = 0.002 * np.linalg.norm(np.linalg.pinv(X), axis=1)
+    assert_close([rep.se[n] for n in ("a", "b", "c")], ref, rtol=1e-4)
+    with pytest.warns(IdentifiabilityWarning):
+        res = calibrate(pr, scope="joint", x0={"a": 0.2, "b": -0.2, "c": 0.1}, n_starts=0)
+    assert "rank_deficient" not in res.warnings and all(math.isfinite(v) for v in res.se_classical.values())
 
 
 def test_ses_are_python_floats_and_label():

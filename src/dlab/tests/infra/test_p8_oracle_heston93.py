@@ -344,11 +344,13 @@ TOL = {
     "H93-G6": (1e-11, 0.0, {}),
     "H93-G7": (1e-11, 0.0, {}),
     "H93-G8": (1e-11, 1e-14, {}),
-    "H93-G9": (1e-11, 1e-13, {}),
+    # G9 / G11: Heston (Lewis GL sum, a BLAS matrix-vector product) minus BS, ~0.01-0.13 from prices ~3: the
+    # kernel's summation order moves it by a few hundred eps (6.7e-13 on numpy 1.26 OpenBLAS "Prescott", Xeon 8573C)
+    "H93-G9": (1e-11, 3e-12, {}),
     # the bounded-Brent mode location is good to its xatol (1e-10); the peak value is flat there
     # Linux numpy 1.26 floor: the mode location differs by 1.35e-8 (Brent stops within its xatol on a flat peak)
     "H93-G10": (1e-11, 1e-15, {"mode_and_peak": (1e-11, 5e-8)}),
-    "H93-G11": (1e-11, 1e-13, {}),
+    "H93-G11": (1e-11, 3e-12, {}),
 }
 SLOW_IDS = ("H93-G5", "H93-G6")
 

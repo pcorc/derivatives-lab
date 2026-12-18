@@ -202,8 +202,10 @@ def test_r1_shapes():
                             "call", params=P_BASE)
     assert two.price.shape == (2, 3)
     assert two.diagnostics["quad_error_estimate"].shape == (2, 3)
+    # same nodes, but a (2, 3) grid and a (3,) chain reach BLAS with different shapes, so the quadrature sums in a
+    # different order: a few eps S (2.1e-14 on numpy 1.26 OpenBLAS "Prescott", Xeon 8573C)
     assert_close(two.price[0], heston.price_grid(95.0, [90.0, 100.0, 110.0], 0.5, R, Q, "call",
-                                                 params=P_BASE).price, rtol=1e-14, atol=1e-14)
+                                                 params=P_BASE).price, atol=8 * np.finfo(float).eps * 100.0)
     s_r = heston.price_grid(100.0, 100.0, 0.5, R, Q, ["put"], params=P_BASE)   # an array right is ndim 1
     assert s_r.price.shape == (1,)
     s_v = heston.price_grid(100.0, 100.0, 0.5, R, Q, "call", params=P_BASE, v0=np.array(0.04))

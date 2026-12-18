@@ -1,5 +1,21 @@
 # CHANGELOG — derivatives-lab
 
+## 2026-12-17 — CI: the Xeon Platinum 8573C runner (branch `master`)
+
+On this runner the numpy 1.26 legs load OpenBLAS 0.3.21, which does not know the CPU and falls back to its generic
+"Prescott" kernels (different summation order). Four tests failed there; the numpy 2.x legs (OpenBLAS 0.3.31) passed.
+- **Fixed (library, behaviour change):** `calibration.calibrate` reported finite, wrong standard errors for exactly
+  collinear parameters (e.g. SE(a) 0.098 instead of 5e-4): finite-difference round-off leaves such Jacobian columns
+  at cond_n 3e7 to 2e11, above the 1e-12 s_max singular-value cut. Column-normalized cond_n >= 1e7 (the resolution of
+  the finite-difference columns) is now also "rank_deficient" with NaN SEs, and `identifiability()` gives NaN SEs and
+  correlations above it. Deviation from Phase 7 contract CH5 (only the 1e-12 cut), reported for owner review.
+  Limitation: a model whose own evaluation is noisier than double rounding (iterative IV inversion, adaptive
+  quadrature, MC) can leave collinear columns below 1e7. Regression tests
+  `calibration/test_standard_errors.py::test_rank_deficiency_is_detected_whatever_the_rounding`,
+  `::test_a_nearly_collinear_design_keeps_its_ses`; the existing test now asserts cond_n > 1e8 (was 1e10).
+- Tests: H93-G9 / H93-G11 difference curves (Lewis GL sum, a BLAS matrix-vector product, minus BS) atol 3e-12
+  (measured 6.7e-13); `heston/test_price_grid.py::test_r1_shapes` grid row vs chain atol 8 eps S (measured 2.1e-14).
+
 ## 2026-12-17 — CI: green checks on every runner CPU (branch `master`)
 
 - **Reporting bug fixed.** Since 461e9fb the Tests step piped the log through `grep` under `bash -eo pipefail`; with no

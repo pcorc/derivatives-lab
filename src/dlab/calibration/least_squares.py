@@ -30,10 +30,12 @@ Equations
         one-sided inward near a bound, actual step as denominator) over the free parameters not at a
         bound and with a non-zero column (‖J_j‖ > 1e-14 max‖J‖); classical cov = SSR/(n − p) (JᵀJ)⁻¹;
         sandwich HC1 = n/(n − p) (JᵀJ)⁻¹ Jᵀ diag(r²) J (JᵀJ)⁻¹ with r the weighted residual vector.
-        Singular values below 1e-12 s_max, or a non-positive variance from the inverse (numerically
-        singular JᵀJ), give "rank_deficient" and NaN SEs. Quotes penalized at the solution (non-finite
-        model value, HP-33) are not observations: their rows leave J, r and n for the SEs, cond_n and the
-        dof (``diagnostics["se_meta"]["n_penalized_at_solution"]``); n ≤ p over the remaining quotes gives
+        Singular values below 1e-12 s_max, cond_n of those columns ≥ 1e7 (the resolution of the
+        finite-difference columns: exactly collinear columns come out at cond_n ~3e7 to 2e11, where the
+        inverse is round-off), or a non-positive variance, give "rank_deficient" and NaN SEs. Quotes
+        penalized at the solution (non-finite model value, HP-33) are not observations: their rows leave J,
+        r and n for the SEs, cond_n and the dof
+        (``diagnostics["se_meta"]["n_penalized_at_solution"]``); n ≤ p over the remaining quotes gives
         NaN SEs and the warning "no_residual_dof". rmse_iv / rmse_weighted run over the quotes with a
         finite model IV (``diagnostics["rmse_n_quotes"]``); ``jacobian`` keeps every row. A best start
         with scipy success False gives status "not_converged" and the warning "not_converged".
@@ -42,7 +44,8 @@ Equations
         weakest right-singular direction; correlation from the selected covariance; weakly identified
         when cond_n > COND_WARN, a finite relative SE > 1, or a zero column. ``identifiability`` also gives
         the noise sandwich Cov = B Aᵀ W Σ W A B, B = (Aᵀ W A)⁻¹ with A the unweighted Jacobian of the
-        model quantity (IV or price) and Σ the iid noise variance mapped into that space (ERRATA MS-34).
+        model quantity (IV or price) and Σ the iid noise variance mapped into that space (ERRATA MS-34); SEs and
+        correlations are NaN when cond_n ≥ 1e7.
 
 Units
     τ in ACT/365F years; prices, strikes, forwards per share (present value); vols decimal per √year;
@@ -114,6 +117,9 @@ _TAU_SNAP = 1e-12                          # relative tolerance for "the same ex
 _BOUND_SNAP = 1e-10                        # CH3 nudge / CH5 snap, relative to ub − lb
 _ZERO_COL = 1e-14                          # CH5 zero-column threshold, relative to max‖J_j‖
 _RANK_TOL = 1e-12                          # CH5 rank deficiency, relative to s_max
+# CH5 rank deficiency by cond_n: at the smallest step 1e-8 (ub − lb) the columns of J carry a relative round-off of
+# a few eps/1e-8 = 2e-8, so s_min/s_max ≤ 1e-7 is not resolved (a flat-smile Merton fit has cond_n 2e5)
+_COND_SINGULAR = 1e7
 _DISPERSION_RTOL = 1e-6                    # CH4 multistart dispersion window
 _RECORD_SCHEMA = 1
 
@@ -1512,7 +1518,8 @@ def _fit(problem: CalibrationProblem, q: QuoteSet, scope, x0_vec, warm_vec, prio
     Jk = Jg[:, keep]
     if keep.any() and n > 0 and np.isfinite(Jk).all():
         _, s, Vt = np.linalg.svd(Jk, full_matrices=False)
-        if s.min() < _RANK_TOL * s.max():
+        cond_k = _ident_core(Jk, [nm for nm, kk in zip(free, keep) if kk])[0]
+        if s.min() < _RANK_TOL * s.max() or not cond_k < _COND_SINGULAR:
             rank_def = True
         else:
             inv = (Vt.T / s**2) @ Vt
@@ -1659,7 +1666,7 @@ def identifiability(problem, params, *, noise_sd=None, noise_space=None) -> Iden
     cov = np.full((p, p), np.nan)
     rel = ()
     Jk = J[:, keep]
-    if keep.any() and np.isfinite(Jk).all():
+    if keep.any() and np.isfinite(Jk).all() and cond < _COND_SINGULAR:      # else (Aᵀ W A)⁻¹ is round-off
         w = np.asarray(q.weight, float)
         A = Jk / np.sqrt(w)[:, None]
         try:
